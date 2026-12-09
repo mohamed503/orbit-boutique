@@ -4189,25 +4189,33 @@
         if (!Media || !Media.compressImageToWebP) return toast('ضاغط WebP غير متوفر');
         try {
           prodImgBtn.disabled = true;
-          const compressed = await Media.compressImageToWebP(file, { maxWidth: 1000, quality: 0.82, maxBytes: 120 * 1024 });
+          const dual = Media.compressImageWithThumb
+            ? await Media.compressImageWithThumb(file)
+            : { full: await Media.compressImageToWebP(file, { maxWidth: 1000, quality: 0.82, maxBytes: 120 * 1024 }), thumb: null };
+          const compressed = dual.full;
+          const thumbObj = dual.thumb;
           const kb = (compressed.sizeBytes / 1024).toFixed(1);
+          const thumbKb = thumbObj ? (thumbObj.sizeBytes / 1024).toFixed(1) : '';
           const activeProd = storeState.product;
           if (isCloudStaff() && activeProd && isUuid(activeProd.id)) {
             const up = await Supabase.uploadProductImage(compressed.blob, {
               restaurantId: uiState.restaurantId,
               folder: 'products',
-              entityId: activeProd.id
+              entityId: activeProd.id,
+              thumbBlob: thumbObj ? thumbObj.blob : null
             });
             const nextImgs = [up.publicUrl, ...(Array.isArray(activeProd.images) ? activeProd.images.filter((u) => u && u !== up.publicUrl) : [])];
             await Supabase.updateStaffRow('products', activeProd.id, { images: nextImgs });
             activeProd.images = nextImgs;
-            uiState.lastImgUploadMeta = `WebP · ${kb} KB · ${compressed.width}×${compressed.height} (Storage)`;
+            if (up.thumbUrl) activeProd.thumb = up.thumbUrl;
+            uiState.lastImgUploadMeta = `WebP · ${kb} KB${thumbKb ? ` (+ مصغّرة ${thumbKb} KB)` : ''} · ${compressed.width}×${compressed.height} (Storage)`;
             invalidateStorefrontCacheSafe();
             toast(`✓ تم ضغط ورفع صورة المنتج (${kb} KB) إلى Supabase Storage`);
           } else {
             const localPreview = await Media.blobToDataUrl(compressed.blob);
             activeProd.images = [localPreview];
-            uiState.lastImgUploadMeta = `WebP · ${kb} KB · ${compressed.width}×${compressed.height}`;
+            if (thumbObj && thumbObj.blob) activeProd.thumb = await Media.blobToDataUrl(thumbObj.blob);
+            uiState.lastImgUploadMeta = `WebP · ${kb} KB${thumbKb ? ` (+ مصغّرة ${thumbKb} KB)` : ''} · ${compressed.width}×${compressed.height}`;
             persist();
             toast(`✓ تم ضغط صورة المنتج إلى WebP (${kb} KB) وتحديث المعاينة`);
           }
@@ -4230,21 +4238,28 @@
           if (!valObj) return toast('تعذر العثور على قيمة اللون');
           try {
             btn.disabled = true;
-            const compressed = await Media.compressImageToWebP(file, { maxWidth: 1000, quality: 0.82, maxBytes: 120 * 1024 });
+            const dual = Media.compressImageWithThumb
+              ? await Media.compressImageWithThumb(file)
+              : { full: await Media.compressImageToWebP(file, { maxWidth: 1000, quality: 0.82, maxBytes: 120 * 1024 }), thumb: null };
+            const compressed = dual.full;
+            const thumbObj = dual.thumb;
             const kb = (compressed.sizeBytes / 1024).toFixed(1);
             if (isCloudStaff() && isUuid(valObj.id)) {
               const up = await Supabase.uploadProductImage(compressed.blob, {
                 restaurantId: uiState.restaurantId,
                 folder: 'swatches',
-                entityId: valObj.id
+                entityId: valObj.id,
+                thumbBlob: thumbObj ? thumbObj.blob : null
               });
               await Supabase.updateStaffRow('product_attribute_values', valObj.id, { image_url: up.publicUrl });
               valObj.image_url = up.publicUrl;
+              if (up.thumbUrl) valObj.thumb = up.thumbUrl;
               uiState.lastImgUploadMeta = `لون ${valObj.name} · ${kb} KB (Storage)`;
               toast(`✓ تم رفع صورة اللون "${valObj.name}" (${kb} KB) إلى Storage`);
             } else {
               const localPreview = await Media.blobToDataUrl(compressed.blob);
               valObj.image_url = localPreview;
+              if (thumbObj && thumbObj.blob) valObj.thumb = await Media.blobToDataUrl(thumbObj.blob);
               uiState.lastImgUploadMeta = `لون ${valObj.name} · WebP ${kb} KB`;
               persist();
               toast(`✓ تم ضغط صورة اللون "${valObj.name}" إلى WebP (${kb} KB)`);

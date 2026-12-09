@@ -55,6 +55,38 @@
       .replace(/"/g, '&quot;');
   }
 
+  // v8.3.0-P2: Pure thumbnail resolver (100% backward compatible with legacy items lacking thumb; zero inline onerror)
+  function getVariantThumbUrl(variant) {
+    return (variant && (variant.thumb || variant.img)) || '';
+  }
+
+  function syncHeroLcpPriority(heroStyle) {
+    const activeStyle = (heroStyle === 'arch' || heroStyle === 'dive') ? heroStyle : 'runway';
+    const heroMap = {
+      runway: document.getElementById('vaImg'),
+      arch: document.getElementById('vcImg'),
+      dive: document.getElementById('vbImg')
+    };
+    Object.keys(heroMap).forEach((styleKey) => {
+      const img = heroMap[styleKey];
+      if (!img) return;
+      if (styleKey === activeStyle) {
+        img.loading = 'eager';
+        img.removeAttribute('loading');
+        img.setAttribute('fetchpriority', 'high');
+      } else {
+        img.loading = 'lazy';
+        img.setAttribute('loading', 'lazy');
+        img.setAttribute('fetchpriority', 'low');
+      }
+    });
+  }
+
+  window.OrbitStorefrontHelpers = Object.assign(window.OrbitStorefrontHelpers || {}, {
+    getVariantThumbUrl,
+    syncHeroLcpPriority
+  });
+
   function animateSlideElements() {
     ['vaImg', 'vcImg'].forEach((id) => {
       const el = document.getElementById(id);
@@ -86,9 +118,11 @@
       el.textContent = cfg.ctaText || 'استكشف التشكيلة';
     });
 
-    document.getElementById('modeRunway').classList.toggle('active', cfg.heroStyle === 'runway');
-    document.getElementById('modeArch').classList.toggle('active', cfg.heroStyle === 'arch');
-    document.getElementById('modeDive').classList.toggle('active', cfg.heroStyle === 'dive');
+    const activeHeroStyle = (cfg.heroStyle === 'arch' || cfg.heroStyle === 'dive') ? cfg.heroStyle : 'runway';
+    document.getElementById('modeRunway').classList.toggle('active', activeHeroStyle === 'runway');
+    document.getElementById('modeArch').classList.toggle('active', activeHeroStyle === 'arch');
+    document.getElementById('modeDive').classList.toggle('active', activeHeroStyle === 'dive');
+    syncHeroLcpPriority(activeHeroStyle);
 
     const diveP = products.find((p) => p.id === cfg.diveProductId) || products[products.length - 1];
     if (diveP) {
@@ -200,7 +234,7 @@
         '<div class="b-media ' + mode + '">' +
           (p.discount ? '<span class="discount-chip mono">' + escapeHtml(p.discount) + '</span>' : '') +
           stockBadge +
-          '<img src="' + escapeHtml(p.variants[0].img) + '" alt="' + escapeHtml(p.name) + '" width="400" height="520" loading="lazy" decoding="async" />' +
+          '<img src="' + escapeHtml(getVariantThumbUrl(p.variants && p.variants[0])) + '" alt="' + escapeHtml(p.name) + '" width="400" height="520" loading="lazy" decoding="async" />' +
         '</div>' +
         '<div class="b-name">' + escapeHtml(p.shortName) + '</div>' +
         '<div class="b-price mono">' + escapeHtml(p.price) + ' <small style="font-family:inherit; font-size:11.5px;">' + escapeHtml(cfg.currency) + '</small></div>' +
@@ -689,7 +723,7 @@
         row.className = 'r-row';
         const subLabel = it.variant_label ? it.variant_label : `${it.color} · مقاس ${it.size}`;
         row.innerHTML =
-          '<img src="' + escapeHtml(it.img) + '" alt="" width="44" height="44" loading="lazy" decoding="async" />' +
+          '<img src="' + escapeHtml(getVariantThumbUrl(it)) + '" alt="" width="44" height="44" loading="lazy" decoding="async" />' +
           '<div><div style="font-size:12px; font-weight:700;">' + escapeHtml(it.name) + '</div>' +
           '<div style="font-size:10.5px; color:#666;">' + escapeHtml(subLabel) + '</div>' +
           '<div class="cart-qty-ctrl">' +
@@ -964,6 +998,7 @@
               variant_label: line.variant_label,
               price: line.unit_price,
               img: colorVisual.img,
+              thumb: getVariantThumbUrl(colorVisual),
               qty: line.qty,
               selected_ptav_ids: resolved.variantCreatingIds,
               no_variant_ptav_ids: line.no_variant_ptav_ids,
@@ -983,7 +1018,7 @@
       const key = p.id + '::' + v.id + '::' + size;
       const existing = state.cart.find((c) => c.key === key);
       if (existing) existing.qty += state.detailQty;
-      else state.cart.push({ key, productId: p.id, name: p.name, color: v.name, size, price: p.price, img: v.img, qty: state.detailQty });
+      else state.cart.push({ key, productId: p.id, name: p.name, color: v.name, size, price: p.price, img: v.img, thumb: getVariantThumbUrl(v), qty: state.detailQty });
       updateCartUI();
       toggleReceipt(true);
     });

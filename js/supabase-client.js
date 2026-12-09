@@ -1066,7 +1066,8 @@
     if (!restaurantId) throw new Error('معرّف المتجر غير محدد لرفع الصورة');
     const folder = (opts && opts.folder === 'swatches') ? 'swatches' : 'products';
     const entityId = String((opts && opts.entityId) || 'item').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'item';
-    const objectPath = `${restaurantId}/${folder}/${entityId}/${Date.now()}.webp`;
+    const basePath = `${restaurantId}/${folder}/${entityId}/${Date.now()}`;
+    const objectPath = `${basePath}.webp`;
     const bucket = 'product-images';
     const cacheControl = 'public, max-age=31536000, immutable';
 
@@ -1110,10 +1111,43 @@
       throw new Error(msg);
     }
     const publicUrl = `${cfg.url}/storage/v1/object/public/${bucket}/${objectPath}`;
+    let thumbUrl = '';
+    let thumbPath = '';
+    if (opts && opts.thumbBlob && opts.thumbBlob.size && opts.thumbBlob.size <= 65536) {
+      const candidateThumbPath = `${basePath}_thumb.webp`;
+      const thumbCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const thumbTimer = thumbCtrl ? setTimeout(() => thumbCtrl.abort(), timeoutMs) : null;
+      try {
+        const thumbRes = await fetchFn(`${cfg.url}/storage/v1/object/${bucket}/${candidateThumbPath}`, {
+          method: 'POST',
+          headers: {
+            'apikey': cfg.anonKey,
+            'Authorization': 'Bearer ' + session.access_token,
+            'Content-Type': opts.thumbBlob.type || 'image/webp',
+            'x-upsert': 'true',
+            'cache-control': cacheControl
+          },
+          body: opts.thumbBlob,
+          signal: thumbCtrl ? thumbCtrl.signal : undefined
+        });
+        if (thumbRes && thumbRes.ok) {
+          thumbPath = candidateThumbPath;
+          thumbUrl = `${cfg.url}/storage/v1/object/public/${bucket}/${candidateThumbPath}`;
+        }
+      } catch (_thumbErr) {
+        thumbUrl = '';
+        thumbPath = '';
+      } finally {
+        if (thumbTimer) clearTimeout(thumbTimer);
+      }
+    }
     return {
       bucket,
       path: objectPath,
+      url: publicUrl,
       publicUrl,
+      thumbPath,
+      thumbUrl,
       sizeBytes: blob.size,
       cacheControl
     };
