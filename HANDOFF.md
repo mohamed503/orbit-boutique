@@ -1,3 +1,35 @@
+# Orbit Boutique Women — v8.0.0 P4 Handoff (STOP-Gate Reached)
+
+- **Active Release Track:** `v8.0.0-accounting-erp`
+- **Completed Phase:** `P4` — Damaged vs. Restockable Returns, Customer Wallet (`2125`), NRV Write-Down (`IAS 2.9`), Dynamic & Accrued OpEx (`2130`), PPE & Depreciation (`IAS 16`), Comprehensive Opening Voucher & Owner Equity/Drawings
+- **Active Branch:** `feat/v8.0.0-accounting-erp` (merged `--no-ff` from `feat/v8.0-p4-ppe-equity-returns`)
+- **Latest Tag:** `v8.0.0-P4-ppe-equity-returns`
+- **Baseline Rollback Tag:** `v7.8.0-pre-v8-accounting`
+- **Next Phase (Awaiting Explicit User Approval):** `P5` — Exact `0.000` Subledger-to-GL Reconciliation & Full Compound Stress Test (`supabase/migrations/044_v80_p5_exact_reconciliation_000.sql`)
+
+## P4 Deliverables
+- `supabase/migrations/043_v80_p4_returns_nrv_ppe_expenses_equity.sql` (Append-only, 100% idempotent, `NUMERIC(15,3)` LYD, `Africa/Tripoli`, `0` unindexed FKs, zero hardcoded payment channels)
+  - **COA & Core Guards:** Extended `seed_default_coa` with `4310 GAIN_ON_DISPOSAL` and `5295 LOSS_ON_DISPOSAL`; expanded `journal_entries` (`wallet_transaction`, `ppe_acquisition`, `ppe_disposal`, `accrual_settlement`, `equity_capital`), `post_journal_entry` RBAC matrix, and `reverse_journal_entry` operational subledger protection (while preserving `owner_equity` reversibility).
+  - **Returns & Customer Wallet (`2125`):** Added `customer_wallets` & immutable `customer_wallet_transactions`; upgraded `returns` (`item_condition`, `refund_treasury_id`, `wallet_transaction_id`); upgraded `post_return_or_exchange_accounting` (12-arg + 9-arg v7.x backwards-compatible overload preserving `AUD-07` canonical lock order) so damaged returns do not restock (`DR 5110 / CR 5100`) while restockable returns restock (`DR 1200 / CR 5100`) and wallet refunds credit `2125`; added `redeem_or_refund_customer_wallet` and `get_customer_wallet_reconciliation`.
+  - **NRV Write-Down (`IAS 2.9`):** Added immutable `inventory_nrv_writedowns` and `post_inventory_nrv_writedown` (`NRV_WRITEDOWN` with `qty_delta = 0`, `moving_avg_cost` update, `DR 5110 / CR 1200`).
+  - **Dynamic & Accrued OpEx (`2130`):** Extended `operating_expenses` + upgraded `guard_posted_expense`; added immutable `accrued_expense_settlements`; upgraded `post_operating_expense` and added `record_operating_expense_accounting` (dynamic `treasuries`/`payment_methods` + accrual mode `CR 2130`) and `settle_accrued_expense` (`DR 2130 / CR Treasury`).
+  - **PPE & Depreciation (`IAS 16`):** Added `fixed_assets` & immutable `fixed_asset_depreciations`; added `register_fixed_asset`, `post_monthly_depreciation` (straight-line, duplicate-month guard), and `dispose_fixed_asset` (derecognition with `4310` Gain / `5295` Loss).
+  - **Opening Voucher & Owner Equity:** Upgraded `post_opening_balances` (+dynamic `p_treasury_balances`, `p_extra_lines`, `p_ppe_assets` auto-registered in `fixed_assets`) and `post_owner_equity_transaction` (+`current_in`/`current_out` on `2210`, dynamic `p_treasury_id`/`p_payment_method_id`, preserving `AUD-06` non-treasury guard).
+- `tests/test_v80_p4_ppe_equity_returns.sh` — Live PostgreSQL 15 numerical proof (`TB_diff=0.000`, `Inv_diff=0.000`, `Wallet_diff=0.000`, `2125=0.000`, `1200=250.000`, `2130=750.000`, `4310=600.000`, `3100=22300.000`, `3200=500.000`, `2210=200.000`, `0` unindexed FKs, RBAC & immutability verified).
+
+## P4 Verification Gate (100% PASS)
+- `tests/test_v80_p4_ppe_equity_returns.sh`: **PASS (100%)**
+- `tests/test_v80_p3_pos_shifts.sh`: **PASS (100%)**
+- `tests/test_v80_p2_purchases_ias2.sh`: **PASS (100%)**
+- `tests/test_v80_p1_treasuries.sh`: **PASS (100%)**
+- `tests/audit_static_and_syntax.sh`: **5/5 PASS**
+- `tests/test_contract_drift.py`: **PASS (0 drifts across 38/38 RPCs, 30/30 selects, 45 migrations)**
+- `tests/test_pg15_full_erp.sh`: **100% PASS**
+- `tests/test_v77_p0_regression.sh` & `tests/test_v77_p1_regression.sh`: **100% PASS**
+- `tests/test_v78_p4_ui_and_csp.sh`: **7/7 PASS**
+
+---
+
 # Orbit Boutique Women — v8.0.0 P3 Handoff (STOP-Gate Reached)
 
 - **Active Release Track:** `v8.0.0-accounting-erp`

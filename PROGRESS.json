@@ -1,11 +1,11 @@
 {
   "project": "orbit_boutique_women",
   "active_track": "v8.0.0-accounting-erp",
-  "current_phase": "P3_COMPLETED",
-  "next_task": "P4_RETURNS_NRV_PPE_EXPENSES_EQUITY",
+  "current_phase": "P4_COMPLETED",
+  "next_task": "P5_EXACT_RECONCILIATION_000",
   "execution_mode": "single-step-with-stop-gate",
   "phase_delivery_policy": "package-full-zip-at-every-phase-end",
-  "last_tag": "v8.0.0-P3-pos-shifts",
+  "last_tag": "v8.0.0-P4-ppe-equity-returns",
   "baseline_tag": "v7.8.0-pre-v8-accounting",
   "updated_at": "2026-12-09",
   "audit_report": "AUDIT_REPORT_v4.0.0.md",
@@ -54,7 +54,8 @@
     "supabase/migrations/039_v78_ai_copilot_foundation.sql",
     "supabase/migrations/040_v80_p1_treasuries_and_payment_methods.sql",
     "supabase/migrations/041_v80_p2_landed_costs_and_supplier_advances.sql",
-    "supabase/migrations/042_v80_p3_pos_split_delivery_ar_shifts.sql"
+    "supabase/migrations/042_v80_p3_pos_split_delivery_ar_shifts.sql",
+    "supabase/migrations/043_v80_p4_returns_nrv_ppe_expenses_equity.sql"
   ],
   "completed_tracks": {
     "v3.0.0-production-ready": {
@@ -723,8 +724,12 @@
     },
     "P4": {
       "title": "Damaged Returns, Wallet, NRV Write-down, Dynamic OpEx, PPE (IAS 16), Opening Voucher & Equity",
-      "status": "pending",
-      "migration": "supabase/migrations/043_v80_p4_returns_nrv_ppe_expenses_equity.sql"
+      "status": "completed",
+      "branch": "feat/v8.0-p4-ppe-equity-returns",
+      "stop_gate_tag": "v8.0.0-P4-ppe-equity-returns",
+      "migration": "supabase/migrations/043_v80_p4_returns_nrv_ppe_expenses_equity.sql",
+      "test_suite": "tests/test_v80_p4_ppe_equity_returns.sh",
+      "verification": "test_v80_p4_ppe_equity_returns.sh (PASS: 043 idempotent, 0 unindexed FKs, RBAC+Immutability, Opening Voucher [1110=5000, 1124=10000, 1200=800, 1510=6000, 1590=1000, 2130=500, 3100=20300], Restockable vs Damaged Returns + Wallet 2125 [credit 300, AR redeem 200, cash refund 100 -> 2125=0.000, var=0.000], NRV Write-Down IAS 2.9 [qty_delta=0, 5110 +150, avg_cost 80->50, 1200=250.000, inv_var=0.000], Dynamic & Accrued OpEx [1124 pay 120, 2130 accrue 400 + partial settle 150 -> 2130=750.000], PPE IAS 16 [register 3600 + 2mo depr 100+100 + dispose 4000 -> Gain 4310=600.000], Owner Equity & Drawings [3100 +2000, 3200 +500, 2210 +300/-100=200.000], TB_diff=0.000), test_v80_p3_pos_shifts.sh (PASS), test_v80_p2_purchases_ias2.sh (PASS), test_v80_p1_treasuries.sh (PASS), audit_static_and_syntax.sh (5/5), test_contract_drift.py (0 drifts, 38/38 RPCs, 30/30 selects, 45 migrations), test_pg15_full_erp.sh (100%), test_v77_p0/p1 (100%), test_v78_p4 (7/7)."
     },
     "P5": {
       "title": "Exact 0.000 Subledger-to-GL Reconciliation & Full Compound Stress Test",
