@@ -2191,6 +2191,148 @@
     return Array.isArray(rows) && rows.length ? rows[0] : null;
   }
 
+
+  // =========================================================================
+  // v8.2-P1: Meta CAPI (Confirmed-COD Only), Meta Catalog Feed & Campaigns
+  // =========================================================================
+  async function saveMetaCapiSettings(payload) {
+    return rpc('save_meta_capi_settings', {
+      p_restaurant_id: payload.restaurant_id,
+      p_meta_pixel_id: payload.meta_pixel_id !== undefined ? payload.meta_pixel_id : null,
+      p_capi_token: payload.capi_token !== undefined ? payload.capi_token : null,
+      p_test_event_code: payload.test_event_code !== undefined ? payload.test_event_code : null,
+      p_capi_enabled: payload.capi_enabled !== undefined ? Boolean(payload.capi_enabled) : null,
+      p_catalog_feed_enabled: payload.catalog_feed_enabled !== undefined ? Boolean(payload.catalog_feed_enabled) : null,
+      p_default_store_url: payload.default_store_url !== undefined ? payload.default_store_url : null
+    }, { auth: 'staff' });
+  }
+
+  async function getMetaCapiSettings(restaurantId) {
+    return rpc('get_meta_capi_settings', {
+      p_restaurant_id: restaurantId
+    }, { auth: 'staff' });
+  }
+
+  async function getMetaCapiOrderPayload(restaurantId, orderId) {
+    return rpc('get_meta_capi_order_payload', {
+      p_restaurant_id: restaurantId,
+      p_order_id: orderId
+    }, { auth: 'staff' });
+  }
+
+  async function recordMetaCapiDispatch(payload) {
+    return rpc('record_meta_capi_dispatch', {
+      p_restaurant_id: payload.restaurant_id,
+      p_order_id: payload.order_id,
+      p_event_id: payload.event_id,
+      p_order_status: payload.order_status,
+      p_value_lyd: Number(payload.value_lyd || 0),
+      p_dispatch_status: payload.dispatch_status,
+      p_http_status: payload.http_status != null ? Number(payload.http_status) : null,
+      p_response_summary: payload.response_summary || {}
+    }, { auth: 'staff' });
+  }
+
+  async function exportMetaOfflineConversionsCsv(restaurantId, dateFrom, dateTo, onlyDelivered) {
+    return rpc('export_meta_offline_conversions_csv', {
+      p_restaurant_id: restaurantId,
+      p_date_from: dateFrom || null,
+      p_date_to: dateTo || null,
+      p_only_delivered: Boolean(onlyDelivered)
+    }, { auth: 'staff' });
+  }
+
+  async function getMetaCatalogFeedRows(restaurantId, baseUrl) {
+    return rpc('get_meta_catalog_feed_rows', {
+      p_restaurant_id: restaurantId,
+      p_base_url: baseUrl || ''
+    }, { auth: 'anon' });
+  }
+
+  async function upsertMarketingCampaign(payload) {
+    return rpc('upsert_marketing_campaign', {
+      p_restaurant_id: payload.restaurant_id,
+      p_code: payload.code,
+      p_name: payload.name,
+      p_utm_campaign: payload.utm_campaign || null,
+      p_utm_source: payload.utm_source || 'facebook',
+      p_utm_medium: payload.utm_medium || 'paid_social',
+      p_auto_coupon_id: payload.auto_coupon_id || null,
+      p_budget_limit_lyd: Number(payload.budget_limit_lyd || 0),
+      p_ad_spend_lyd: Number(payload.ad_spend_lyd || 0),
+      p_ad_spend_usd: Number(payload.ad_spend_usd || 0),
+      p_fx_rate_lyd: Number(payload.fx_rate_lyd || 1),
+      p_is_active: payload.is_active !== false,
+      p_notes: payload.notes || null
+    }, { auth: 'staff' });
+  }
+
+  async function resolveCampaignLanding(restaurantId, campaignCode) {
+    return rpc('resolve_campaign_landing', {
+      p_restaurant_id: restaurantId,
+      p_campaign_code: campaignCode
+    }, { auth: 'anon' });
+  }
+
+  async function recordProductFunnelEvent(restaurantId, productId, eventType) {
+    return rpc('record_product_funnel_event', {
+      p_restaurant_id: restaurantId,
+      p_product_id: productId,
+      p_event_type: eventType
+    }, { auth: 'anon' });
+  }
+
+  async function getCampaignProfitabilityReport(restaurantId, dateFrom, dateTo) {
+    return rpc('get_campaign_profitability_report', {
+      p_restaurant_id: restaurantId,
+      p_date_from: dateFrom || null,
+      p_date_to: dateTo || null
+    }, { auth: 'staff' });
+  }
+
+  async function getProductFunnel30d(restaurantId, days) {
+    return rpc('get_product_funnel_30d', {
+      p_restaurant_id: restaurantId,
+      p_days: Number(days || 30)
+    }, { auth: 'staff' });
+  }
+
+  async function dispatchMetaCapiEdge(restaurantId, orderId, forceResend) {
+    const cfg = getConfig();
+    const sess = getSession();
+    if (!cfg || !cfg.url || !sess || !sess.access_token) {
+      return { ok: false, error: 'غير متصل بالسحابة أو الجلسة منتهية' };
+    }
+    const base = String(cfg.url).replace(/\/+$/, '');
+    const res = await fetch(`${base}/functions/v1/meta-capi-dispatch`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: cfg.anonKey,
+        Authorization: `Bearer ${sess.access_token}`
+      },
+      body: JSON.stringify({
+        restaurant_id: restaurantId,
+        order_id: orderId,
+        force_resend: Boolean(forceResend)
+      })
+    });
+    const text = await res.text();
+    try { return JSON.parse(text); } catch { return { ok: res.ok, raw: text }; }
+  }
+
+  function getMetaCatalogFeedUrl(restaurantId, format, baseUrl) {
+    const cfg = getConfig();
+    if (!cfg || !cfg.url || !restaurantId) return '';
+    const base = String(cfg.url).replace(/\/+$/, '');
+    const qs = new URLSearchParams({
+      restaurant_id: String(restaurantId),
+      format: format === 'xml' ? 'xml' : 'csv'
+    });
+    if (baseUrl) qs.set('base_url', String(baseUrl));
+    return `${base}/functions/v1/meta-catalog-feed?${qs.toString()}`;
+  }
+
   const OrbitSupabaseClient = {
     PUBLIC_VARIANT_COLUMNS,
     getConfig,
@@ -2222,6 +2364,19 @@
     upsertAbandonedCart,
     markAbandonedCartStatus,
     listAbandonedCartsQueue,
+    saveMetaCapiSettings,
+    getMetaCapiSettings,
+    getMetaCapiOrderPayload,
+    recordMetaCapiDispatch,
+    exportMetaOfflineConversionsCsv,
+    getMetaCatalogFeedRows,
+    upsertMarketingCampaign,
+    resolveCampaignLanding,
+    recordProductFunnelEvent,
+    getCampaignProfitabilityReport,
+    getProductFunnel30d,
+    dispatchMetaCapiEdge,
+    getMetaCatalogFeedUrl,
     getGeneralLedgerPaginated,
     createOdooStoreOrder,
     setOrderStatus,

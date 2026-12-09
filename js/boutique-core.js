@@ -488,11 +488,16 @@
             ? Number(res.discount_value)
             : Number(res.discount_amount || 0);
           const discountAmount = Number(res.discount_amount || 0);
+          const buyQty = Number(res.buy_qty || 0);
+          const getQty = Number(res.get_qty || 0);
+          const getDiscountPct = Number(res.get_discount_pct != null ? res.get_discount_pct : 100);
           const label = isFreeDelivery
             ? 'توصيل مجاني'
-            : (mappedType === 'percent'
-              ? `خصم ${rawValue}%`
-              : `خصم ${Number(discountAmount || rawValue).toFixed(3)} د.ل`);
+            : (mappedType === 'buy_x_get_y'
+              ? `اشترِ ${buyQty} واحصل على ${getQty}${getDiscountPct < 100 ? ` بخصم ${getDiscountPct}%` : ' مجاناً'}`
+              : (mappedType === 'percent'
+                ? `خصم ${rawValue}%`
+                : `خصم ${Number(discountAmount || rawValue).toFixed(3)} د.ل`));
           return {
             valid: true,
             promo_id: res.promo_id || null,
@@ -503,6 +508,9 @@
             discount_value: isFreeDelivery ? 0 : rawValue,
             discountAmount,
             freeDelivery: isFreeDelivery,
+            buy_qty: buyQty,
+            get_qty: getQty,
+            get_discount_pct: getDiscountPct,
             label
           };
         }
