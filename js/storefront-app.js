@@ -572,51 +572,97 @@
     const doTrackBtn = document.getElementById('doTrackBtn');
     if (openTrackBtn && trackOverlay) openTrackBtn.addEventListener('click', () => trackOverlay.classList.add('open'));
     if (closeTrackBtn && trackOverlay) closeTrackBtn.addEventListener('click', () => trackOverlay.classList.remove('open'));
-    if (doTrackBtn) {
-      doTrackBtn.addEventListener('click', async () => {
-        const code = String((document.getElementById('trackCodeInp') && document.getElementById('trackCodeInp').value) || '').trim().toUpperCase();
-        const box = document.getElementById('trackResult');
-        if (!code || code.length < 3) { box.textContent = 'يرجى إدخال كود تتبع صحيح.'; return; }
-        box.textContent = 'جاري البحث عن طلبك...';
-        const STATUS_AR = {
-          pending: 'بانتظار التأكيد', accepted: 'تم التأكيد', confirmed: 'تم التأكيد',
-          preparing: 'جاري التجهيز والتغليف', out_for_delivery: 'خرج مع المندوب للتوصيل',
-          shipped: 'خرج مع المندوب للتوصيل', delivered: 'تم التسليم بنجاح ✓',
-          delivery_failed: 'تعذر التوصيل', failed_delivery: 'تعذر التوصيل', cancelled: 'ملغي'
-        };
-        try {
-          if (DB.isCloudActive && DB.isCloudActive() && window.OrbitSupabaseClient && window.OrbitSupabaseClient.trackOrderPublic) {
-            const ctx = DB.getCloudContext();
-            const res = await window.OrbitSupabaseClient.trackOrderPublic(ctx.restaurant.id, code);
-            if (!res || !res.ok || !res.order) {
-              box.textContent = (res && res.error) || 'لم يتم العثور على طلب بهذا الكود.';
-              return;
-            }
-            const o = res.order;
-            box.innerHTML =
-              '<div style="padding:10px; border:1px solid rgba(0,0,0,0.14); border-radius:10px; display:flex; flex-direction:column; gap:6px;">' +
-                '<div style="display:flex; justify-content:space-between;"><strong class="mono">' + escapeHtml(o.order_number) + '</strong><strong>' + escapeHtml(STATUS_AR[o.status] || o.status) + '</strong></div>' +
-                (o.delivery_zone ? '<div>المنطقة: ' + escapeHtml(o.delivery_zone) + '</div>' : '') +
-                '<div class="mono">الإجمالي: ' + Number(o.total || 0).toFixed(3) + ' د.ل · المتبقي عند الاستلام: <strong>' + Number(o.cod_due || 0).toFixed(3) + ' د.ل</strong></div>' +
-              '</div>';
+    function buildLocalTimeline(status) {
+      const st = String(status || 'pending').toLowerCase();
+      const idxMap = { pending: 1, accepted: 2, confirmed: 2, preparing: 3, out_for_delivery: 4, shipped: 4, delivered: 5 };
+      const idx = idxMap[st] || 0;
+      const steps = [
+        { step: 1, key: 'pending', label: 'تم استلام الطلب' },
+        { step: 2, key: 'accepted', label: 'تم تأكيد الطلب' },
+        { step: 3, key: 'preparing', label: 'قيد التجهيز والتغليف' },
+        { step: 4, key: 'out_for_delivery', label: 'مع المندوب للتوصيل' },
+        { step: 5, key: 'delivered', label: 'تم التسليم بنجاح' }
+      ];
+      return steps.map((s) => ({ ...s, done: idx >= s.step, current: idx === s.step }));
+    }
+
+    function renderTrackingTimelineHtml(timeline, isTerminalIssue, statusLabel) {
+      const steps = Array.isArray(timeline) && timeline.length ? timeline : [];
+      if (isTerminalIssue) {
+        return '<div style="padding:8px 10px; border-radius:8px; background:rgba(220,38,38,0.09); color:#b91c1c; font-weight:700; font-size:12px;">حالة الطلب: ' + escapeHtml(statusLabel) + '</div>';
+      }
+      return '<div style="display:flex; flex-direction:column; gap:6px; margin-top:4px; padding-top:6px; border-top:1px dashed rgba(0,0,0,0.12);">' +
+        steps.map((s) => {
+          const dotColor = s.done ? '#15803d' : '#cbd5e1';
+          const textWeight = s.current ? '700' : (s.done ? '600' : '400');
+          const textColor = s.done ? '#111827' : '#6b7280';
+          return '<div style="display:flex; align-items:center; gap:8px; font-size:12px; color:' + textColor + '; font-weight:' + textWeight + ';">' +
+            '<span style="width:18px; height:18px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-size:10px; color:#fff; background:' + dotColor + ';">' + (s.done ? '✓' : s.step) + '</span>' +
+            '<span>' + escapeHtml(s.label) + (s.current ? ' (الحالة الحالية)' : '') + '</span>' +
+          '</div>';
+        }).join('') +
+      '</div>';
+    }
+
+    async function executePublicTrack() {
+      const code = String((document.getElementById('trackCodeInp') && document.getElementById('trackCodeInp').value) || '').trim().toUpperCase();
+      const phoneLast4 = String((document.getElementById('trackPhoneLast4Inp') && document.getElementById('trackPhoneLast4Inp').value) || '')
+        .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+        .replace(/\D/g, '')
+        .slice(-4);
+      const box = document.getElementById('trackResult');
+      if (!box) return;
+      if (!code || code.length < 1) { box.textContent = 'يرجى إدخال كود تتبع أو رقم طلب صحيح.'; return; }
+      box.textContent = 'جاري البحث عن طلبك...';
+      const STATUS_AR = {
+        pending: 'بانتظار التأكيد', accepted: 'تم التأكيد', confirmed: 'تم التأكيد',
+        preparing: 'جاري التجهيز والتغليف', out_for_delivery: 'خرج مع المندوب للتوصيل',
+        shipped: 'خرج مع المندوب للتوصيل', delivered: 'تم التسليم بنجاح ✓',
+        delivery_failed: 'تعذر التوصيل', failed_delivery: 'تعذر التوصيل', cancelled: 'ملغي'
+      };
+      try {
+        if (DB.isCloudActive && DB.isCloudActive() && window.OrbitSupabaseClient && window.OrbitSupabaseClient.trackOrderPublic) {
+          const ctx = DB.getCloudContext();
+          const res = await window.OrbitSupabaseClient.trackOrderPublic(ctx.restaurant.id, code, phoneLast4);
+          if (!res || !res.ok || !res.order) {
+            box.textContent = (res && res.error) || 'لم يتم العثور على طلب مطابق.';
             return;
           }
-          // Local preview fallback
-          const erp = JSON.parse(localStorage.getItem(DB.KEYS.ERP_STATE) || 'null');
-          const found = erp && Array.isArray(erp.orders)
-            ? erp.orders.find((o) => String(o.order_number || '').toUpperCase() === code || String(o.tracking_code || '').toUpperCase() === code)
-            : null;
-          if (!found) { box.textContent = 'لم يتم العثور على طلب بهذا الكود.'; return; }
+          const o = res.order;
+          const stLabel = STATUS_AR[o.status] || o.status;
+          const timeline = Array.isArray(o.timeline) && o.timeline.length ? o.timeline : buildLocalTimeline(o.status);
           box.innerHTML =
             '<div style="padding:10px; border:1px solid rgba(0,0,0,0.14); border-radius:10px; display:flex; flex-direction:column; gap:6px;">' +
-              '<div style="display:flex; justify-content:space-between;"><strong class="mono">' + escapeHtml(found.order_number) + '</strong><strong>' + escapeHtml(STATUS_AR[found.status] || found.status) + '</strong></div>' +
-              (found.delivery_zone ? '<div>المنطقة: ' + escapeHtml(found.delivery_zone) + '</div>' : '') +
-              '<div class="mono">الإجمالي: ' + Number(found.total || 0).toFixed(3) + ' د.ل</div>' +
+              '<div style="display:flex; justify-content:space-between;"><strong class="mono">' + escapeHtml(o.order_number) + '</strong><strong>' + escapeHtml(stLabel) + '</strong></div>' +
+              (o.tracking_code ? '<div class="mono" style="font-size:11px; color:#555;">كود التتبع: ' + escapeHtml(o.tracking_code) + '</div>' : '') +
+              (o.delivery_zone ? '<div>المنطقة: ' + escapeHtml(o.delivery_zone) + '</div>' : '') +
+              '<div class="mono">الإجمالي: ' + Number(o.total || 0).toFixed(3) + ' د.ل · المتبقي عند الاستلام: <strong>' + Number(o.cod_due || 0).toFixed(3) + ' د.ل</strong></div>' +
+              renderTrackingTimelineHtml(timeline, Boolean(o.is_terminal_issue), stLabel) +
             '</div>';
-        } catch (err) {
-          box.textContent = err.message || 'تعذر تتبع الطلب حالياً.';
+          return;
         }
-      });
+        // Local preview fallback
+        const erp = JSON.parse(localStorage.getItem(DB.KEYS.ERP_STATE) || 'null');
+        const found = erp && Array.isArray(erp.orders)
+          ? erp.orders.find((o) => String(o.order_number || '').toUpperCase() === code || String(o.tracking_code || '').toUpperCase() === code)
+          : null;
+        if (!found) { box.textContent = 'لم يتم العثور على طلب بهذا الكود.'; return; }
+        const stLabel = STATUS_AR[found.status] || found.status;
+        const isIssue = found.status === 'cancelled' || found.status === 'delivery_failed' || found.status === 'failed_delivery';
+        box.innerHTML =
+          '<div style="padding:10px; border:1px solid rgba(0,0,0,0.14); border-radius:10px; display:flex; flex-direction:column; gap:6px;">' +
+            '<div style="display:flex; justify-content:space-between;"><strong class="mono">' + escapeHtml(found.order_number) + '</strong><strong>' + escapeHtml(stLabel) + '</strong></div>' +
+            (found.delivery_zone ? '<div>المنطقة: ' + escapeHtml(found.delivery_zone) + '</div>' : '') +
+            '<div class="mono">الإجمالي: ' + Number(found.total || 0).toFixed(3) + ' د.ل</div>' +
+            renderTrackingTimelineHtml(buildLocalTimeline(found.status), isIssue, stLabel) +
+          '</div>';
+      } catch (err) {
+        box.textContent = err.message || 'تعذر تتبع الطلب حالياً.';
+      }
+    }
+    state._executePublicTrack = executePublicTrack;
+    if (doTrackBtn) {
+      doTrackBtn.addEventListener('click', executePublicTrack);
     }
     document.getElementById('dockDetail').addEventListener('click', () => openDetail(state.detailProd.id));
     document.getElementById('s3Back').addEventListener('click', () => goScreen('s2'));
@@ -759,8 +805,47 @@
 
     const CUST_MEM_KEY = 'orbit_women_customer_mem_v1';
 
+    const FB_ATTR_KEY = 'orbit_fb_attr_v1';
+    function captureFbAttribution() {
+      try {
+        const qs = new URLSearchParams(window.location.search || '');
+        const nowMs = Date.now();
+        let saved = null;
+        try {
+          const parsed = JSON.parse(localStorage.getItem(FB_ATTR_KEY) || 'null');
+          if (parsed && parsed.ts && (nowMs - parsed.ts) < 90 * 24 * 3600 * 1000) saved = parsed;
+        } catch (_e) {}
+        const attr = saved || { ts: nowMs };
+        if (!attr.fbp) {
+          attr.fbp = 'fb.1.' + nowMs + '.' + Math.floor(1000000000 + Math.random() * 8999999999);
+        }
+        const fbclid = (qs.get('fbclid') || '').trim().slice(0, 150);
+        if (fbclid) {
+          attr.fbclid = fbclid;
+          attr.fbc = 'fb.1.' + nowMs + '.' + fbclid;
+          attr.ts = nowMs;
+        }
+        const utmSource = (qs.get('utm_source') || '').trim().slice(0, 80);
+        const utmMedium = (qs.get('utm_medium') || '').trim().slice(0, 80);
+        const utmCampaign = (qs.get('utm_campaign') || '').trim().slice(0, 120);
+        if (utmSource) attr.utm_source = utmSource;
+        if (utmMedium) attr.utm_medium = utmMedium;
+        if (utmCampaign) attr.utm_campaign = utmCampaign;
+        try { localStorage.setItem(FB_ATTR_KEY, JSON.stringify(attr)); } catch (_e) {}
+        state.fbAttribution = attr;
+        return attr;
+      } catch (_e) {
+        return {};
+      }
+    }
+    state._captureFbAttribution = captureFbAttribution;
+
+    function toAsciiDigits(str) {
+      return String(str || '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+    }
+
     function isValidLibyanPhone(raw) {
-      const cleaned = String(raw || '').replace(/[\s\-()]/g, '');
+      const cleaned = toAsciiDigits(raw).replace(/[\s\-()]/g, '');
       return /^(\+?218|00218|0)?9[1-5]\d{7}$/.test(cleaned);
     }
 
@@ -994,10 +1079,11 @@
       btn.disabled = true;
       btn.textContent = 'جاري تأكيد الطلب...';
       const t = calcTotals();
+      const attr = state.fbAttribution || (typeof state._captureFbAttribution === 'function' ? state._captureFbAttribution() : {}) || {};
       try {
         const order = await DB.submitOrderAsync({
           customerName: name,
-          customerPhone: phone,
+          customerPhone: toAsciiDigits(phone),
           deliveryZoneId: state.selectedZoneId,
           deliveryZone: t.zoneName,
           city: city || t.zoneName || 'طرابلس',
@@ -1006,13 +1092,20 @@
           deliveryFee: t.ship,
           coupon: state.coupon ? state.coupon.code : '',
           items: state.cart,
-          idempotencyKey: getOrCreateOrderIdempotencyKey()
+          idempotencyKey: getOrCreateOrderIdempotencyKey(),
+          fbclid: attr.fbclid || null,
+          fbc: attr.fbc || null,
+          fbp: attr.fbp || null,
+          utm_source: attr.utm_source || null,
+          utm_medium: attr.utm_medium || null,
+          utm_campaign: attr.utm_campaign || null
         });
         pendingOrderIdempotencyKey = null;
         pendingOrderFingerprint = '';
         const stamp = document.getElementById('rStamp');
         stamp.style.display = 'block';
-        stamp.textContent = '✓ تم تأكيد طلبك برقم ' + order.order_number + ' بنجاح';
+        const trkCode = order.tracking_code || order.order_number;
+        stamp.textContent = '✓ تم تأكيد طلبك بنجاح · كود التتبع: ' + trkCode;
         state.cart = [];
         state.coupon = null;
         updateCartUI();
@@ -1078,17 +1171,19 @@
     renderDetail();
     updateCartUI();
     if (typeof state._loadCustomerMemory === 'function') state._loadCustomerMemory();
+    if (typeof state._captureFbAttribution === 'function') state._captureFbAttribution();
 
-    // P4.1: Parse ?track= immediately and defer ?promo= until after cloud hydration (AUD-15)
+    // P4.1 / v8.1-P1: Parse ?track= immediately and defer ?promo= until after cloud hydration (AUD-15)
     let pendingPromoParam = '';
+    let pendingTrackParam = '';
     try {
       const qs = new URLSearchParams(window.location.search || '');
       pendingPromoParam = (qs.get('promo') || '').trim().toUpperCase();
-      const trackParam = (qs.get('track') || '').trim().toUpperCase();
-      if (trackParam) {
+      pendingTrackParam = (qs.get('track') || '').trim().toUpperCase();
+      if (pendingTrackParam) {
         const ti = document.getElementById('trackCodeInp');
         const to = document.getElementById('trackOverlay');
-        if (ti) ti.value = trackParam;
+        if (ti) ti.value = pendingTrackParam;
         if (to) to.classList.add('open');
       }
     } catch (promoUrlErr) {
@@ -1116,6 +1211,9 @@
       }
     }
 
+    if (pendingTrackParam && typeof state._executePublicTrack === 'function') {
+      try { await state._executePublicTrack(); } catch (_tErr) {}
+    }
     if (pendingPromoParam && typeof state._applyPromoCode === 'function') {
       try {
         await state._applyPromoCode(pendingPromoParam, { announce: true });

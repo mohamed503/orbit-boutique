@@ -663,11 +663,35 @@
     return fallbackBundle;
   }
 
-  async function trackOrderPublic(restaurantId, trackingCode) {
+  async function trackOrderPublic(restaurantId, trackingCode, phoneLast4) {
+    const cleanLast4 = String(phoneLast4 || '').replace(/\D/g, '').slice(-4);
     return rpc('track_order_public', {
       p_restaurant_id: restaurantId,
-      p_tracking_code: String(trackingCode || '').trim().toUpperCase()
+      p_tracking_code: String(trackingCode || '').trim().toUpperCase(),
+      p_phone_last4: cleanLast4 || null
     }, { auth: 'anon' });
+  }
+
+  async function getOpenTasksInbox(restaurantId) {
+    return rpc('get_open_tasks_inbox', {
+      p_restaurant_id: restaurantId
+    }, { auth: 'staff' });
+  }
+
+  async function computeCodRiskScore(restaurantId, phone, total, zoneId) {
+    return rpc('compute_cod_risk_score', {
+      p_restaurant_id: restaurantId,
+      p_phone: String(phone || '').trim(),
+      p_total: Number(Number(total || 0).toFixed(3)),
+      p_zone_id: zoneId || null
+    }, { auth: 'staff' });
+  }
+
+  async function lookupCustomerByPhone(restaurantId, phone) {
+    return rpc('lookup_customer_by_phone', {
+      p_restaurant_id: restaurantId,
+      p_phone: String(phone || '').trim()
+    }, { auth: 'staff' });
   }
 
   async function getGeneralLedgerPaginated(restaurantId, accountCode, fromDate, toDate, limit, offset) {
@@ -709,7 +733,13 @@
       p_items: normItems,
       p_delivery_zone_id: payload.delivery_zone_id || null,
       p_promo_code: payload.promo_code || null,
-      p_idempotency_key: payload.idempotency_key || null
+      p_idempotency_key: payload.idempotency_key || null,
+      p_fbclid: payload.fbclid || null,
+      p_fbc: payload.fbc || null,
+      p_fbp: payload.fbp || null,
+      p_utm_source: payload.utm_source || null,
+      p_utm_medium: payload.utm_medium || null,
+      p_utm_campaign: payload.utm_campaign || null
     }, { auth: authMode });
   }
 
@@ -749,7 +779,7 @@
       reqOpts.returnMeta = true;
     }
     const params = {
-      select: 'id,display_number,tracking_code,invoice_number,status,payment_method,payment_status,customer_name,customer_phone,delivery_zone_name,delivery_address,subtotal_amount,promo_code,discount_amount,delivery_fee,total_amount,deposit_paid,returned_amount,cod_receivable_adjustment,cod_settled,courier_id,sales_journal_entry_id,general_notes,created_at,order_items(id,product_id:dish_id,variant_id,sku,variant_label,dish_name,unit_price,quantity,returned_qty,line_total)',
+      select: 'id,display_number,tracking_code,invoice_number,status,payment_method,payment_status,customer_name,customer_phone,delivery_zone_name,delivery_address,subtotal_amount,promo_code,discount_amount,delivery_fee,total_amount,deposit_paid,returned_amount,cod_receivable_adjustment,cod_settled,courier_id,sales_journal_entry_id,general_notes,cod_risk_score,cod_risk_reasons,fbclid,utm_source,utm_campaign,created_at,order_items(id,product_id:dish_id,variant_id,sku,variant_label,dish_name,unit_price,quantity,returned_qty,line_total)',
       restaurant_id: `eq.${restaurantId}`,
       order: 'created_at.desc,id.desc',
       limit: lim,
@@ -2128,6 +2158,9 @@
     invalidateStorefrontCache,
     validatePromoCode,
     trackOrderPublic,
+    getOpenTasksInbox,
+    computeCodRiskScore,
+    lookupCustomerByPhone,
     getGeneralLedgerPaginated,
     createOdooStoreOrder,
     setOrderStatus,

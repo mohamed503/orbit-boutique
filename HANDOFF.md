@@ -1,3 +1,45 @@
+# Orbit Boutique Women — v8.1.0 P1 Handoff (STOP-Gate Reached)
+
+- **Active Release Track:** `v8.1.0-libya-fb-growth` (Facebook-First Libya Growth Roadmap)
+- **Completed Phase:** `v8.1-P1` — Daily Ops Inbox, Messenger/WhatsApp Quick Paste Parser, COD Risk Guard (`0–100`), First-Party FB/UTM Attribution & 5-Step Public Order Tracking
+- **Active Branch:** `feat/v8.1.0-libya-fb-growth` (merged `--no-ff` from `feat/v8.1-p1-ops-cod-risk`)
+- **Latest Tag:** `v8.1.0-P1-ops-cod-risk`
+- **Immutable Baseline / Rollback Tag:** `v8.0.0-accounting-erp-release`
+- **Currency & Timezone:** `LYD` 3dp (`0.000`, `NUMERIC(15,3)`) · `Africa/Tripoli` (`UTC+2`)
+- **Immutable SQL Baseline (`core.sql`, `store.sql`, `001`–`044`):** **0 files modified**
+- **Next Phase (Awaiting Explicit User Approval):** `v8.1-P2` — Variant Waitlist (Back-in-Stock) & Abandoned Cart Recovery (`supabase/migrations/046_v81_p2_waitlist_and_abandoned_carts.sql`)
+
+## v8.1-P1 Deliverables
+1. **`supabase/migrations/045_v81_p1_ops_cod_risk_and_tracking.sql`** (Append-only, 100% idempotent)
+   - Added attribution & COD risk columns to `public.orders` (`fbclid`, `fbc`, `fbp`, `utm_source`, `utm_medium`, `utm_campaign`, `cod_risk_score`, `cod_risk_reasons`) plus composite indexes for phone lookup and open risk inbox queries.
+   - Added `compute_cod_risk_score(p_restaurant_id, p_phone, p_total, p_zone_id)` deterministic `0–100` risk engine (history of cancelled/failed deliveries, high ticket threshold, phone/address quality, repeat-buyer trust bonus) and wired automatic computation inside `create_odoo_store_order` (zero score/reason leakage to `anon`). Preserved both 14-arg (with `pg_advisory_xact_lock`) and 20-arg overloads for 100% backwards compatibility.
+   - Added `get_open_tasks_inbox(p_restaurant_id)` (RBAC-filtered: `owner`/`manager`/`cashier`, hiding `overdue_ar` from `cashier`, zero `cost_price`/`moving_avg_cost`).
+   - Added `lookup_customer_by_phone(p_restaurant_id, p_phone)` returning customer profile, last zone/address, order stats, open AR (`1140`), wallet balance (`2125`), and live COD risk preview.
+   - Upgraded `track_order_public` with 5-step visual status timeline and `ORD-###` lookup gated by `p_phone_last4`, preserving both 2-arg `(UUID, TEXT)` and 3-arg `(UUID, TEXT, TEXT)` overloads with zero PII/cost leaks.
+2. **Storefront (`index.html`, `js/storefront-app.js`, `js/boutique-core.js`, `js/supabase-client.js`)**
+   - First-party `fbclid`/`_fbc`/`_fbp`/`utm_*` capture and forwarding on order submission (zero external scripts/pixels/CDNs).
+   - Arabic-Indic digit normalization (`٠-٩` → `0-9`) on phone and tracking inputs.
+   - Upgraded public tracking modal (`#trackOverlay`) with optional `trackPhoneLast4Inp`, 5-step progress timeline (`renderTrackingTimelineHtml`), and automatic `?track=` deep-link tracking.
+3. **Admin Ops (`js/admin-app.js`, `js/supabase-client.js`)**
+   - **Open Tasks Inbox (`صندوق المهام المفتوحة`)** on Overview and compact strip on Orders with instant one-click tab/filter navigation and strict RBAC.
+   - **Messenger / WhatsApp Quick Paste Parser (`parseMessengerOrderText`)** + automatic phone lookup (`lookup_customer_by_phone`) inside the manual order creation modal.
+   - **COD Risk Guard Badge** (`منخفض` / `متوسط` / `مرتفع`) on order cards + 1-click **طلب عربون (`2120`)** action invoking `recordCustomerDepositAccounting` + 1-click copy tracking link.
+4. **Tests (`tests/test_v81_p1_ops_cod_risk.sh`, `tests/test_pg15_full_erp.sh`, `tests/test_v80_p6_ui_and_contract.sh`)**
+   - Dedicated `v8.1-P1` verification script covering static/CSP/CDN/cost checks, Node.js unit checks (Messenger parser + Arabic-Indic digits), `045` idempotency, live PG 15 E2E tests (FB attribution, COD risk, customer lookup, Open Tasks RBAC, 5-step tracking, 0 PII/cost leak), and 12/12 `0.000` accounting reconciliation.
+
+## v8.1-P1 Verification Gate (100% PASS)
+- `tests/test_v81_p1_ops_cod_risk.sh`: **7/7 PASS**
+- `tests/audit_static_and_syntax.sh`: **5/5 PASS** (`12/12` JS valid, `0` external CDNs, `0` inline scripts/handlers, `0` cost leak, `0` Telegram traces)
+- `python3 tests/test_contract_drift.py`: **PASS — 0 contract drifts** (`62/62` RPCs, `39/39` selects, `76` anon & `283` staff columns across `47` SQL migrations)
+- `tests/test_v80_p6_ui_and_contract.sh`: **8/8 PASS**
+- `tests/test_v78_p4_ui_and_csp.sh`: **7/7 PASS**
+- `tests/test_v80_p5_reconciliation_000.sh`: **100% PASS** (`12/12` Exact `0.000`)
+- `tests/test_v80_p1..p4`: **100% PASS**
+- `tests/test_pg15_full_erp.sh`: **100% PASS** (`47/47` SQL files + idempotent re-runs)
+- `tests/test_v77_p0_regression.sh` & `tests/test_v77_p1_regression.sh`: **100% PASS**
+
+---
+
 # Orbit Boutique Women — Final Release Handoff (`v8.0.0-accounting-erp-release`)
 
 - **Release Track:** `v8.0.0-accounting-erp` (**COMPLETED — Phases `P0`..`P6`**)
@@ -16,7 +58,8 @@
    - Upgraded **Zero-Variance Reconciliation (`0.000`)** to display all **12 axes** + dynamic `treasuries` liquidity table + `run_exact_reconciliation_audit` master audit button.
    - Added **AR Aging (`GL 1140`)** report (`0 – 30`, `31 – 60`, `61 – 90`, `+90` days) with inline AR collection (`record_customer_ar_payment`) using dynamic payment methods/treasuries.
    - Upgraded **Income Statement (P&L)** to surface all `v8.0` lines (`4300`, `4310`, `5115`, `5250`, `5280`, `5295`) and **Owner Equity** to dynamic treasuries/payment methods + all 4 equity types.
-   - Verified CSV injection neutralization (`=`, `+`, `-`, `@`, `	`, ``) and `0.000` LYD precision.
+   - Verified CSV injection neutralization (`=`, `+`, `-`, `@`, `	`, `
+`) and `0.000` LYD precision.
 3. **`js/admin-erp-ops.js`**
    - Added **الخزائن والأصول (`renderTreasuries`)** module with 5 sub-tabs (`treasuries`, `methods`, `transfers` + `1129` clearing settlement, `ppe` IAS 16 register/depreciate/dispose, `expenses` dynamic + accrued `2130` settlement), strictly locked behind `canAccessFinancialOps(role)` (`owner`/`manager` only).
    - Upgraded **Purchases (`renderPurchases`)** with IAS 2.11 Landed Costs (`landed`), Supplier Advances `1150` (`advances`), early-settlement cash discount `4300` (`suppliers`), comprehensive Opening Voucher (`opening`), and dynamic payment methods (`invoices`).

@@ -15,7 +15,7 @@ fail() { FAIL=$((FAIL + 1)); echo "  [FAIL] $1"; }
 
 # 1. Zero migration tampering check
 if git rev-parse --verify v8.0.0-P5-reconciliation >/dev/null 2>&1; then
-  MIG_DIFF="$(git diff --name-only v8.0.0-P5-reconciliation -- supabase/migrations/ || true)"
+  MIG_DIFF="$(git diff --name-only v8.0.0-P5-reconciliation -- 'supabase/migrations/0[0-3]*.sql' 'supabase/migrations/04[0-4]*.sql' || true)"
   if [ -z "$MIG_DIFF" ]; then
     pass "T1: Zero SQL migrations modified since v8.0.0-P5-reconciliation (001-044 untouched)"
   else
