@@ -1,11 +1,11 @@
 {
   "project": "orbit_boutique_women",
   "active_track": "v8.0.0-accounting-erp",
-  "current_phase": "P4_COMPLETED",
-  "next_task": "P5_EXACT_RECONCILIATION_000",
+  "current_phase": "P5_COMPLETED",
+  "next_task": "P6_DYNAMIC_UI_AND_RELEASE",
   "execution_mode": "single-step-with-stop-gate",
   "phase_delivery_policy": "package-full-zip-at-every-phase-end",
-  "last_tag": "v8.0.0-P4-ppe-equity-returns",
+  "last_tag": "v8.0.0-P5-reconciliation",
   "baseline_tag": "v7.8.0-pre-v8-accounting",
   "updated_at": "2026-12-09",
   "audit_report": "AUDIT_REPORT_v4.0.0.md",
@@ -55,7 +55,8 @@
     "supabase/migrations/040_v80_p1_treasuries_and_payment_methods.sql",
     "supabase/migrations/041_v80_p2_landed_costs_and_supplier_advances.sql",
     "supabase/migrations/042_v80_p3_pos_split_delivery_ar_shifts.sql",
-    "supabase/migrations/043_v80_p4_returns_nrv_ppe_expenses_equity.sql"
+    "supabase/migrations/043_v80_p4_returns_nrv_ppe_expenses_equity.sql",
+    "supabase/migrations/044_v80_p5_exact_reconciliation_000.sql"
   ],
   "completed_tracks": {
     "v3.0.0-production-ready": {
@@ -733,8 +734,12 @@
     },
     "P5": {
       "title": "Exact 0.000 Subledger-to-GL Reconciliation & Full Compound Stress Test",
-      "status": "pending",
-      "migration": "supabase/migrations/044_v80_p5_exact_reconciliation_000.sql"
+      "status": "completed",
+      "branch": "feat/v8.0-p5-reconciliation",
+      "stop_gate_tag": "v8.0.0-P5-reconciliation",
+      "migration": "supabase/migrations/044_v80_p5_exact_reconciliation_000.sql",
+      "test_suite": "tests/test_v80_p5_reconciliation_000.sh",
+      "verification": "test_v80_p5_reconciliation_000.sh (PASS: 044 idempotent, 0 unindexed FKs, RBAC lockdown, 12/12 exact 0.000 Subledger-to-GL reconciliations [TB=38636.000, BS=23666.000, Inv 1200=1200.000, COD 1130=175.000, AR 1140=70.000, AP 2110=200.000, Adv 1150=400.000, Dep 2120=75.000, Wallet 2125=220.000, Accr 2130=750.000, CPay 2140=25.000, PPE 1510=6000.000/1590=1000.000], P&L vs BS Net Income parity [86.000 == 86.000, var=0.000] incl. 4300=50.000, 4310=600.000, 5250=4.000, 5115=5.000, 5280=200.000, historical point-in-time 2026-04-06 audit verified), test_pg15_full_erp.sh (100% PASS on full 46-file 001..044 chain + 040..044 idempotency), test_v80_p4/p3/p2/p1 (100% PASS), audit_static_and_syntax.sh (5/5), test_contract_drift.py (0 drifts, 38/38 RPCs, 30/30 selects, 46 migrations), test_v77_p0/p1 (100%), test_v78_p4 (7/7)."
     },
     "P6": {
       "title": "Zero-Hardcoding Dynamic Frontend UI & Final Release",

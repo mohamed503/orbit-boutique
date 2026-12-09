@@ -1,3 +1,35 @@
+# Orbit Boutique Women — v8.0.0 P5 Handoff (STOP-Gate Reached)
+
+- **Active Release Track:** `v8.0.0-accounting-erp`
+- **Completed Phase:** `P5` — Exact `0.000` Subledger-to-GL Reconciliation (12-Way Audit), Full IFRS P&L-to-BS Parity & Compound Multi-Month ERP Stress Proof
+- **Active Branch:** `feat/v8.0.0-accounting-erp` (merged `--no-ff` from `feat/v8.0-p5-reconciliation`)
+- **Latest Tag:** `v8.0.0-P5-reconciliation`
+- **Baseline Rollback Tag:** `v7.8.0-pre-v8-accounting`
+- **Next Phase (Awaiting Explicit User Approval):** `P6` — Zero-Hardcoding Dynamic Frontend UI (`admin-app.js`, `admin-erp-ops.js`, `admin-reports.js`, `supabase-client.js`, `admin.html`) & Final `v8.0.0-accounting-erp-release`
+
+## P5 Deliverables
+- `supabase/migrations/044_v80_p5_exact_reconciliation_000.sql` (Append-only, 100% idempotent, `NUMERIC(15,3)` LYD, `Africa/Tripoli`, strict `0.000` tolerance)
+  - **Part A (`get_income_statement`):** Added `other_revenue` (`4300 PURCHASE_CASH_DISCOUNT`, `4310 GAIN_ON_DISPOSAL`, and any custom `revenue` accounts) plus explicit v8.0 lines (`gateway_fees` `5250`, `cash_short_over` `5115`, `depreciation_expense` `5280`, `loss_on_disposal` `5295`), guaranteeing `get_income_statement.net_profit == get_balance_sheet.current_net_income` with `0.000` variance.
+  - **Part B (`get_reconciliation_report`):** Upgraded from 3-way (`0.005` tolerance) to **12-way exact `0.000` point-in-time reconciliation** (`trial_balance`, `balance_sheet`, `inventory` including `reserved_qty`, split-payment-aware `cod`, `customers_ar`, `suppliers_ap` incl. `cash_discount` & advance applications, `supplier_advances`, `customer_deposits`, `customer_wallets`, `accrued_expenses`, `courier_payable`, `fixed_assets_ppe`) plus dynamic `treasuries` liquidity breakdown.
+  - **Part C (`run_exact_reconciliation_audit`):** Owner/manager master audit RPC asserting `12/12` subledger checks = `0.000`, `pl_vs_bs_net_income_variance = 0.000`, `0` unbalanced JEs, and `0` negative-stock variants.
+  - **Part D (`post_inventory_nrv_writedown`):** Aligned IAS 2.9 NRV write-down with total store-owned inventory (`stock_qty + reserved_qty`) so unposted orders never create GL `1200` drift.
+- `tests/test_v80_p5_reconciliation_000.sh` — Full compound multi-month ERP stress test (`P1`+`P2`+`P3`+`P4`+`P5`) proving `12/12` non-zero subledgers reconcile to `0.000` + historical point-in-time audit (`2026-04-06`) + P&L/BS parity (`86.000 == 86.000`).
+- `tests/test_pg15_full_erp.sh` — Upgraded to apply the full **46-file** SQL chain (`core.sql` -> `store.sql` -> `001..044` + `040..044` idempotent re-runs).
+
+## P5 Verification Gate (100% PASS)
+- `tests/test_v80_p5_reconciliation_000.sh`: **PASS (100% — 12/12 exact `0.000`)**
+- `tests/test_v80_p4_ppe_equity_returns.sh`: **PASS (100%)**
+- `tests/test_v80_p3_pos_shifts.sh`: **PASS (100%)**
+- `tests/test_v80_p2_purchases_ias2.sh`: **PASS (100%)**
+- `tests/test_v80_p1_treasuries.sh`: **PASS (100%)**
+- `tests/audit_static_and_syntax.sh`: **5/5 PASS**
+- `tests/test_contract_drift.py`: **PASS (0 drifts across 38/38 RPCs, 30/30 selects, 46 migrations)**
+- `tests/test_pg15_full_erp.sh`: **100% PASS (46/46 SQL files)**
+- `tests/test_v77_p0_regression.sh` & `tests/test_v77_p1_regression.sh`: **100% PASS**
+- `tests/test_v78_p4_ui_and_csp.sh`: **7/7 PASS**
+
+---
+
 # Orbit Boutique Women — v8.0.0 P4 Handoff (STOP-Gate Reached)
 
 - **Active Release Track:** `v8.0.0-accounting-erp`
