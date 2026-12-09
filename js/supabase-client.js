@@ -436,7 +436,8 @@
     const staffQuery = {
       select: 'restaurant_id,role,display_name,is_active',
       user_id: `eq.${user.id}`,
-      is_active: 'eq.true'
+      is_active: 'eq.true',
+      limit: '20'
     };
     if (restaurant && restaurant.id) {
       staffQuery.restaurant_id = `eq.${restaurant.id}`;

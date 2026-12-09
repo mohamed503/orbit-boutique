@@ -49,7 +49,7 @@
 | **Phase 0** | تهيئة فرع العمل والتحقق من خط الأساس | `v8.2.1-redteam-release` (`b9a7513`) | `v8.3.0-P0-baseline` | `[x] Completed` | `b9a7513` | 
 | **Phase 1** | عزل ملفات الوضع المحلي + كاش HTTP + تنظيف الحزمة (+ إصلاح نطاق `loadCustomerMemory` في `storefront-app.js:577`) | `v8.3.0-P0-baseline` | `v8.3.0-P1-assets` | `[x] Completed` | `v8.3.0-P1-assets` | 
 | **Phase 2** | مصغّرات الصور WebP (`360px`) وإصلاح LCP لصور البطل | `v8.3.0-P1-assets` | `v8.3.0-P2-images-lcp` | `[x] Completed` | `v8.3.0-P2-images-lcp` | 
-| **Phase 3** | العرض التدريجي للكتالوج (24/دفعة) + ضبط `limit` الصلاحيات | `v8.3.0-P2-images-lcp` | `v8.3.0-P3-catalog-queries` | `[ ] Pending` | — | 
+| **Phase 3** | العرض التدريجي للكتالوج (24/دفعة) + ضبط `limit` الصلاحيات | `v8.3.0-P2-images-lcp` | `v8.3.0-P3-catalog-queries` | `[x] Completed` | `v8.3.0-P3-catalog-queries` | 
 | **Phase 4** | قوالب Skeleton لشاشات ERP + تحصين وضع PIN وCSP + الدمج النهائي | `v8.3.0-P3-catalog-queries` | `v8.3.0-release` | `[ ] Pending` | — | 
 
 ## 3. بروتوكول Git وبوابة عدم الكسر الموحدة (Git & Master Regression Gate)

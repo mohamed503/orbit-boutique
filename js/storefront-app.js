@@ -11,6 +11,8 @@
   let coupons = DB.getCoupons();
   let zones = DB.getZones();
 
+  const CATALOG_PAGE_SIZE = 24;
+
   const state = {
     screen: 's1',
     slideIdx: 0,
@@ -18,6 +20,7 @@
     search: '',
     onlyFavs: false,
     sort: 'default',
+    visibleLimit: CATALOG_PAGE_SIZE,
     detailProd: products[0],
     detailVarIdx: 0,
     detailSizeIdx: 0,
@@ -196,6 +199,7 @@
       b.textContent = c;
       b.addEventListener('click', () => {
         state.cat = c;
+        state.visibleLimit = CATALOG_PAGE_SIZE;
         renderCategories();
         renderCatalog();
       });
@@ -217,11 +221,40 @@
     else if (state.sort === 'price_desc') items = items.slice().sort((a, b) => Number(b.price) - Number(a.price));
     grid.innerHTML = '';
     if (!items.length) {
-      grid.innerHTML = '<div style="grid-column:1/-1; text-align:center; padding:32px 12px; color:var(--ink-muted); font-size:13.5px;">' + (state.onlyFavs ? 'لم تحفظي قطعاً في المفضلة بعد.' : 'لا توجد قطع مطابقة لبحثك حالياً.') + '</div>';
+      const emptyBox = document.createElement('div');
+      emptyBox.className = 'catalog-empty-state';
+      emptyBox.setAttribute('data-catalog-empty', 'true');
+      emptyBox.style.cssText = 'grid-column:1/-1; text-align:center; padding:36px 16px; color:var(--ink-muted); font-size:13.5px; display:flex; flex-direction:column; align-items:center; gap:14px;';
+      const msgEl = document.createElement('div');
+      msgEl.textContent = state.onlyFavs ? 'لم تحفظي قطعاً في المفضلة بعد.' : 'لا توجد قطع مطابقة لبحثك حالياً.';
+      const resetBtn = document.createElement('button');
+      resetBtn.type = 'button';
+      resetBtn.id = 'resetCatalogFiltersBtn';
+      resetBtn.className = 'cat-pill active';
+      resetBtn.textContent = 'إعادة ضبط الفلاتر';
+      resetBtn.addEventListener('click', () => {
+        state.cat = 'الكل';
+        state.search = '';
+        state.onlyFavs = false;
+        state.sort = 'default';
+        state.visibleLimit = CATALOG_PAGE_SIZE;
+        const searchEl = document.getElementById('searchInput');
+        if (searchEl) searchEl.value = '';
+        const favBtn = document.getElementById('dockFavs');
+        if (favBtn) favBtn.classList.remove('active');
+        const sortEl = document.getElementById('sortSelect');
+        if (sortEl) sortEl.value = 'default';
+        renderCategories();
+        renderCatalog();
+      });
+      emptyBox.appendChild(msgEl);
+      emptyBox.appendChild(resetBtn);
+      grid.appendChild(emptyBox);
       document.getElementById('favCount').textContent = String(state.liked.size);
       return;
     }
-    items.forEach((p) => {
+    const visibleItems = items.slice(0, state.visibleLimit);
+    visibleItems.forEach((p) => {
       const card = document.createElement('div');
       card.className = 'b-card';
       const liked = state.liked.has(p.id);
@@ -250,6 +283,24 @@
       });
       grid.appendChild(card);
     });
+    if (items.length > state.visibleLimit) {
+      const remaining = items.length - visibleItems.length;
+      const moreWrap = document.createElement('div');
+      moreWrap.className = 'catalog-load-more-wrap';
+      moreWrap.style.cssText = 'grid-column:1/-1; text-align:center; padding:18px 0 8px;';
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.id = 'catalogLoadMoreBtn';
+      moreBtn.className = 'cat-pill active';
+      moreBtn.style.cssText = 'padding:10px 24px; font-weight:600; cursor:pointer;';
+      moreBtn.textContent = 'عرض المزيد (متبقي ' + remaining + ')';
+      moreBtn.addEventListener('click', () => {
+        state.visibleLimit += CATALOG_PAGE_SIZE;
+        renderCatalog();
+      });
+      moreWrap.appendChild(moreBtn);
+      grid.appendChild(moreWrap);
+    }
     document.getElementById('favCount').textContent = String(state.liked.size);
   }
 
@@ -804,12 +855,14 @@
     document.querySelectorAll('.js-enter-store').forEach((b) => b.addEventListener('click', () => goScreen('s2')));
     document.getElementById('searchInput').addEventListener('input', (e) => {
       state.search = e.target.value;
+      state.visibleLimit = CATALOG_PAGE_SIZE;
       renderCatalog();
     });
     const dockFavs = document.getElementById('dockFavs');
     if (dockFavs) {
       dockFavs.addEventListener('click', () => {
         state.onlyFavs = !state.onlyFavs;
+        state.visibleLimit = CATALOG_PAGE_SIZE;
         dockFavs.classList.toggle('active', state.onlyFavs);
         renderCatalog();
         toast(state.onlyFavs ? 'عرض القطع المفضلة فقط ♥' : 'عرض كل التشكيلة');
@@ -819,6 +872,7 @@
     if (sortSel) {
       sortSel.addEventListener('change', (e) => {
         state.sort = e.target.value;
+        state.visibleLimit = CATALOG_PAGE_SIZE;
         renderCatalog();
       });
     }
