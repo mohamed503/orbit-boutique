@@ -381,11 +381,34 @@
       metaBox.style.display = 'block';
       metaBox.className = 's3-variant-meta ' + (resolved.canAdd ? 'ok' : 'warn');
 
+      const wlBox = document.getElementById('s3WaitlistBox');
+      const wlLabel = document.getElementById('s3WaitlistVariantLabel');
+      const wlMsg = document.getElementById('waitlistMsg');
+      const isOutOfStockVariant = Boolean(
+        !resolved.canAdd && resolved.matchedVariant && !resolved.matchedVariant.is_dynamic && Number(resolved.matchedVariant.stock_qty || 0) <= 0
+      );
+      state.waitlistTargetVariant = isOutOfStockVariant ? resolved.matchedVariant : null;
+
       buyBtn.disabled = !resolved.canAdd;
       buyBtn.style.opacity = resolved.canAdd ? '1' : '0.45';
+      buyBtn.style.display = isOutOfStockVariant ? 'none' : '';
       buyBtn.textContent = resolved.canAdd
         ? `أضيفي للإيصال — ${(resolved.totalPrice * state.detailQty)} ${cfg.currency}`
         : resolved.statusText;
+
+      if (wlBox) {
+        wlBox.style.display = isOutOfStockVariant ? 'block' : 'none';
+        if (wlLabel && isOutOfStockVariant) {
+          const v = resolved.matchedVariant;
+          wlLabel.textContent = [v.size, v.color, v.sku].filter(Boolean).join(' · ') || 'هذا الخيار';
+        }
+        if (wlMsg) { wlMsg.style.display = 'none'; wlMsg.textContent = ''; }
+        const mem = loadCustomerMemory();
+        const wlPhoneEl = document.getElementById('waitlistPhoneInp');
+        const wlNameEl = document.getElementById('waitlistNameInp');
+        if (wlPhoneEl && !wlPhoneEl.value && mem && mem.phone) wlPhoneEl.value = mem.phone;
+        if (wlNameEl && !wlNameEl.value && mem && mem.name) wlNameEl.value = mem.name;
+      }
       return;
     }
 
@@ -394,6 +417,10 @@
     document.getElementById('s3Img').src = v.img;
     document.getElementById('s3Price').textContent = String(p.price);
     metaBox.style.display = 'none';
+    const wlBoxStd = document.getElementById('s3WaitlistBox');
+    if (wlBoxStd) wlBoxStd.style.display = 'none';
+    state.waitlistTargetVariant = null;
+    buyBtn.style.display = '';
     buyBtn.disabled = false;
     buyBtn.style.opacity = '1';
     buyBtn.textContent = 'أضيفي للإيصال — ' + (p.price * state.detailQty) + ' ' + cfg.currency;
@@ -1025,6 +1052,184 @@
       }
     });
 
+    // ---- v8.1-P2: Variant Waitlist & Abandoned Cart Auto-Capture ----
+    function getOrCreateCartSessionToken(forceNew) {
+      const key = 'orbit_cart_session_token_v81';
+      try {
+        if (!forceNew) {
+          const existing = sessionStorage.getItem(key);
+          if (existing && existing.length >= 8) return existing;
+        }
+        const rand = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+          ? crypto.randomUUID()
+          : ('sess-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10));
+        sessionStorage.setItem(key, rand);
+        return rand;
+      } catch (_) {
+        return 'sess-' + Date.now().toString(36) + '-local';
+      }
+    }
+
+    let abandonedCartTimer = null;
+    let lastAbandonedCartSig = '';
+    function scheduleAbandonedCartCapture() {
+      if (abandonedCartTimer) clearTimeout(abandonedCartTimer);
+      abandonedCartTimer = setTimeout(async () => {
+        if (!state.cart || !state.cart.length) return;
+        const phoneRaw = (document.getElementById('custPhone')?.value || '').trim();
+        const phoneAscii = toAsciiDigits(phoneRaw);
+        if (!isValidLibyanPhone(phoneAscii)) return;
+        const nameVal = (document.getElementById('custName')?.value || '').trim();
+        const t = calcTotals();
+        const attr = state.fbAttribution || {};
+        const campaignCode = (state.coupon && state.coupon.code) || attr.utm_campaign || '';
+        const safeItems = state.cart.map((c) => ({
+          product_id: c.product_id || null,
+          variant_id: c.variant_id || null,
+          name: String(c.name || '').slice(0, 120),
+          variant_label: [c.size, c.color].filter(Boolean).join(' / ').slice(0, 100),
+          qty: Math.max(1, parseInt(c.qty, 10) || 1),
+          unit_price: Number(Number(c.price || 0).toFixed(3))
+        }));
+        const token = getOrCreateCartSessionToken(false);
+        const sig = `${token}|${phoneAscii}|${t.sub}|${safeItems.map((i) => `${i.variant_id || i.name}:${i.qty}`).join(',')}`;
+        if (sig === lastAbandonedCartSig) return;
+        lastAbandonedCartSig = sig;
+
+        // Local preview fallback storage (never contains cost fields)
+        try {
+          const localKey = 'orbit_abandoned_carts_v81';
+          const list = JSON.parse(localStorage.getItem(localKey) || '[]');
+          const idx = list.findIndex((x) => x.session_token === token);
+          const entry = {
+            id: idx >= 0 ? list[idx].id : ('ac_' + Date.now()),
+            session_token: token,
+            customer_phone: phoneAscii,
+            customer_name: nameVal,
+            items: safeItems,
+            subtotal: Number(Number(t.sub || 0).toFixed(3)),
+            campaign_code: campaignCode,
+            status: 'open',
+            updated_at: new Date().toISOString()
+          };
+          if (idx >= 0) list[idx] = entry; else list.unshift(entry);
+          localStorage.setItem(localKey, JSON.stringify(list.slice(0, 50)));
+        } catch (_) {}
+
+        try {
+          const ctx = DB.getCloudContext ? DB.getCloudContext() : null;
+          const restId = ctx && ctx.restaurant && ctx.restaurant.id;
+          if (restId && window.OrbitSupabaseClient && typeof window.OrbitSupabaseClient.upsertAbandonedCart === 'function') {
+            await window.OrbitSupabaseClient.upsertAbandonedCart({
+              restaurant_id: restId,
+              session_token: token,
+              customer_phone: phoneAscii,
+              customer_name: nameVal || null,
+              items: safeItems,
+              subtotal: t.sub,
+              campaign_code: campaignCode || null
+            });
+          }
+        } catch (err) {
+          if (console && console.debug) console.debug('[OrbitStorefront] abandoned cart sync skipped:', err && err.message ? err.message : err);
+        }
+      }, 1200);
+    }
+
+    if (custPhoneEl) {
+      custPhoneEl.addEventListener('input', () => {
+        if (isValidLibyanPhone(toAsciiDigits(custPhoneEl.value))) scheduleAbandonedCartCapture();
+      });
+      custPhoneEl.addEventListener('blur', () => {
+        if (isValidLibyanPhone(toAsciiDigits(custPhoneEl.value))) scheduleAbandonedCartCapture();
+      });
+    }
+    const custNameEl = document.getElementById('custName');
+    if (custNameEl) {
+      custNameEl.addEventListener('blur', () => {
+        const pVal = (document.getElementById('custPhone')?.value || '').trim();
+        if (isValidLibyanPhone(toAsciiDigits(pVal))) scheduleAbandonedCartCapture();
+      });
+    }
+
+    const joinWaitlistBtn = document.getElementById('joinWaitlistBtn');
+    if (joinWaitlistBtn) {
+      joinWaitlistBtn.addEventListener('click', async () => {
+        const target = state.waitlistTargetVariant;
+        const phoneInp = document.getElementById('waitlistPhoneInp');
+        const nameInp = document.getElementById('waitlistNameInp');
+        const msgEl = document.getElementById('waitlistMsg');
+        const phoneAscii = toAsciiDigits((phoneInp && phoneInp.value) || '').trim();
+        const nameVal = ((nameInp && nameInp.value) || '').trim();
+        if (!target) {
+          toast('يرجى اختيار المقاس غير المتوفر أولاً');
+          return;
+        }
+        if (!isValidLibyanPhone(phoneAscii)) {
+          if (msgEl) {
+            msgEl.style.display = 'block';
+            msgEl.style.color = '#b91c1c';
+            msgEl.textContent = 'يرجى إدخال رقم هاتف ليبي صحيح (091 / 092 / 094)';
+          }
+          return;
+        }
+        joinWaitlistBtn.disabled = true;
+        const prevTxt = joinWaitlistBtn.textContent;
+        joinWaitlistBtn.textContent = 'جاري التسجيل...';
+        try {
+          const ctx = DB.getCloudContext ? DB.getCloudContext() : null;
+          const restId = ctx && ctx.restaurant && ctx.restaurant.id;
+          const isUuidVal = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(target.id || ''));
+          let cloudOk = false;
+          if (restId && isUuidVal && window.OrbitSupabaseClient && typeof window.OrbitSupabaseClient.joinVariantWaitlist === 'function') {
+            const res = await window.OrbitSupabaseClient.joinVariantWaitlist(restId, target.id, phoneAscii, nameVal || null);
+            if (res && res.ok === false) {
+              throw new Error(res.error || 'تعذر التسجيل في قائمة الانتظار');
+            }
+            cloudOk = true;
+          }
+          // Save local copy for offline preview
+          try {
+            const wlKey = 'orbit_waitlist_v81';
+            const list = JSON.parse(localStorage.getItem(wlKey) || '[]');
+            const p = state.products.find((x) => x.id === state.detailId);
+            list.unshift({
+              id: 'wl_' + Date.now(),
+              variant_id: target.id,
+              product_name: p ? p.name : '',
+              sku: target.sku || '',
+              size: target.size || '',
+              color: target.color || '',
+              price: Number(target.price || 0),
+              customer_phone: phoneAscii,
+              customer_name: nameVal,
+              status: 'waiting',
+              created_at: new Date().toISOString()
+            });
+            localStorage.setItem(wlKey, JSON.stringify(list.slice(0, 100)));
+          } catch (_) {}
+          saveCustomerMemory({ name: nameVal || (loadCustomerMemory().name || ''), phone: phoneAscii });
+          if (msgEl) {
+            msgEl.style.display = 'block';
+            msgEl.style.color = '#15803d';
+            msgEl.textContent = cloudOk
+              ? '✓ تم تسجيلكِ في قائمة الانتظار — سنراسلكِ فور توفر هذا المقاس'
+              : '✓ تم حفظ طلب التنبيه بنجاح — سنراسلكِ فور توفر المقاس';
+          }
+          toast('✓ تم تسجيلكِ في قائمة الانتظار بنجاح');
+        } catch (err) {
+          if (msgEl) {
+            msgEl.style.display = 'block';
+            msgEl.style.color = '#b91c1c';
+            msgEl.textContent = err && err.message ? err.message : 'تعذر التسجيل في قائمة الانتظار';
+          }
+        } finally {
+          joinWaitlistBtn.disabled = false;
+          joinWaitlistBtn.textContent = prevTxt;
+        }
+      });
+    }
+
 
     let pendingOrderIdempotencyKey = null;
     let pendingOrderFingerprint = '';
@@ -1108,6 +1313,8 @@
         stamp.textContent = '✓ تم تأكيد طلبك بنجاح · كود التتبع: ' + trkCode;
         state.cart = [];
         state.coupon = null;
+        lastAbandonedCartSig = '';
+        getOrCreateCartSessionToken(true);
         updateCartUI();
         renderDetail();
       } catch (err) {

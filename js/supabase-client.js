@@ -694,6 +694,61 @@
     }, { auth: 'staff' });
   }
 
+  // ---------------- v8.1-P2: WAITLIST & ABANDONED CARTS ----------------
+  async function joinVariantWaitlist(restaurantId, variantId, customerPhone, customerName) {
+    return rpc('join_variant_waitlist', {
+      p_restaurant_id: restaurantId,
+      p_variant_id: variantId,
+      p_customer_phone: String(customerPhone || '').trim(),
+      p_customer_name: customerName ? String(customerName).trim() : null
+    }, { auth: 'anon' });
+  }
+
+  async function listRestockedWaitlistMatches(restaurantId, includeAllWaiting) {
+    return rpc('list_restocked_waitlist_matches', {
+      p_restaurant_id: restaurantId,
+      p_include_all_waiting: Boolean(includeAllWaiting)
+    }, { auth: 'staff' });
+  }
+
+  async function markWaitlistEntryStatus(restaurantId, waitlistId, status, convertedOrderId) {
+    return rpc('mark_waitlist_entry_status', {
+      p_restaurant_id: restaurantId,
+      p_waitlist_id: waitlistId,
+      p_status: String(status || '').trim(),
+      p_converted_order_id: convertedOrderId || null
+    }, { auth: 'staff' });
+  }
+
+  async function upsertAbandonedCart(payload) {
+    const d = payload || {};
+    return rpc('upsert_abandoned_cart', {
+      p_restaurant_id: d.restaurant_id || d.restaurantId,
+      p_session_token: String(d.session_token || d.sessionToken || '').trim(),
+      p_customer_phone: String(d.customer_phone || d.customerPhone || '').trim(),
+      p_customer_name: d.customer_name || d.customerName ? String(d.customer_name || d.customerName).trim() : null,
+      p_items: Array.isArray(d.items) ? d.items : [],
+      p_subtotal: Number(Number(d.subtotal || 0).toFixed(3)),
+      p_campaign_code: d.campaign_code || d.campaignCode ? String(d.campaign_code || d.campaignCode).trim() : null
+    }, { auth: 'anon' });
+  }
+
+  async function markAbandonedCartStatus(restaurantId, cartId, status, recoveredOrderId) {
+    return rpc('mark_abandoned_cart_status', {
+      p_restaurant_id: restaurantId,
+      p_cart_id: cartId,
+      p_status: String(status || '').trim(),
+      p_recovered_order_id: recoveredOrderId || null
+    }, { auth: 'staff' });
+  }
+
+  async function listAbandonedCartsQueue(restaurantId, status) {
+    return rpc('list_abandoned_carts_queue', {
+      p_restaurant_id: restaurantId,
+      p_status: status ? String(status).trim() : null
+    }, { auth: 'staff' });
+  }
+
   async function getGeneralLedgerPaginated(restaurantId, accountCode, fromDate, toDate, limit, offset) {
     return rpc('get_general_ledger_paginated', {
       p_restaurant_id: restaurantId,
@@ -2161,6 +2216,12 @@
     getOpenTasksInbox,
     computeCodRiskScore,
     lookupCustomerByPhone,
+    joinVariantWaitlist,
+    listRestockedWaitlistMatches,
+    markWaitlistEntryStatus,
+    upsertAbandonedCart,
+    markAbandonedCartStatus,
+    listAbandonedCartsQueue,
     getGeneralLedgerPaginated,
     createOdooStoreOrder,
     setOrderStatus,

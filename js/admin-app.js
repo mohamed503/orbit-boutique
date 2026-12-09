@@ -62,6 +62,7 @@
     { id: 'shipping', label: 'الشحن وعهدة المناديب', icon: 'truck', desc: 'مناطق التوصيل، المناديب، وتصفية عهدة الدفع عند الاستلام' },
     { id: 'returns', label: 'المرتجعات والاستبدال', icon: 'rotate-ccw', desc: 'مرتجع جزئي أو استبدال مقاس مع إعادة المخزون وسجل التدقيق' },
     { id: 'campaigns', label: 'الكوبونات والعروض', icon: 'ticket-percent', desc: 'أكواد خصم بنسبة أو مبلغ ثابت أو توصيل مجاني' },
+    { id: 'recovery', label: 'السلات والانتظار', icon: 'shopping-cart', desc: 'استرجاع السلات المتروكة (1h/24h) وقائمة انتظار المقاسات والألوان' },
     { id: 'appearance', label: 'مظهر الواجهة', icon: 'sparkles', desc: 'تعديل النمط السينمائي (Runway / Arch / Dive) وعناوين الواجهة' },
     { id: 'system', label: 'الربط السحابي والأمان', icon: 'cloud-cog', desc: 'إعدادات Supabase، واتساب، سجل التدقيق، والنسخ الاحتياطي' }
   ];
@@ -1129,11 +1130,369 @@
     `;
   }
 
+  // ---------------- v8.1-P2: WAITLIST & ABANDONED CARTS HELPERS ----------------
+  function buildLibyanWhatsAppUrl(phone, message) {
+    const local = normalizeLibyanLocalPhone(phone);
+    const digits = local.replace(/\D/g, '');
+    const intl = digits.startsWith('0') ? ('218' + digits.slice(1)) : (digits.startsWith('218') ? digits : ('218' + digits));
+    return `https://wa.me/${intl}?text=${encodeURIComponent(String(message || ''))}`;
+  }
+
+  function buildWaitlistWhatsAppMessage(entry) {
+    const e = entry || {};
+    const name = e.customer_name ? e.customer_name : 'غاليتي';
+    const itemLabel = [e.product_name, e.size, e.color].filter(Boolean).join(' — ') || (e.sku || 'القطعة المطلوبة');
+    const qtyTxt = Number(e.stock_qty || 0) > 0 ? ` (${Number(e.stock_qty)} قطعة متوفرة حالياً)` : '';
+    return `مرحباً ${name} 🌷، يسعدنا إبلاغكِ أن ${itemLabel} توفّرت الآن في ${PROFILE.name}${qtyTxt}. هل ترغبين بحجزها وتأكيد الطلب لكِ؟`;
+  }
+
+  function buildAbandonedCartWhatsAppMessage(cart, tier) {
+    const c = cart || {};
+    const name = c.customer_name ? c.customer_name : 'غاليتي';
+    const items = Array.isArray(c.items) ? c.items : [];
+    const summary = items.slice(0, 3).map((i) => `${i.name || 'قطعة'}${i.variant_label ? ' (' + i.variant_label + ')' : ''} ×${i.qty || 1}`).join('، ');
+    const totalTxt = `${fmt(Number(c.subtotal || 0))} د.ل`;
+    if (tier === '24h') {
+      return `مرحباً ${name} 🌷، ما زالت حقيبة التسوق الخاصة بكِ في ${PROFILE.name} محفوظة (${summary || 'مختاراتكِ'} — الإجمالي ${totalTxt}). تبقى كمية محدودة، هل نساعدكِ في إتمام الطلب قبل نفاد المقاس؟`;
+    }
+    return `مرحباً ${name} 🌷، لاحظنا أنكِ لم تكملي طلبكِ في ${PROFILE.name} (${summary || 'مختاراتكِ'} — الإجمالي ${totalTxt}). إذا احتجتِ أي مساعدة في المقاس أو التوصيل، نحن هنا لخدمتكِ ✨`;
+  }
+
+  async function loadRecoveryData(force) {
+    if (uiState.recoveryLoading && !force) return;
+    uiState.recoveryLoading = true;
+    try {
+      if (isCloudStaff() && Supabase && isUuid(uiState.restaurantId)) {
+        const [cartsRes, wlRes] = await Promise.all([
+          typeof Supabase.listAbandonedCartsQueue === 'function'
+            ? Supabase.listAbandonedCartsQueue(uiState.restaurantId, null)
+            : Promise.resolve(null),
+          typeof Supabase.listRestockedWaitlistMatches === 'function'
+            ? Supabase.listRestockedWaitlistMatches(uiState.restaurantId, true)
+            : Promise.resolve(null)
+        ]);
+        if (cartsRes && cartsRes.ok) uiState.abandonedCartsData = cartsRes;
+        if (wlRes && wlRes.ok) {
+          uiState.waitlistData = wlRes;
+          uiState.restockedWaitlistMatches = (wlRes.items || []).filter((x) => x.status === 'waiting' && x.is_restocked);
+        }
+      } else {
+        // Local preview fallback
+        const localCarts = (() => { try { return JSON.parse(localStorage.getItem('orbit_abandoned_carts_v81') || '[]'); } catch (_) { return []; } })();
+        const nowMs = Date.now();
+        const mappedCarts = localCarts.map((c) => {
+          const ageMin = Math.max(0, Math.floor((nowMs - new Date(c.updated_at || c.created_at || nowMs).getTime()) / 60000));
+          let bucket = 'fresh';
+          if (c.status === 'recovered') bucket = 'recovered';
+          else if (c.status === 'expired') bucket = 'expired';
+          else if ((c.status === 'open' || c.status === 'reminded_1h') && ageMin >= 1440) bucket = 'due_24h';
+          else if (c.status === 'open' && ageMin >= 60) bucket = 'due_1h';
+          else if (c.status === 'reminded_24h') bucket = 'reminded_24h';
+          else if (c.status === 'reminded_1h') bucket = 'reminded_1h';
+          return Object.assign({}, c, { queue_bucket: bucket, age_minutes: ageMin });
+        });
+        uiState.abandonedCartsData = {
+          ok: true,
+          open_count: mappedCarts.filter((c) => c.status === 'open').length,
+          due_1h_count: mappedCarts.filter((c) => c.queue_bucket === 'due_1h').length,
+          due_24h_count: mappedCarts.filter((c) => c.queue_bucket === 'due_24h').length,
+          recovered_count: mappedCarts.filter((c) => c.status === 'recovered').length,
+          recovered_lyd: mappedCarts.filter((c) => c.status === 'recovered').reduce((s, c) => s + Number(c.subtotal || 0), 0),
+          open_potential_lyd: mappedCarts.filter((c) => ['open', 'reminded_1h', 'reminded_24h'].includes(c.status)).reduce((s, c) => s + Number(c.subtotal || 0), 0),
+          items: mappedCarts
+        };
+
+        const localWl = (() => { try { return JSON.parse(localStorage.getItem('orbit_waitlist_v81') || '[]'); } catch (_) { return []; } })();
+        const mappedWl = localWl.map((w) => {
+          const vObj = (storeState.variants || []).find((x) => x.id === w.variant_id);
+          const qty = vObj ? Number(vObj.stock_qty || 0) : Number(w.stock_qty || 0);
+          return Object.assign({}, w, { stock_qty: qty, is_restocked: qty > 0 });
+        });
+        uiState.waitlistData = {
+          ok: true,
+          restocked_waiting_count: mappedWl.filter((x) => x.status === 'waiting' && x.is_restocked).length,
+          total_waiting_count: mappedWl.filter((x) => x.status === 'waiting').length,
+          notified_count: mappedWl.filter((x) => x.status === 'notified').length,
+          converted_count: mappedWl.filter((x) => x.status === 'converted').length,
+          items: mappedWl
+        };
+      }
+      uiState.recoveryLoadedAt = Date.now();
+    } catch (err) {
+      toast('⚠ ' + (err && err.message ? err.message : 'تعذر تحميل بيانات السلات وقائمة الانتظار'));
+    } finally {
+      uiState.recoveryLoading = false;
+      if (uiState.tab === 'recovery') renderAll();
+    }
+  }
+
+  function renderRecovery() {
+    const sub = uiState.recoverySub || 'carts';
+    const cartFilter = uiState.recoveryCartFilter || 'all';
+    const wlFilter = uiState.recoveryWlFilter || 'restocked';
+    const cData = uiState.abandonedCartsData || {
+      open_count: 0, due_1h_count: 0, due_24h_count: 0, recovered_count: 0,
+      recovered_lyd: 0, open_potential_lyd: 0, items: []
+    };
+    const wData = uiState.waitlistData || {
+      restocked_waiting_count: 0, total_waiting_count: 0, notified_count: 0, converted_count: 0, items: []
+    };
+
+    const subBar = `
+      <div class="row-between" style="flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" data-rec-sub="carts" class="${sub === 'carts' ? 'btn-accent' : 'btn-ghost'} btn-sm">السلات المتروكة (1h / 24h) <span class="pill pill-accent mono">${Number(cData.open_count || 0)}</span></button>
+          <button type="button" data-rec-sub="waitlist" class="${sub === 'waitlist' ? 'btn-accent' : 'btn-ghost'} btn-sm">قائمة انتظار المقاسات <span class="pill ${Number(wData.restocked_waiting_count || 0) > 0 ? 'pill-ok' : 'pill-warn'} mono">${Number(wData.restocked_waiting_count || 0)} متوفر</span></button>
+        </div>
+        <button type="button" id="refreshRecoveryBtn" class="btn-ghost btn-sm">تحديث البيانات</button>
+      </div>
+    `;
+
+    if (sub === 'waitlist') {
+      const allWl = Array.isArray(wData.items) ? wData.items : [];
+      const filteredWl = allWl.filter((w) => {
+        if (wlFilter === 'restocked') return w.status === 'waiting' && w.is_restocked;
+        if (wlFilter === 'waiting') return w.status === 'waiting';
+        if (wlFilter === 'notified') return w.status === 'notified';
+        if (wlFilter === 'converted') return w.status === 'converted';
+        return true;
+      });
+      return `
+        <div class="stack">
+          ${subBar}
+          <div class="grid-4">
+            <div class="card" style="border-color:rgba(16,185,129,0.45);">
+              <div class="kpi-label">توفّرت للتواصل الفوري</div>
+              <div class="kpi-val mono" style="color:var(--ok);">${Number(wData.restocked_waiting_count || 0)}</div>
+              <div class="kpi-sub">المخزون أكبر من صفر</div>
+            </div>
+            <div class="card">
+              <div class="kpi-label">إجمالي المنتظرات</div>
+              <div class="kpi-val mono">${Number(wData.total_waiting_count || 0)}</div>
+              <div class="kpi-sub">طلب إشعار عند التوفر</div>
+            </div>
+            <div class="card">
+              <div class="kpi-label">تم إبلاغهن</div>
+              <div class="kpi-val mono">${Number(wData.notified_count || 0)}</div>
+              <div class="kpi-sub">بانتظار إتمام الطلب</div>
+            </div>
+            <div class="card">
+              <div class="kpi-label">تحولت لطلبات</div>
+              <div class="kpi-val mono" style="color:var(--accent);">${Number(wData.converted_count || 0)}</div>
+              <div class="kpi-sub">مبيعات مسترجعة</div>
+            </div>
+          </div>
+          <div class="card stack">
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" data-wl-filter="restocked" class="${wlFilter === 'restocked' ? 'btn-accent' : 'btn-ghost'} btn-sm">توفّرت الآن (stock &gt; 0)</button>
+              <button type="button" data-wl-filter="waiting" class="${wlFilter === 'waiting' ? 'btn-accent' : 'btn-ghost'} btn-sm">كل المنتظرات</button>
+              <button type="button" data-wl-filter="notified" class="${wlFilter === 'notified' ? 'btn-accent' : 'btn-ghost'} btn-sm">تم إبلاغهن</button>
+              <button type="button" data-wl-filter="converted" class="${wlFilter === 'converted' ? 'btn-accent' : 'btn-ghost'} btn-sm">متحولة لطلبات</button>
+              <button type="button" data-wl-filter="all" class="${wlFilter === 'all' ? 'btn-accent' : 'btn-ghost'} btn-sm">الكل</button>
+            </div>
+            ${filteredWl.length ? filteredWl.map((w) => {
+              const itemLabel = [w.product_name, w.size, w.color].filter(Boolean).join(' — ');
+              const waUrl = buildLibyanWhatsAppUrl(w.customer_phone, buildWaitlistWhatsAppMessage(w));
+              const stCls = w.status === 'converted' ? 'pill-ok' : (w.status === 'notified' ? 'pill-accent' : (w.is_restocked ? 'pill-ok' : 'pill-warn'));
+              const stTxt = w.status === 'converted' ? 'تحولت لطلب' : (w.status === 'notified' ? 'تم الإبلاغ' : (w.is_restocked ? 'متوفر للتواصل' : 'بانتظار التوريد'));
+              return `
+                <div class="row-between" style="flex-wrap:wrap; gap:10px; padding:10px 12px; border-radius:12px; background:var(--surface2); border:1px solid var(--border);">
+                  <div class="stack" style="gap:4px;">
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                      <strong>${escapeHtml(w.customer_name || 'عميلة منتظرة')}</strong>
+                      <span class="mono" dir="ltr" style="color:var(--muted);">${escapeHtml(w.customer_phone || '')}</span>
+                      <span class="pill ${stCls}">${stTxt}</span>
+                    </div>
+                    <div style="font-size:12.5px; color:var(--muted);">
+                      ${escapeHtml(itemLabel || w.sku || 'صنف')} · SKU: <span class="mono">${escapeHtml(w.sku || '—')}</span> · السعر: <span class="mono">${fmt(Number(w.price || 0))} د.ل</span> · المخزون: <strong class="mono">${Number(w.stock_qty || 0)}</strong>
+                    </div>
+                  </div>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <a href="${waUrl}" target="_blank" rel="noopener noreferrer" data-wl-wa="${escapeHtml(w.id)}" class="btn-accent btn-sm" style="text-decoration:none;">واتساب: توفّر المقاس</a>
+                    ${w.status === 'waiting' ? `<button type="button" data-wl-status="notified" data-wl-id="${escapeHtml(w.id)}" class="btn-ghost btn-sm">تم الإبلاغ</button>` : ''}
+                    ${w.status !== 'converted' ? `<button type="button" data-wl-status="converted" data-wl-id="${escapeHtml(w.id)}" class="btn-ghost btn-sm">تحولت لطلب</button>` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('') : '<div style="padding:20px; text-align:center; color:var(--muted); font-size:13px;">لا توجد سجلات مطابقة في قائمة الانتظار حالياً.</div>'}
+          </div>
+        </div>
+      `;
+    }
+
+    // Default sub-tab: Abandoned Carts (1h / 24h recovery queues)
+    const allCarts = Array.isArray(cData.items) ? cData.items : [];
+    const filteredCarts = allCarts.filter((c) => {
+      if (cartFilter === 'all') return true;
+      if (cartFilter === 'due_1h') return c.queue_bucket === 'due_1h';
+      if (cartFilter === 'due_24h') return c.queue_bucket === 'due_24h';
+      return c.status === cartFilter;
+    });
+    return `
+      <div class="stack">
+        ${subBar}
+        <div class="grid-4">
+          <div class="card">
+            <div class="kpi-label">سلات مفتوحة</div>
+            <div class="kpi-val mono">${Number(cData.open_count || 0)}</div>
+            <div class="kpi-sub">قيمة محتملة: <span class="mono">${fmt(Number(cData.open_potential_lyd || 0))}</span> د.ل</div>
+          </div>
+          <div class="card" style="border-color:rgba(245,158,11,0.45);">
+            <div class="kpi-label">طابور تذكير 1 ساعة</div>
+            <div class="kpi-val mono" style="color:var(--warn);">${Number(cData.due_1h_count || 0)}</div>
+            <div class="kpi-sub">مضت ساعة بدون إتمام</div>
+          </div>
+          <div class="card" style="border-color:rgba(239,68,68,0.45);">
+            <div class="kpi-label">طابور تذكير 24 ساعة</div>
+            <div class="kpi-val mono" style="color:var(--danger);">${Number(cData.due_24h_count || 0)}</div>
+            <div class="kpi-sub">فرصة أخيرة قبل انتهاء السلة</div>
+          </div>
+          <div class="card" style="border-color:rgba(16,185,129,0.55);">
+            <div class="kpi-label">إجمالي مسترجع (LYD)</div>
+            <div class="kpi-val mono" style="color:var(--ok);">${fmt(Number(cData.recovered_lyd || 0))} <span style="font-size:12px;">د.ل</span></div>
+            <div class="kpi-sub">${Number(cData.recovered_count || 0)} سلة مسترجعة</div>
+          </div>
+        </div>
+        <div class="card stack">
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" data-cart-filter="all" class="${cartFilter === 'all' ? 'btn-accent' : 'btn-ghost'} btn-sm">الكل</button>
+            <button type="button" data-cart-filter="due_1h" class="${cartFilter === 'due_1h' ? 'btn-accent' : 'btn-ghost'} btn-sm">جاهزة لتذكير 1h</button>
+            <button type="button" data-cart-filter="due_24h" class="${cartFilter === 'due_24h' ? 'btn-accent' : 'btn-ghost'} btn-sm">جاهزة لتذكير 24h</button>
+            <button type="button" data-cart-filter="open" class="${cartFilter === 'open' ? 'btn-accent' : 'btn-ghost'} btn-sm">مفتوحة</button>
+            <button type="button" data-cart-filter="reminded_1h" class="${cartFilter === 'reminded_1h' ? 'btn-accent' : 'btn-ghost'} btn-sm">تم التذكير 1h</button>
+            <button type="button" data-cart-filter="reminded_24h" class="${cartFilter === 'reminded_24h' ? 'btn-accent' : 'btn-ghost'} btn-sm">تم التذكير 24h</button>
+            <button type="button" data-cart-filter="recovered" class="${cartFilter === 'recovered' ? 'btn-accent' : 'btn-ghost'} btn-sm">مسترجعة</button>
+            <button type="button" data-cart-filter="expired" class="${cartFilter === 'expired' ? 'btn-accent' : 'btn-ghost'} btn-sm">منتهية</button>
+          </div>
+          ${filteredCarts.length ? filteredCarts.map((c) => {
+            const items = Array.isArray(c.items) ? c.items : [];
+            const itemsSummary = items.map((i) => `${escapeHtml(i.name || 'قطعة')}${i.variant_label ? ' (' + escapeHtml(i.variant_label) + ')' : ''} ×${Number(i.qty || 1)}`).join(' · ');
+            const tier = (c.queue_bucket === 'due_24h' || c.status === 'reminded_1h') ? '24h' : '1h';
+            const nextStatus = tier === '24h' ? 'reminded_24h' : 'reminded_1h';
+            const waUrl = buildLibyanWhatsAppUrl(c.customer_phone, buildAbandonedCartWhatsAppMessage(c, tier));
+            const stMap = {
+              open: { cls: 'pill-warn', txt: 'مفتوحة' },
+              reminded_1h: { cls: 'pill-accent', txt: 'تذكير 1h' },
+              reminded_24h: { cls: 'pill-accent', txt: 'تذكير 24h' },
+              recovered: { cls: 'pill-ok', txt: 'مسترجعة ✓' },
+              expired: { cls: 'pill-danger', txt: 'منتهية' }
+            };
+            const st = stMap[c.status] || stMap.open;
+            const ageMin = Number(c.age_minutes || 0);
+            const ageTxt = ageMin >= 60 ? `${Math.floor(ageMin / 60)} ساعة` : `${ageMin} دقيقة`;
+            return `
+              <div class="row-between" style="flex-wrap:wrap; gap:10px; padding:10px 12px; border-radius:12px; background:var(--surface2); border:1px solid var(--border);">
+                <div class="stack" style="gap:4px;">
+                  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <strong>${escapeHtml(c.customer_name || 'عميلة محتملة')}</strong>
+                    <span class="mono" dir="ltr" style="color:var(--muted);">${escapeHtml(c.customer_phone || '—')}</span>
+                    <span class="pill ${st.cls}">${st.txt}</span>
+                    <span class="pill pill-accent mono">${fmt(Number(c.subtotal || 0))} د.ل</span>
+                    ${c.campaign_code ? `<span class="pill mono">${escapeHtml(c.campaign_code)}</span>` : ''}
+                  </div>
+                  <div style="font-size:12.5px; color:var(--muted);">${itemsSummary || '—'} · منذ ${ageTxt}</div>
+                </div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                  ${c.customer_phone && c.status !== 'recovered' && c.status !== 'expired' ? `<a href="${waUrl}" target="_blank" rel="noopener noreferrer" data-cart-wa="${escapeHtml(c.id)}" data-cart-next="${nextStatus}" class="btn-accent btn-sm" style="text-decoration:none;">واتساب تذكير ${tier}</a>` : ''}
+                  ${c.status !== 'recovered' ? `<button type="button" data-cart-status="recovered" data-cart-id="${escapeHtml(c.id)}" class="btn-ghost btn-sm">تم الاسترجاع</button>` : ''}
+                  ${c.status !== 'expired' && c.status !== 'recovered' ? `<button type="button" data-cart-status="expired" data-cart-id="${escapeHtml(c.id)}" class="btn-ghost btn-sm">منتهية</button>` : ''}
+                </div>
+              </div>
+            `;
+          }).join('') : '<div style="padding:20px; text-align:center; color:var(--muted); font-size:13px;">لا توجد سلات متروكة مطابقة حالياً.</div>'}
+        </div>
+      </div>
+    `;
+  }
+
+  function bindRecoveryEvents() {
+    if (!uiState.recoveryLoadedAt && !uiState.recoveryLoading) {
+      loadRecoveryData(false);
+    }
+    const refBtn = document.getElementById('refreshRecoveryBtn');
+    if (refBtn) refBtn.addEventListener('click', () => loadRecoveryData(true));
+    document.querySelectorAll('[data-rec-sub]').forEach((b) => {
+      b.addEventListener('click', () => {
+        uiState.recoverySub = b.dataset.recSub;
+        renderAll();
+      });
+    });
+    document.querySelectorAll('[data-cart-filter]').forEach((b) => {
+      b.addEventListener('click', () => {
+        uiState.recoveryCartFilter = b.dataset.cartFilter;
+        renderAll();
+      });
+    });
+    document.querySelectorAll('[data-wl-filter]').forEach((b) => {
+      b.addEventListener('click', () => {
+        uiState.recoveryWlFilter = b.dataset.wlFilter;
+        renderAll();
+      });
+    });
+
+    async function updateCartStatus(cartId, status) {
+      try {
+        if (isCloudStaff() && Supabase && typeof Supabase.markAbandonedCartStatus === 'function' && isUuid(uiState.restaurantId) && isUuid(cartId)) {
+          await Supabase.markAbandonedCartStatus(uiState.restaurantId, cartId, status, null);
+        } else {
+          const list = JSON.parse(localStorage.getItem('orbit_abandoned_carts_v81') || '[]');
+          const row = list.find((x) => x.id === cartId);
+          if (row) { row.status = status; row.updated_at = new Date().toISOString(); }
+          localStorage.setItem('orbit_abandoned_carts_v81', JSON.stringify(list));
+        }
+        toast('✓ تم تحديث حالة السلة المتروكة');
+        await loadRecoveryData(true);
+      } catch (err) {
+        toast('⚠ ' + (err && err.message ? err.message : 'تعذر تحديث حالة السلة'));
+      }
+    }
+
+    async function updateWaitlistStatus(wlId, status) {
+      try {
+        if (isCloudStaff() && Supabase && typeof Supabase.markWaitlistEntryStatus === 'function' && isUuid(uiState.restaurantId) && isUuid(wlId)) {
+          await Supabase.markWaitlistEntryStatus(uiState.restaurantId, wlId, status, null);
+        } else {
+          const list = JSON.parse(localStorage.getItem('orbit_waitlist_v81') || '[]');
+          const row = list.find((x) => x.id === wlId);
+          if (row) { row.status = status; row.notified_at = new Date().toISOString(); }
+          localStorage.setItem('orbit_waitlist_v81', JSON.stringify(list));
+        }
+        toast('✓ تم تحديث حالة قائمة الانتظار');
+        await loadRecoveryData(true);
+      } catch (err) {
+        toast('⚠ ' + (err && err.message ? err.message : 'تعذر تحديث قائمة الانتظار'));
+      }
+    }
+
+    document.querySelectorAll('[data-cart-wa]').forEach((a) => {
+      a.addEventListener('click', () => {
+        const cid = a.dataset.cartWa;
+        const nxt = a.dataset.cartNext || 'reminded_1h';
+        if (cid) updateCartStatus(cid, nxt);
+      });
+    });
+    document.querySelectorAll('[data-cart-status]').forEach((btn) => {
+      btn.addEventListener('click', () => updateCartStatus(btn.dataset.cartId, btn.dataset.cartStatus));
+    });
+    document.querySelectorAll('[data-wl-wa]').forEach((a) => {
+      a.addEventListener('click', () => {
+        const wid = a.dataset.wlWa;
+        if (wid) updateWaitlistStatus(wid, 'notified');
+      });
+    });
+    document.querySelectorAll('[data-wl-status]').forEach((btn) => {
+      btn.addEventListener('click', () => updateWaitlistStatus(btn.dataset.wlId, btn.dataset.wlStatus));
+    });
+  }
+
   if (typeof window !== 'undefined') {
     window.OrbitAdminOpsV81 = {
       parseMessengerOrderText,
       getCodRiskBadgeMeta,
-      normalizeLibyanLocalPhone
+      normalizeLibyanLocalPhone,
+      buildLibyanWhatsAppUrl,
+      buildWaitlistWhatsAppMessage,
+      buildAbandonedCartWhatsAppMessage
     };
   }
 
@@ -4743,6 +5102,7 @@
       shipping: renderShipping,
       returns: renderReturns,
       campaigns: renderCampaigns,
+      recovery: renderRecovery,
       appearance: renderAppearance,
       system: renderSystem
     };
@@ -4781,6 +5141,9 @@
     bindEvents();
     if (ErpOps && (uiState.tab === 'purchases' || uiState.tab === 'inventory' || uiState.tab === 'treasuries')) {
       ErpOps.bindEvents({ storeState, uiState, Supabase, isUuid, persist, toast, renderAll });
+    }
+    if (uiState.tab === 'recovery') {
+      bindRecoveryEvents();
     }
     if (Reports && uiState.tab === 'reports') {
       Reports.bindEvents({ storeState, uiState, Supabase, isUuid, persist, toast, renderAll });
