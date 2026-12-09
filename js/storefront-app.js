@@ -295,10 +295,135 @@
     return null;
   }
 
+  // ---- v8.2-P2: SEO / GEO schema.org JSON-LD & Store Policies (Strict CSP, Public Fields Only) ----
+  let publicStorePolicies = null;
+
+  function buildStoreJsonLd(storeMeta, policies, baseUrl) {
+    const p = policies || {};
+    const m = storeMeta || {};
+    const url = String(p.canonical_url || baseUrl || (typeof location !== 'undefined' ? location.origin + location.pathname : '')).replace(/\/+$/, '');
+    const obj = {
+      '@context': 'https://schema.org',
+      '@type': 'ClothingStore',
+      name: String(p.store_name || m.name || 'أوربت بوتيك النسائي'),
+      description: String(p.meta_description || p.store_tagline || 'أزياء نسائية وعبايات فاخرة في ليبيا'),
+      url: url || undefined,
+      priceRange: 'LYD',
+      currenciesAccepted: 'LYD',
+      paymentAccepted: String(p.payment_methods_summary || 'Cash on Delivery'),
+      address: {
+        '@type': 'PostalAddress',
+        addressLocality: String(p.store_city || 'طرابلس'),
+        addressCountry: String(p.store_country || 'LY')
+      }
+    };
+    if (p.whatsapp_public) obj.telephone = String(p.whatsapp_public);
+    return obj;
+  }
+
+  function buildProductJsonLd(product, odooCfg, storeMeta, baseUrl) {
+    if (!product) return null;
+    const m = storeMeta || {};
+    const cleanBase = String(baseUrl || (typeof location !== 'undefined' ? location.origin + location.pathname : '')).replace(/\/+$/, '');
+    const vars = (odooCfg && Array.isArray(odooCfg.variants)) ? odooCfg.variants : [];
+    const prices = vars.map((v) => Number(v && v.price)).filter((n) => Number.isFinite(n) && n > 0);
+    const basePrice = Number(product.price || 0);
+    const minPrice = prices.length ? Math.min(...prices) : basePrice;
+    const inStock = vars.length
+      ? vars.some((v) => Number(v && v.stock_qty) > 0)
+      : (product.inStock !== false);
+    const img = (Array.isArray(product.variants) && product.variants[0] && product.variants[0].img) || product.img || '';
+    return {
+      '@context': 'https://schema.org',
+      '@type': 'Product',
+      sku: String(product.sku || product.id || ''),
+      name: String(product.name || ''),
+      description: String(product.desc || product.name || ''),
+      image: img ? [String(img)] : undefined,
+      brand: {
+        '@type': 'Brand',
+        name: String(m.name || 'أوربت بوتيك النسائي')
+      },
+      offers: {
+        '@type': 'Offer',
+        priceCurrency: 'LYD',
+        price: (Number.isFinite(minPrice) ? minPrice : 0).toFixed(3),
+        availability: inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+        url: cleanBase ? `${cleanBase}/?product=${encodeURIComponent(String(product.id || ''))}` : undefined
+      }
+    };
+  }
+
+  function upsertJsonLdTag(id, dataObj) {
+    try {
+      if (typeof document === 'undefined' || !document.head || !dataObj) return;
+      let el = document.getElementById(id);
+      if (!el) {
+        el = document.createElement('script');
+        el.type = 'application/ld+json';
+        el.id = id;
+        document.head.appendChild(el);
+      }
+      el.textContent = JSON.stringify(dataObj);
+    } catch (_seoErr) {}
+  }
+
+  function applyPublicPoliciesToDom(pol) {
+    if (!pol || typeof document === 'undefined') return;
+    publicStorePolicies = pol;
+    const setTxt = (id, val) => {
+      const node = document.getElementById(id);
+      if (node && val) node.textContent = String(val);
+    };
+    setTxt('policyStoreTagline', pol.store_tagline);
+    setTxt('policyDeliveryBody', pol.delivery_policy);
+    setTxt('policyReturnBody', pol.return_exchange_policy);
+    setTxt('policyPrivacyBody', pol.privacy_policy);
+    setTxt('policyPaymentBody', pol.payment_methods_summary);
+    if (pol.meta_description) {
+      const metaDesc = document.querySelector('meta[name="description"]');
+      if (metaDesc) metaDesc.setAttribute('content', String(pol.meta_description));
+    }
+    if (pol.jsonld_enabled !== false) {
+      upsertJsonLdTag('orbitJsonLdStore', buildStoreJsonLd(cfg, pol));
+    }
+  }
+
+  async function loadPublicStorePolicies() {
+    try {
+      const basePol = {
+        store_name: cfg && cfg.storeName ? cfg.storeName : 'أوربت بوتيك النسائي',
+        jsonld_enabled: true
+      };
+      if (window.OrbitSupabaseClient && window.OrbitSupabaseClient.isConfigured() && typeof window.OrbitSupabaseClient.getPublicStoreSeoAndPolicies === 'function') {
+        const rid = DB.getCloudRestaurantId ? DB.getCloudRestaurantId() : null;
+        if (rid) {
+          const res = await window.OrbitSupabaseClient.getPublicStoreSeoAndPolicies(rid);
+          if (res && res.ok) {
+            applyPublicPoliciesToDom(res);
+            return;
+          }
+        }
+      }
+      upsertJsonLdTag('orbitJsonLdStore', buildStoreJsonLd(cfg, basePol));
+    } catch (_polErr) {}
+  }
+
+  if (typeof window !== 'undefined') {
+    window.OrbitStorefrontSeoV82 = {
+      buildStoreJsonLd,
+      buildProductJsonLd
+    };
+  }
+
   function renderDetail() {
     const p = state.detailProd;
     if (!p) return;
     trackProductFunnelOnce(p.id, 'view');
+    if (!publicStorePolicies || publicStorePolicies.jsonld_enabled !== false) {
+      const prodOdoo = p.hasOdooVariants && Engine && Configurator ? DB.getOdooProductConfig(p.id) : null;
+      upsertJsonLdTag('orbitJsonLdProduct', buildProductJsonLd(p, prodOdoo, cfg));
+    }
     const odooCfg = p.hasOdooVariants && Engine && Configurator ? DB.getOdooProductConfig(p.id) : null;
     const frame = document.getElementById('s3Frame');
     frame.className = 's3-frame ' + (p.displayMode === 'cutout' ? 'cutout' : 'portrait');
@@ -669,6 +794,13 @@
     const doTrackBtn = document.getElementById('doTrackBtn');
     if (openTrackBtn && trackOverlay) openTrackBtn.addEventListener('click', () => trackOverlay.classList.add('open'));
     if (closeTrackBtn && trackOverlay) closeTrackBtn.addEventListener('click', () => trackOverlay.classList.remove('open'));
+    const openPoliciesBtn = document.getElementById('openPoliciesBtn');
+    const closePolicyBtn = document.getElementById('closePolicyBtn');
+    const policyOverlay = document.getElementById('policyOverlay');
+    if (openPoliciesBtn && policyOverlay) openPoliciesBtn.addEventListener('click', () => policyOverlay.classList.add('open'));
+    if (closePolicyBtn && policyOverlay) closePolicyBtn.addEventListener('click', () => policyOverlay.classList.remove('open'));
+    if (policyOverlay) policyOverlay.addEventListener('click', (e) => { if (e.target === policyOverlay) policyOverlay.classList.remove('open'); });
+    loadPublicStorePolicies();
     function buildLocalTimeline(status) {
       const st = String(status || 'pending').toLowerCase();
       const idxMap = { pending: 1, accepted: 2, confirmed: 2, preparing: 3, out_for_delivery: 4, shipped: 4, delivered: 5 };

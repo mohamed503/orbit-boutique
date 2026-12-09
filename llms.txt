@@ -1,0 +1,18 @@
+# أوربت بوتيك النسائي — Orbit Boutique Women
+
+> متجر أزياء نسائية وعبايات فاخرة في ليبيا مع توصيل سريع داخل طرابلس وباقي المدن الليبية والدفع عند الاستلام (LYD).
+
+## Store Overview
+- Location: Tripoli, Libya (LY)
+- Currency: LYD (Libyan Dinar — 3 decimal places, e.g., 250.000 LYD)
+- Timezone: Africa/Tripoli (UTC+2)
+- Payment Methods: Cash on Delivery (COD) and local Libyan digital wallets / deposits
+
+## Store Policies
+- Delivery Policy: التوصيل متاح داخل طرابلس خلال 24 ساعة، وإلى باقي المدن الليبية خلال 48–72 ساعة مع إمكانية الدفع عند الاستلام.
+- Return & Exchange Policy: يحق للعميلة الاستبدال خلال 48 ساعة من الاستلام بشرط بقاء القطعة بحالتها الأصلية ومع البطاقة، وتُضاف قيمة المرتجع كرصيد محفظة أو استبدال مقاس.
+- Privacy Policy: تُستخدم بيانات الاسم ورقم الهاتف والعنوان حصراً لتأكيد الطلب وتوصيله داخل ليبيا ولا تتم مشاركتها مع أي أطراف غير مصرح لها.
+
+## Key Pages
+- [Storefront Catalog](/index.html): Browse live women's fashion, abayas, sizes, colors, and LYD pricing.
+- [Order Tracking](/index.html?track=): Track your order status in 5 steps using your tracking code.

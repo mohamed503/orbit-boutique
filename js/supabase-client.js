@@ -2333,6 +2333,77 @@
     return `${base}/functions/v1/meta-catalog-feed?${qs.toString()}`;
   }
 
+  // ============================================================================
+  // v8.2-P2: RFM Customer Intelligence, Market Basket & SEO/GEO Readiness (048)
+  // ============================================================================
+  async function getCustomerRfmSegments(restaurantId, lookbackDays = 365, limit = 200) {
+    return rpc('get_customer_rfm_segments', {
+      p_restaurant_id: restaurantId,
+      p_lookback_days: Number(lookbackDays || 365),
+      p_limit: Number(limit || 200)
+    }, { auth: true });
+  }
+
+  async function exportRfmMetaAudienceCsv(restaurantId, segment = 'all', lookbackDays = 365) {
+    return rpc('export_rfm_meta_audience_csv', {
+      p_restaurant_id: restaurantId,
+      p_segment: String(segment || 'all'),
+      p_lookback_days: Number(lookbackDays || 365)
+    }, { auth: true });
+  }
+
+  async function getMarketBasketPairs(restaurantId, lookbackDays = 180, minCoOccurrences = 2, limit = 25) {
+    return rpc('get_market_basket_pairs', {
+      p_restaurant_id: restaurantId,
+      p_lookback_days: Number(lookbackDays || 180),
+      p_min_co_occurrences: Number(minCoOccurrences || 2),
+      p_limit: Number(limit || 25)
+    }, { auth: true });
+  }
+
+  async function upsertStorePoliciesAndSeo(payload) {
+    const d = payload || {};
+    return rpc('upsert_store_policies_and_seo', {
+      p_restaurant_id: d.restaurant_id,
+      p_store_tagline: d.store_tagline || null,
+      p_meta_description: d.meta_description || null,
+      p_store_city: d.store_city || null,
+      p_canonical_url: d.canonical_url || null,
+      p_whatsapp_public: d.whatsapp_public || null,
+      p_delivery_policy: d.delivery_policy || null,
+      p_return_exchange_policy: d.return_exchange_policy || null,
+      p_privacy_policy: d.privacy_policy || null,
+      p_payment_methods_summary: d.payment_methods_summary || null,
+      p_llms_custom_notes: d.llms_custom_notes || null,
+      p_llms_enabled: d.llms_enabled !== false,
+      p_jsonld_enabled: d.jsonld_enabled !== false
+    }, { auth: true });
+  }
+
+  async function getPublicStoreSeoAndPolicies(restaurantId) {
+    return rpc('get_public_store_seo_and_policies', {
+      p_restaurant_id: restaurantId
+    }, { auth: false });
+  }
+
+  async function getLlmsTxtPayload(restaurantId, baseUrl = '') {
+    return rpc('get_llms_txt_payload', {
+      p_restaurant_id: restaurantId,
+      p_base_url: String(baseUrl || '')
+    }, { auth: false });
+  }
+
+  function getLlmsTxtUrl(restaurantId, baseUrl) {
+    const cfg = getConfig();
+    if (!cfg || !cfg.url || !restaurantId) return '';
+    const base = String(cfg.url).replace(/\/+$/, '');
+    const qs = new URLSearchParams({
+      restaurant_id: String(restaurantId)
+    });
+    if (baseUrl) qs.set('base_url', String(baseUrl));
+    return `${base}/functions/v1/llms-txt?${qs.toString()}`;
+  }
+
   const OrbitSupabaseClient = {
     PUBLIC_VARIANT_COLUMNS,
     getConfig,
@@ -2377,6 +2448,13 @@
     getProductFunnel30d,
     dispatchMetaCapiEdge,
     getMetaCatalogFeedUrl,
+    getCustomerRfmSegments,
+    exportRfmMetaAudienceCsv,
+    getMarketBasketPairs,
+    upsertStorePoliciesAndSeo,
+    getPublicStoreSeoAndPolicies,
+    getLlmsTxtPayload,
+    getLlmsTxtUrl,
     getGeneralLedgerPaginated,
     createOdooStoreOrder,
     setOrderStatus,

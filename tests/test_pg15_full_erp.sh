@@ -61,17 +61,18 @@ GRANT SELECT ON storage.buckets TO anon, authenticated, service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON storage.objects TO anon, authenticated, service_role;
 SQL
 
-echo "=== [1/3] Applying full approved SQL chain (core -> store -> 001..044) ==="
+echo "=== [1/3] Applying full approved SQL chain (core -> store -> 001..048) ==="
 $PSQL -d orbit_s09 -f supabase/core.sql >/dev/null
 $PSQL -d orbit_s09 -f supabase/store.sql >/dev/null
 for f in supabase/migrations/[0-9]*.sql; do
   $PSQL -d orbit_s09 -f "$f" >/dev/null
 done
 for f in   supabase/migrations/040_v80_p1_treasuries_and_payment_methods.sql   supabase/migrations/041_v80_p2_landed_costs_and_supplier_advances.sql   supabase/migrations/042_v80_p3_pos_split_delivery_ar_shifts.sql   supabase/migrations/043_v80_p4_returns_nrv_ppe_expenses_equity.sql   supabase/migrations/044_v80_p5_exact_reconciliation_000.sql   supabase/migrations/045_v81_p1_ops_cod_risk_and_tracking.sql   supabase/migrations/046_v81_p2_waitlist_and_abandoned_carts.sql \
-  supabase/migrations/047_v82_p1_meta_capi_catalog_and_campaigns.sql; do
+  supabase/migrations/047_v82_p1_meta_capi_catalog_and_campaigns.sql \
+  supabase/migrations/048_v82_p2_rfm_basket_and_seo_geo.sql; do
   $PSQL -d orbit_s09 -f "$f" >/dev/null
 done
-echo "  PASS: All 46 SQL scripts (core -> store -> 001..044) applied cleanly + 040..044 idempotent re-runs"
+echo "  PASS: All 50 SQL scripts (core -> store -> 001..048) applied cleanly + 040..048 idempotent re-runs"
 
 echo "=== [2/3] Verifying anon column-level cost hiding & zero-access accounting RPCs ==="
 $PSQL -d orbit_s09 <<'SQL'
