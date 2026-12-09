@@ -1,3 +1,20 @@
+# Orbit Boutique Women — v8.0.0 P1 Handoff (STOP-Gate Reached)
+
+- **Active Track:** `v8.0.0-accounting-erp`
+- **Completed:** `P0` (`v8.0.0-P0-baseline`), `P1` (`v8.0.0-P1-treasuries`)
+- **Next Phase:** `P2` — `supabase/migrations/041_v80_p2_landed_costs_and_supplier_advances.sql` + `tests/test_v80_p2_purchases_ias2.sh`
+- **Master Plan:** `REMEDIATION_PLAN_v8_0.md`
+- **Git Branch:** `feat/v8.0.0-accounting-erp` (last tag: `v8.0.0-P1-treasuries`, rollback baseline: `v7.8.0-pre-v8-accounting`)
+- **Verification (100% PASS on PG 15):**
+  - `tests/test_v80_p1_treasuries.sh` (COA=46, 0 rigid payment_method CHECKs, 040 idempotent, `1111->1110` sweep & `1129->1120` clearing settlement `TB_diff=0.000`, RBAC + immutability verified)
+  - `tests/audit_static_and_syntax.sh` (5/5 PASS)
+  - `tests/test_contract_drift.py` (0 drifts, 38/38 RPCs, 30/30 selects)
+  - `tests/test_pg15_full_erp.sh` (100% PASS)
+  - `tests/test_v77_p0_regression.sh` & `tests/test_v77_p1_regression.sh` (100% PASS)
+  - `tests/test_v78_p4_ui_and_csp.sh` (7/7 PASS)
+
+---
+
 # Orbit Boutique Women ERP — Final Hardened Release Handoff (`v7.6.0-hardened-release`)
 
 - **Project:** `orbit_boutique_women`
