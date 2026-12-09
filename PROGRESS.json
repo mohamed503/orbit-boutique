@@ -1,11 +1,11 @@
 {
   "project": "orbit_boutique_women",
   "active_track": "v8.0.0-accounting-erp",
-  "current_phase": "P2_COMPLETED",
-  "next_task": "P3_POS_SPLIT_PAYMENTS_DELIVERY_AR_SHIFTS",
+  "current_phase": "P3_COMPLETED",
+  "next_task": "P4_RETURNS_NRV_PPE_EXPENSES_EQUITY",
   "execution_mode": "single-step-with-stop-gate",
   "phase_delivery_policy": "package-full-zip-at-every-phase-end",
-  "last_tag": "v8.0.0-P2-landed-costs",
+  "last_tag": "v8.0.0-P3-pos-shifts",
   "baseline_tag": "v7.8.0-pre-v8-accounting",
   "updated_at": "2026-12-09",
   "audit_report": "AUDIT_REPORT_v4.0.0.md",
@@ -53,7 +53,8 @@
     "supabase/migrations/038_v77_p2_ops_and_defense_in_depth.sql",
     "supabase/migrations/039_v78_ai_copilot_foundation.sql",
     "supabase/migrations/040_v80_p1_treasuries_and_payment_methods.sql",
-    "supabase/migrations/041_v80_p2_landed_costs_and_supplier_advances.sql"
+    "supabase/migrations/041_v80_p2_landed_costs_and_supplier_advances.sql",
+    "supabase/migrations/042_v80_p3_pos_split_delivery_ar_shifts.sql"
   ],
   "completed_tracks": {
     "v3.0.0-production-ready": {
@@ -713,8 +714,12 @@
     },
     "P3": {
       "title": "POS Split Payments, Flexible Delivery Fees, AR Aging & Cashier Shifts (Z-Report)",
-      "status": "pending",
-      "migration": "supabase/migrations/042_v80_p3_pos_split_delivery_ar_shifts.sql"
+      "status": "completed",
+      "branch": "feat/v8.0-p3-pos-shifts",
+      "stop_gate_tag": "v8.0.0-P3-pos-shifts",
+      "migration": "supabase/migrations/042_v80_p3_pos_split_delivery_ar_shifts.sql",
+      "test_suite": "tests/test_v80_p3_pos_shifts.sh",
+      "verification": "test_v80_p3_pos_shifts.sh (PASS: 042 idempotent, 0 unindexed FKs, RBAC+Immutability, POS Split 150 Cash + 150 YusrPay [5250=3.000, 1129=147.000] + 100 AR, 3 Delivery Modes [4200=15.000, 2140=0.000 after 335-32=303 COD netting, 5210=12.000], AR Aging [0_30=60, 31_60=100, GL1140=160, var=0.000], Cashier Shifts [Shortage -5.000, Overage +3.500 -> 5115=1.500, Sweeps 1111->1110, 1111=50.000, Z_REPORT_CLOSE audit], TB_diff=0.000), test_v80_p2_purchases_ias2.sh (PASS), test_v80_p1_treasuries.sh (PASS), audit_static_and_syntax.sh (5/5), test_contract_drift.py (0 drifts, 38/38 RPCs, 30/30 selects, 44 migrations), test_pg15_full_erp.sh (100%), test_v77_p0/p1 (100%), test_v78_p4 (7/7)."
     },
     "P4": {
       "title": "Damaged Returns, Wallet, NRV Write-down, Dynamic OpEx, PPE (IAS 16), Opening Voucher & Equity",
