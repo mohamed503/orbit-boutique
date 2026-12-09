@@ -1,3 +1,33 @@
+# Orbit Boutique Women — v8.2.1 Red-Team Hardening Handoff (Phase 2 STOP-Gate Reached)
+
+- **Active Track:** `v8.2.1-redteam-hardening` (Principal Red-Team Audit Remediation — Single-Tenant Libya Store & IFRS/IAS 2 ERP)
+- **Active Branch:** `fix/v8.2.1-redteam-hardening` (branched from `v8.2.0-release` / `3db2d35`)
+- **Completed Phases:**
+  - **Phase 1 (`P0 Blockers`: RT-01..RT-04)** — COMPLETE & VERIFIED (`v8.2.1-P1-redteam-p0`)
+  - **Phase 2 (`P1 Hardening`: RT-05..RT-07)** — COMPLETE & VERIFIED (`v8.2.1-P2-redteam-p1`)
+- **Next Task:** **Phase 3 (`P2 Hardening`: RT-08)** — See `REMEDIATION_PLAN_v8_2_1_REDTEAM.md` for exact file paths, line numbers, SQL/TS specs, and verification gates.
+- **Immutable SQL Baseline (`core.sql`, `store.sql`, `001`–`048`):** **0 files modified**
+- **Currency & Timezone:** `LYD` 3dp (`0.000`, `NUMERIC(15,3)`) · `Africa/Tripoli` (`UTC+2`) · Reconciliation Tolerance `0.000`
+
+## Completed in Phase 1 (`v8.2.1-P1-redteam-p0`)
+- `supabase/migrations/049_v821_p0_redteam_blockers.sql` (`RT-01` kernel-isolated `ai_readonly_executor` + `_exec_ai_readonly_sql`, `RT-02` `executing` status CHECK on `ai_action_proposals`, `RT-04` `close_cashier_shift` zero-sweep fix + real `v_cash_refunds`).
+- `supabase/functions/ai-copilot/executor.ts` (`RT-02` atomic `pending -> executing` claim, `409` on race).
+- `supabase/functions/meta-capi-dispatch/index.ts` (`RT-03` real `resolve_my_restaurant_role` + `is_owner`/`restaurant_staff` RBAC).
+- `tests/test_v821_p0_regression.sh` (4/4 PASS + `049` idempotency + `0.000` recon).
+
+## Completed in Phase 2 (`v8.2.1-P2-redteam-p1`)
+- `supabase/migrations/050_v821_p1_treasury_transfer_rbac.sql` (`RT-05` `post_treasury_transfer` cashier `shift_sweep` scope lockdown: `cash_drawer` source only, non-drawer destination only, active `open` shift required).
+- `supabase/functions/meta-capi-dispatch/index.ts` (`RT-06` `ALLOWED_ORIGINS` CORS allowlist, `AbortController` `8000ms` timeout -> `504`, Meta Graph `Authorization: Bearer` header, explicit `audit_log_recorded`/`audit_log_status` surfacing).
+- `supabase/functions/ai-copilot/index.ts` & `providers.ts` (`RT-07` `10MB` base64 audio cap -> `413` before `native_audio` & Whisper, `AbortController` `45s` timeout on `generateText` -> `504`, `15s` timeout on `testProviderConnection`).
+- `tests/test_v821_p1_regression.sh` (3/3 PASS + 52 SQL scripts + `050` idempotency + `0.000` recon) + all 6 zero-regression gates PASS (`audit_static_and_syntax.sh` 5/5, `test_contract_drift.py` 0 drifts across 50 migrations & 85/85 RPCs, `test_v78_p3_write_proposals.mjs` 8/8, `test_v821_p0_regression.sh` 4/4, `test_v80_p3_pos_shifts.sh` 6/6, `test_v82_p1_meta_capi_catalog.sh` 7/7).
+
+## Next Steps for New Conversation (Phase 3 — `RT-08`)
+1. Read `REMEDIATION_PLAN_v8_2_1_REDTEAM.md` and `PROGRESS.json`.
+2. Implement Phase 3 (`RT-08`): `supabase/migrations/051_v821_p2_redteam_hardening.sql`, `supabase/functions/meta-catalog-feed/index.ts`, `supabase/functions/llms-txt/index.ts`, and `tests/test_v821_p2_regression.sh`.
+3. Run all Phase 3 & zero-regression gates (live PG 15 + Node.js + `test_contract_drift.py` + `audit_static_and_syntax.sh`), commit & tag `v8.2.1-redteam-release`, merge to `feat/v8.1.0-libya-fb-growth` (or keep on `fix/v8.2.1-redteam-hardening` per user preference), and deliver the final `.zip`.
+
+---
+
 # Orbit Boutique Women — v8.2.0 Final Release Handoff (STOP-Gate Reached)
 
 - **Active Release Track:** `v8.1.0-libya-fb-growth` (Facebook-First Libya Growth Roadmap — All 4 Phases Complete)
