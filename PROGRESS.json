@@ -1,15 +1,15 @@
 {
   "project": "orbit_boutique_women",
-  "active_track": "v8.1.0-libya-fb-growth",
-  "current_phase": "P4_COMPLETED",
-  "next_task": "NONE — v8.2.0-release Final STOP-Gate Completed",
+  "active_track": "v8.2.1-redteam-hardening",
+  "current_phase": "PHASE_3_COMPLETED",
+  "next_task": "STOP_GATE_RELEASE_COMPLETE",
   "execution_mode": "single-step-with-stop-gate",
   "phase_delivery_policy": "package-full-zip-at-every-phase-end",
-  "last_tag": "v8.2.0-release",
+  "last_tag": "v8.2.1-redteam-release",
   "baseline_tag": "v8.0.0-accounting-erp-release",
   "updated_at": "2026-12-09",
   "audit_report": "AUDIT_REPORT_v4.0.0.md",
-  "remediation_plan": "ROADMAP_v8_1_LIBYA_FB.md",
+  "remediation_plan": "REMEDIATION_PLAN_v8_2_1_REDTEAM.md",
   "sql_migration_order": [
     "supabase/core.sql",
     "supabase/store.sql",
@@ -60,7 +60,10 @@
     "supabase/migrations/045_v81_p1_ops_cod_risk_and_tracking.sql",
     "supabase/migrations/046_v81_p2_waitlist_and_abandoned_carts.sql",
     "supabase/migrations/047_v82_p1_meta_capi_catalog_and_campaigns.sql",
-    "supabase/migrations/048_v82_p2_rfm_basket_and_seo_geo.sql"
+    "supabase/migrations/048_v82_p2_rfm_basket_and_seo_geo.sql",
+    "supabase/migrations/049_v821_p0_redteam_blockers.sql",
+    "supabase/migrations/050_v821_p1_treasury_transfer_rbac.sql",
+    "supabase/migrations/051_v821_p2_redteam_hardening.sql"
   ],
   "completed_tracks": {
     "v3.0.0-production-ready": {
@@ -157,6 +160,22 @@
         "supabase/migrations/048_v82_p2_rfm_basket_and_seo_geo.sql"
       ],
       "summary": "Facebook-First Libya Growth Roadmap complete (P1..P4): Daily Ops & COD Risk Guard, Waitlist & Abandoned Cart Recovery, Meta CAPI Confirmed-COD & Real-Profit Attribution, RFM Customer Intelligence, Market Basket Analysis & SEO/GEO (/llms.txt + JSON-LD)."
+    },
+    "v8.2.1-redteam-release": {
+      "status": "completed",
+      "tag": "v8.2.1-redteam-release",
+      "branch": "fix/v8.2.1-redteam-hardening",
+      "migrations": [
+        "supabase/migrations/049_v821_p0_redteam_blockers.sql",
+        "supabase/migrations/050_v821_p1_treasury_transfer_rbac.sql",
+        "supabase/migrations/051_v821_p2_redteam_hardening.sql"
+      ],
+      "summary": "Red-Team Remediation complete (Phases 1-3, RT-01..RT-08): AI readonly kernel isolation, proposal TOCTOU lock, Meta CAPI RBAC/CORS/Bearer/timeout/audit surfacing, cashier shift zero-sweep & cash refunds, treasury transfer cashier scope lockdown, AI audio cap & provider timeouts, meta-catalog-feed & llms-txt base_url lockdown + 8000ms timeout + DB canonical URL/rate-limit/LIMIT 2000, upsert_abandoned_cart 22P02 fix, and atomic single-release marketing_campaigns.budget_used_lyd reversal on cancelled/failed_delivery orders.",
+      "regression_suites": [
+        "tests/test_v821_p0_regression.sh",
+        "tests/test_v821_p1_regression.sh",
+        "tests/test_v821_p2_regression.sh"
+      ]
     }
   },
   "v5_phases": {
@@ -865,6 +884,52 @@
         "tests/test_v82_p2_rfm_seo_geo.sh & tests/test_pg15_full_erp.sh (50/50 SQL chain + 040..048 idempotency)"
       ],
       "verification": "test_v82_p2_rfm_seo_geo.sh (7/7 PASS: Static/CSP/Zero-CDN/Zero-Cost/RBAC/0-Touch SQL, Node.js JSON-LD/llms-txt/RFM CSV safety, 50/50 SQL files + 048 idempotent + 0 unindexed FKs across public, Live PG 15 E2E: RBAC locked, RFM 6/6 NTILE(5) + AR/Wallet + SHA-256, Market Basket [co=4, bundle=315.000 LYD], anon SEO/GEO + llms.txt 0 cost leak, 12/12 exact 0.000 reconciliation), audit_static_and_syntax.sh (5/5 PASS: 12/12 JS valid, 0 external CDNs, 0 inline scripts/handlers, 0 cost leak, 0 Telegram traces), test_contract_drift.py (0 drifts: 85/85 RPCs, 39/39 selects, 76 anon & 283 staff columns across 50 SQL migrations on live PG 15), test_v82_p1_meta_capi_catalog.sh (7/7 PASS), test_v81_p2_waitlist_carts.sh (7/7 PASS), test_v81_p1_ops_cod_risk.sh (7/7 PASS), test_v80_p6_ui_and_contract.sh (8/8 PASS), test_v78_p4_ui_and_csp.sh (7/7 PASS), test_v80_p5_reconciliation_000.sh (100% PASS, 12/12 exact 0.000), test_pg15_full_erp.sh (100% PASS, 50/50 SQL files + 040..048 idempotent)."
+    }
+  },
+  "v8_2_1_redteam": {
+    "branch": "fix/v8.2.1-redteam-hardening",
+    "baseline_tag": "v8.2.0-release",
+    "deployment_model": "single-tenant",
+    "phases": {
+      "Phase1_P0": {
+        "status": "completed",
+        "tag": "v8.2.1-P1-redteam-p0",
+        "items": [
+          "RT-01",
+          "RT-02",
+          "RT-03",
+          "RT-04"
+        ],
+        "migration": "supabase/migrations/049_v821_p0_redteam_blockers.sql",
+        "test_suite": "tests/test_v821_p0_regression.sh",
+        "verification": "PASS 100% (4/4 + 049 idempotency + 0.000 recon + 6/6 regression gates)"
+      },
+      "Phase2_P1": {
+        "status": "completed",
+        "tag": "v8.2.1-P2-redteam-p1",
+        "items": [
+          "RT-05",
+          "RT-06",
+          "RT-07"
+        ],
+        "migration": "supabase/migrations/050_v821_p1_treasury_transfer_rbac.sql",
+        "test_suite": "tests/test_v821_p1_regression.sh",
+        "verification": "PASS 100% (3/3 + 52 SQL scripts + 050 idempotency + 0.000 recon + 6/6 regression gates: audit_static_and_syntax 5/5, test_contract_drift 0 drifts / 85 RPCs, test_v78_p3_write_proposals 8/8, test_v821_p0_regression 4/4, test_v80_p3_pos_shifts 6/6, test_v82_p1_meta_capi_catalog 7/7)"
+      },
+      "Phase3_P2": {
+        "status": "completed",
+        "tag": "v8.2.1-redteam-release",
+        "items": [
+          "RT-08"
+        ],
+        "migration": "supabase/migrations/051_v821_p2_redteam_hardening.sql",
+        "edge_functions": [
+          "supabase/functions/meta-catalog-feed/index.ts",
+          "supabase/functions/llms-txt/index.ts"
+        ],
+        "test_suite": "tests/test_v821_p2_regression.sh",
+        "verification": "PASS 100% (3/3 RT-08 proofs + 53 SQL scripts + 051 idempotency + 0.000 recon + all 10/10 verification & zero-regression gates PASS)"
+      }
     }
   }
 }

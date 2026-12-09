@@ -1,3 +1,51 @@
+# Orbit Boutique Women — v8.2.1 Red-Team Hardening Final Release Handoff (STOP-Gate Reached)
+
+- **Active Track:** `v8.2.1-redteam-hardening` (Principal Red-Team Audit Remediation — Single-Tenant Libya Store & IFRS/IAS 2 ERP)
+- **Active Branch:** `fix/v8.2.1-redteam-hardening` (branched from `v8.2.0-release` / `3db2d35`)
+- **Final Release Tag:** `v8.2.1-redteam-release`
+- **Completed Phases:**
+  - **Phase 1 (`P0 Blockers`: RT-01..RT-04)** — COMPLETE & VERIFIED (`v8.2.1-P1-redteam-p0`)
+  - **Phase 2 (`P1 Hardening`: RT-05..RT-07)** — COMPLETE & VERIFIED (`v8.2.1-P2-redteam-p1`)
+  - **Phase 3 (`P2 Hardening`: RT-08)** — COMPLETE & VERIFIED (`v8.2.1-redteam-release`)
+- **Release Status:** **COMPLETE — Ready for Production Deployment (Final STOP-Gate Reached)**
+- **Immutable SQL Baseline (`core.sql`, `store.sql`, `001`–`050`):** **0 files modified**
+- **Currency & Timezone:** `LYD` 3dp (`0.000`, `NUMERIC(15,3)`) · `Africa/Tripoli` (`UTC+2`) · Reconciliation Tolerance `0.000`
+
+## Completed in Phase 3 (`v8.2.1-redteam-release` — `RT-08`)
+- `supabase/migrations/051_v821_p2_redteam_hardening.sql` (Append-only, 100% idempotent):
+  - **`RT-08.1` (`get_meta_catalog_feed_rows` & `get_llms_txt_payload`):** Exact 2-arg RPC signatures preserved (`0` contract drifts); added per-IP, null-IP-store, and per-store global rate limiting (`enforce_rpc_rate_limit`), `LIMIT 2000` row cap on catalog feed, and DB canonical URL precedence (`store_policies.canonical_url` -> `restaurant_marketing_secrets.default_store_url`) over untrusted `p_base_url`, with strictly zero `cost_price` / `moving_avg_cost` exposure.
+  - **`RT-08.2` (`upsert_abandoned_cart`):** Fixed `22P02` numeric cast crash on malformed `unit_price` values (e.g. `"1.2.3"`, `"."`) and `22003` integer overflow on `qty` via strict regex guards before casting, preserving exact 7-arg signature & `anon, authenticated` grants.
+  - **`RT-08.3` (`marketing_campaigns.budget_used_lyd` Atomic Reversal):** Added `public.orders.campaign_budget_released BOOLEAN NOT NULL DEFAULT false` and non-accounting `AFTER UPDATE OF status` trigger `trg_orders_release_campaign_budget` that atomically releases `budget_used_lyd` once when an order transitions into `('cancelled', 'failed_delivery', 'delivery_failed')`, with zero interference with accounting triggers or `trg_orders_posted_invoice_guard`.
+- `supabase/functions/meta-catalog-feed/index.ts` & `supabase/functions/llms-txt/index.ts`:
+  - Locked down untrusted `base_url` query parameter via `resolveTrustedBaseUrl` (strict `ALLOWED_ORIGINS` allowlist; otherwise ignored so DB canonical URL governs links).
+  - Added `8000ms` `AbortController` timeout on upstream Supabase RPC calls returning `504 UPSTREAM_TIMEOUT`, plus explicit `429` handling when rate-limited.
+- `tests/test_v821_p2_regression.sh` & `tests/test_pg15_full_erp.sh` & `tests/test_v82_p2_rfm_seo_geo.sh`:
+  - All 10/10 verification & zero-regression gates **100% PASS**:
+    1. `tests/test_v821_p2_regression.sh`: **3/3 PASS** (Node.js `meta-catalog-feed`/`llms-txt` + 53 SQL scripts + `051` idempotency + live PG 15 `RT-08.1..3` + `0.000` recon)
+    2. `tests/audit_static_and_syntax.sh`: **5/5 PASS** (`12/12` JS valid, `0` CDNs, `0` inline scripts/handlers, `0` cost leak, `0` Telegram traces)
+    3. `python3 tests/test_contract_drift.py`: **PASS — 0 drifts** (`85/85` RPCs, `39/39` selects, `76` anon & `283` staff columns across `53` SQL migrations on live PG 15)
+    4. `node tests/test_v78_p3_write_proposals.mjs`: **8/8 PASS**
+    5. `tests/test_v821_p0_regression.sh`: **4/4 PASS**
+    6. `tests/test_v821_p1_regression.sh`: **3/3 PASS**
+    7. `tests/test_v80_p3_pos_shifts.sh`: **6/6 PASS**
+    8. `tests/test_v82_p1_meta_capi_catalog.sh`: **7/7 PASS**
+    9. `tests/test_v82_p2_rfm_seo_geo.sh`: **7/7 PASS** (`0` unindexed FKs across `public`)
+    10. `tests/test_pg15_full_erp.sh`: **100% PASS** (`53/53` SQL scripts + `040..051` idempotent re-runs)
+
+## Completed in Phase 1 (`v8.2.1-P1-redteam-p0`)
+- `supabase/migrations/049_v821_p0_redteam_blockers.sql` (`RT-01` kernel-isolated `ai_readonly_executor` + `_exec_ai_readonly_sql`, `RT-02` `executing` status CHECK on `ai_action_proposals`, `RT-04` `close_cashier_shift` zero-sweep fix + real `v_cash_refunds`).
+- `supabase/functions/ai-copilot/executor.ts` (`RT-02` atomic `pending -> executing` claim, `409` on race).
+- `supabase/functions/meta-capi-dispatch/index.ts` (`RT-03` real `resolve_my_restaurant_role` + `is_owner`/`restaurant_staff` RBAC).
+- `tests/test_v821_p0_regression.sh` (4/4 PASS + `049` idempotency + `0.000` recon).
+
+## Completed in Phase 2 (`v8.2.1-P2-redteam-p1`)
+- `supabase/migrations/050_v821_p1_treasury_transfer_rbac.sql` (`RT-05` `post_treasury_transfer` cashier `shift_sweep` scope lockdown: `cash_drawer` source only, non-drawer destination only, active `open` shift required).
+- `supabase/functions/meta-capi-dispatch/index.ts` (`RT-06` `ALLOWED_ORIGINS` CORS allowlist, `AbortController` `8000ms` timeout -> `504`, Meta Graph `Authorization: Bearer` header, explicit `audit_log_recorded`/`audit_log_status` surfacing).
+- `supabase/functions/ai-copilot/index.ts` & `providers.ts` (`RT-07` `10MB` base64 audio cap -> `413` before `native_audio` & Whisper, `AbortController` `45s` timeout on `generateText` -> `504`, `15s` timeout on `testProviderConnection`).
+- `tests/test_v821_p1_regression.sh` (3/3 PASS + 52 SQL scripts + `050` idempotency + `0.000` recon) + all 6 zero-regression gates PASS (`audit_static_and_syntax.sh` 5/5, `test_contract_drift.py` 0 drifts across 50 migrations & 85/85 RPCs, `test_v78_p3_write_proposals.mjs` 8/8, `test_v821_p0_regression.sh` 4/4, `test_v80_p3_pos_shifts.sh` 6/6, `test_v82_p1_meta_capi_catalog.sh` 7/7).
+
+---
+
 # Orbit Boutique Women — v8.2.0 Final Release Handoff (STOP-Gate Reached)
 
 - **Active Release Track:** `v8.1.0-libya-fb-growth` (Facebook-First Libya Growth Roadmap — All 4 Phases Complete)

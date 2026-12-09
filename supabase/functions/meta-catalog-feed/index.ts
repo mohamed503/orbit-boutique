@@ -1,11 +1,14 @@
 // ============================================================================
-// Orbit Boutique Women — Supabase Edge Function: meta-catalog-feed (v8.2-P1)
+// Orbit Boutique Women — Supabase Edge Function: meta-catalog-feed (v8.2.1-P2)
 // Public Read-Only Meta Commerce Manager Product Catalog Feed (CSV / RSS XML)
 //
 // Security Invariants:
 //   - STRICTLY ZERO cost_price / moving_avg_cost exposure
 //   - CSV formula-injection neutralization (=, +, -, @, \t, \r)
 //   - XML entity escaping for RSS 2.0 / Google-Meta namespace (<g:...>)
+//   - RT-08: Untrusted base_url query param locked down (strict ALLOWED_ORIGINS
+//     validation; otherwise ignored so DB canonical URL governs links)
+//   - RT-08: 8000ms AbortController timeout on upstream Supabase RPC -> 504
 // ============================================================================
 
 export interface MetaCatalogFeedRow {
@@ -129,7 +132,62 @@ export function formatMetaCatalogXml(
   ].join("\n");
 }
 
-async function handleRequest(req: Request): Promise<Response> {
+export function resolveTrustedBaseUrl(rawBaseUrl: string, allowedOriginsRaw?: string): string {
+  const candidate = String(rawBaseUrl || "").trim().replace(/\/+$/, "");
+  if (!candidate) return "";
+
+  const allowedOrigins = String(allowedOriginsRaw || "")
+    .split(",")
+    .map((s) => s.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+
+  if (allowedOrigins.length === 0) {
+    return "";
+  }
+
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return "";
+    }
+    const normalizedOrigin = parsed.origin.replace(/\/+$/, "");
+    if (allowedOrigins.includes(normalizedOrigin)) {
+      return normalizedOrigin;
+    }
+  } catch {
+    return "";
+  }
+  return "";
+}
+
+async function fetchWithTimeout(
+  fetchFn: typeof fetch,
+  url: string,
+  init: RequestInit,
+  timeoutMs = 8000
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetchFn(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export interface MetaCatalogFeedHandlerDeps {
+  fetchImpl?: typeof fetch;
+  envGet?: (key: string) => string | undefined;
+  timeoutMs?: number;
+}
+
+export async function handleRequest(req: Request, deps?: MetaCatalogFeedHandlerDeps): Promise<Response> {
+  const fetchFn = deps?.fetchImpl ?? fetch;
+  const envGet =
+    deps?.envGet ??
+    ((k: string) => (globalThis as { Deno?: { env?: { get(key: string): string | undefined } } }).Deno?.env?.get(k));
+  const upstreamTimeoutMs = Number(deps?.timeoutMs) > 0 ? Number(deps?.timeoutMs) : 8000;
+
   if (req.method === "OPTIONS") {
     return new Response(null, {
       status: 204,
@@ -146,24 +204,39 @@ async function handleRequest(req: Request): Promise<Response> {
   const url = new URL(req.url);
   const restaurantId = String(url.searchParams.get("restaurant_id") || "").trim();
   const format = String(url.searchParams.get("format") || "csv").trim().toLowerCase();
-  const baseUrl = String(url.searchParams.get("base_url") || "").trim();
+  const rawBaseUrl = String(url.searchParams.get("base_url") || "").trim();
+  // RT-08: Never trust arbitrary query base_url; only pass if strictly in ALLOWED_ORIGINS
+  const trustedBaseUrl = resolveTrustedBaseUrl(rawBaseUrl, envGet("ALLOWED_ORIGINS"));
 
   if (!restaurantId) {
     return new Response("Missing restaurant_id query parameter", { status: 400 });
   }
 
-  const supabaseUrl = (globalThis as { Deno?: { env?: { get(k: string): string | undefined } } }).Deno?.env?.get("SUPABASE_URL") || "";
-  const anonKey = (globalThis as { Deno?: { env?: { get(k: string): string | undefined } } }).Deno?.env?.get("SUPABASE_ANON_KEY") || "";
+  const supabaseUrl = envGet("SUPABASE_URL") || "";
+  const anonKey = envGet("SUPABASE_ANON_KEY") || "";
 
-  const rpcRes = await fetch(`${supabaseUrl}/rest/v1/rpc/get_meta_catalog_feed_rows`, {
-    method: "POST",
-    headers: {
-      apikey: anonKey,
-      Authorization: `Bearer ${anonKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ p_restaurant_id: restaurantId, p_base_url: baseUrl }),
-  });
+  let rpcRes: Response;
+  try {
+    rpcRes = await fetchWithTimeout(
+      fetchFn,
+      `${supabaseUrl}/rest/v1/rpc/get_meta_catalog_feed_rows`,
+      {
+        method: "POST",
+        headers: {
+          apikey: anonKey,
+          Authorization: `Bearer ${anonKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ p_restaurant_id: restaurantId, p_base_url: trustedBaseUrl }),
+      },
+      upstreamTimeoutMs
+    );
+  } catch (err) {
+    if ((err as Error)?.name === "AbortError") {
+      return new Response("UPSTREAM_TIMEOUT: Catalog feed RPC timed out", { status: 504 });
+    }
+    return new Response("Failed to load catalog feed", { status: 502 });
+  }
 
   if (!rpcRes.ok) {
     return new Response("Failed to load catalog feed", { status: 502 });
@@ -171,12 +244,14 @@ async function handleRequest(req: Request): Promise<Response> {
 
   const payload = await rpcRes.json();
   if (!payload?.ok) {
-    return new Response(String(payload?.error || "Catalog feed unavailable"), { status: 404 });
+    const status = payload?.rate_limited ? 429 : 404;
+    return new Response(String(payload?.error || "Catalog feed unavailable"), { status });
   }
 
   const rows: Record<string, unknown>[] = Array.isArray(payload.rows) ? payload.rows : [];
+  const effectiveBaseUrl = String(payload.base_url || trustedBaseUrl || "").trim() || undefined;
   if (format === "xml" || format === "rss") {
-    const xml = formatMetaCatalogXml(rows, payload.brand || "Orbit Boutique Women", baseUrl || undefined);
+    const xml = formatMetaCatalogXml(rows, payload.brand || "Orbit Boutique Women", effectiveBaseUrl);
     return new Response(xml, {
       status: 200,
       headers: {
@@ -201,5 +276,5 @@ async function handleRequest(req: Request): Promise<Response> {
 
 const denoGlobal = (globalThis as { Deno?: { serve?: (fn: (req: Request) => Promise<Response>) => void } }).Deno;
 if (denoGlobal?.serve) {
-  denoGlobal.serve(handleRequest);
+  denoGlobal.serve((req) => handleRequest(req));
 }

@@ -108,14 +108,41 @@ export function buildMetaCapiRequestBody(input: MetaCapiOrderPayloadInput): Reco
   return body;
 }
 
-function buildCorsHeaders(req: Request): Record<string, string> {
-  const origin = req.headers.get("origin") || "*";
-  return {
-    "Access-Control-Allow-Origin": origin,
+export function buildCorsHeaders(req: Request, allowedOriginsRaw?: string): Record<string, string> {
+  const origin = (req.headers.get("origin") || "").trim();
+  const allowedList = String(allowedOriginsRaw || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const headers: Record<string, string> = {
     "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
     "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Vary": "Origin",
     "Content-Type": "application/json; charset=utf-8",
   };
+
+  if (allowedList.length > 0) {
+    headers["Access-Control-Allow-Origin"] = allowedList.includes(origin) ? origin : allowedList[0];
+  } else if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+  }
+  return headers;
+}
+
+async function fetchWithTimeout(
+  fetchFn: typeof fetch,
+  url: string,
+  init: RequestInit,
+  timeoutMs = 8000
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetchFn(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function redactToken(text: string, token: string): string {
@@ -123,8 +150,17 @@ function redactToken(text: string, token: string): string {
   return String(text || "").split(token).join("[REDACTED]");
 }
 
-async function handleRequest(req: Request): Promise<Response> {
-  const cors = buildCorsHeaders(req);
+export interface MetaCapiHandlerDeps {
+  fetchImpl?: typeof fetch;
+  envGet?: (key: string) => string | undefined;
+  timeoutMs?: number;
+}
+
+export async function handleRequest(req: Request, deps?: MetaCapiHandlerDeps): Promise<Response> {
+  const fetchFn = deps?.fetchImpl ?? fetch;
+  const envGet = deps?.envGet ?? ((k: string) => (globalThis as { Deno?: { env?: { get(key: string): string | undefined } } }).Deno?.env?.get(k));
+  const upstreamTimeoutMs = Number(deps?.timeoutMs) > 0 ? Number(deps?.timeoutMs) : 8000;
+  const cors = buildCorsHeaders(req, envGet("ALLOWED_ORIGINS"));
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: cors });
   }
@@ -135,10 +171,10 @@ async function handleRequest(req: Request): Promise<Response> {
     });
   }
 
-  const supabaseUrl = (globalThis as { Deno?: { env?: { get(k: string): string | undefined } } }).Deno?.env?.get("SUPABASE_URL") || "";
-  const serviceKey = (globalThis as { Deno?: { env?: { get(k: string): string | undefined } } }).Deno?.env?.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-  const anonKey = (globalThis as { Deno?: { env?: { get(k: string): string | undefined } } }).Deno?.env?.get("SUPABASE_ANON_KEY") || "";
-  const fallbackToken = (globalThis as { Deno?: { env?: { get(k: string): string | undefined } } }).Deno?.env?.get("META_CAPI_ACCESS_TOKEN") || "";
+  const supabaseUrl = envGet("SUPABASE_URL") || "";
+  const serviceKey = envGet("SUPABASE_SERVICE_ROLE_KEY") || "";
+  const anonKey = envGet("SUPABASE_ANON_KEY") || "";
+  const fallbackToken = envGet("META_CAPI_ACCESS_TOKEN") || "";
 
   const authHeader = req.headers.get("authorization") || "";
   if (!authHeader.startsWith("Bearer ")) {
@@ -167,24 +203,85 @@ async function handleRequest(req: Request): Promise<Response> {
     });
   }
 
-  // 1. Verify caller role via user's own JWT (resolve_my_restaurant_role)
-  const roleRes = await fetch(`${supabaseUrl}/rest/v1/rpc/resolve_my_restaurant_role`, {
+  // 1. RT-03 & RT-06: Verify caller role with bounded AbortController timeout
+  let roleRes: Response;
+  try {
+    roleRes = await fetchWithTimeout(fetchFn, `${supabaseUrl}/rest/v1/rpc/resolve_my_restaurant_role`, {
     method: "POST",
     headers: {
       apikey: anonKey || serviceKey,
       Authorization: authHeader,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ p_restaurant_id: restaurantId }),
-  });
+    body: JSON.stringify({ p_target_ref: restaurantId }),
+  }, upstreamTimeoutMs);
+  } catch {
+    return new Response(JSON.stringify({ ok: false, error: "UPSTREAM_TIMEOUT: انتهت مهلة التحقق من الصلاحية" }), {
+      status: 504,
+      headers: cors,
+    });
+  }
   if (!roleRes.ok) {
     return new Response(JSON.stringify({ ok: false, error: "UNAUTHORIZED" }), {
       status: 401,
       headers: cors,
     });
   }
-  const roleJson = await roleRes.json();
-  const authCheck = authorizeCapiRole(roleJson?.role);
+  const roleJson = (await roleRes.json()) as {
+    ok?: boolean;
+    restaurant_id?: string;
+    is_owner?: boolean;
+  };
+  if (!roleJson?.ok || roleJson?.restaurant_id !== restaurantId) {
+    return new Response(JSON.stringify({ ok: false, error: "FORBIDDEN: لا تملك صلاحية على هذا المتجر" }), {
+      status: 403,
+      headers: cors,
+    });
+  }
+
+  let callerRole = "";
+  if (roleJson.is_owner === true) {
+    callerRole = "owner";
+  } else {
+    const userRes = await fetchWithTimeout(fetchFn, `${supabaseUrl}/auth/v1/user`, {
+      method: "GET",
+      headers: {
+        apikey: anonKey || serviceKey,
+        Authorization: authHeader,
+      },
+    }, upstreamTimeoutMs);
+    if (!userRes.ok) {
+      return new Response(JSON.stringify({ ok: false, error: "UNAUTHORIZED" }), {
+        status: 401,
+        headers: cors,
+      });
+    }
+    const userObj = (await userRes.json()) as { id?: string };
+    const userId = String(userObj?.id || "").trim();
+    if (!userId) {
+      return new Response(JSON.stringify({ ok: false, error: "UNAUTHORIZED" }), {
+        status: 401,
+        headers: cors,
+      });
+    }
+    const staffRes = await fetchWithTimeout(
+      fetchFn,
+      `${supabaseUrl}/rest/v1/restaurant_staff?restaurant_id=eq.${encodeURIComponent(restaurantId)}&user_id=eq.${encodeURIComponent(userId)}&is_active=eq.true&select=role&limit=1`,
+      {
+        headers: {
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
+        },
+      },
+      upstreamTimeoutMs
+    );
+    const staffRows = staffRes.ok ? await staffRes.json() : [];
+    callerRole = Array.isArray(staffRows) && staffRows.length > 0
+      ? String((staffRows[0] as { role?: string })?.role || "").trim().toLowerCase()
+      : "";
+  }
+
+  const authCheck = authorizeCapiRole(callerRole);
   if (!authCheck.allowed) {
     return new Response(JSON.stringify({ ok: false, error: authCheck.error }), {
       status: authCheck.status,
@@ -193,7 +290,7 @@ async function handleRequest(req: Request): Promise<Response> {
   }
 
   // 2. Fetch order CAPI payload via caller JWT (enforces confirmed/delivered & dedupe)
-  const payloadRes = await fetch(`${supabaseUrl}/rest/v1/rpc/get_meta_capi_order_payload`, {
+  const payloadRes = await fetchWithTimeout(fetchFn, `${supabaseUrl}/rest/v1/rpc/get_meta_capi_order_payload`, {
     method: "POST",
     headers: {
       apikey: anonKey || serviceKey,
@@ -201,7 +298,7 @@ async function handleRequest(req: Request): Promise<Response> {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ p_restaurant_id: restaurantId, p_order_id: orderId }),
-  });
+  }, upstreamTimeoutMs);
   const payload = await payloadRes.json();
   if (!payloadRes.ok || !payload?.ok) {
     return new Response(JSON.stringify({ ok: false, error: payload?.error || "ORDER_NOT_ELIGIBLE", code: payload?.code }), {
@@ -217,14 +314,16 @@ async function handleRequest(req: Request): Promise<Response> {
   }
 
   // 3. Read Pixel ID & CAPI Token server-side using service_role (never returned to client)
-  const secRes = await fetch(
+  const secRes = await fetchWithTimeout(
+    fetchFn,
     `${supabaseUrl}/rest/v1/restaurant_marketing_secrets?restaurant_id=eq.${encodeURIComponent(restaurantId)}&select=meta_pixel_id,meta_capi_token,meta_test_event_code,capi_enabled,default_store_url`,
     {
       headers: {
         apikey: serviceKey,
         Authorization: `Bearer ${serviceKey}`,
       },
-    }
+    },
+    upstreamTimeoutMs
   );
   const secRows = secRes.ok ? await secRes.json() : [];
   const secretRow = Array.isArray(secRows) && secRows.length > 0 ? secRows[0] : null;
@@ -260,16 +359,20 @@ async function handleRequest(req: Request): Promise<Response> {
 
   // 4. Dispatch to Meta Graph API with 8s timeout
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
+  const timer = setTimeout(() => controller.abort(), upstreamTimeoutMs);
   let httpStatus = 0;
   let dispatchStatus: "sent" | "failed" = "failed";
   let responseSummary: Record<string, unknown> = {};
 
   try {
-    const graphUrl = `https://graph.facebook.com/v20.0/${encodeURIComponent(pixelId)}/events?access_token=${encodeURIComponent(capiToken)}`;
-    const graphRes = await fetch(graphUrl, {
+    // RT-06: Pass access token in Authorization header, NEVER in URL query string
+    const graphUrl = `https://graph.facebook.com/v20.0/${encodeURIComponent(pixelId)}/events`;
+    const graphRes = await fetchFn(graphUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${capiToken}`,
+      },
       body: JSON.stringify(graphBody),
       signal: controller.signal,
     });
@@ -289,25 +392,39 @@ async function handleRequest(req: Request): Promise<Response> {
     clearTimeout(timer);
   }
 
-  // 5. Record dispatch log via caller JWT
-  await fetch(`${supabaseUrl}/rest/v1/rpc/record_meta_capi_dispatch`, {
-    method: "POST",
-    headers: {
-      apikey: anonKey || serviceKey,
-      Authorization: authHeader,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      p_restaurant_id: restaurantId,
-      p_order_id: orderId,
-      p_event_id: payload.event_id,
-      p_order_status: payload.order_status,
-      p_value_lyd: payload.value,
-      p_dispatch_status: dispatchStatus,
-      p_http_status: httpStatus || null,
-      p_response_summary: responseSummary,
-    }),
-  });
+  // 5. RT-06: Record dispatch log via caller JWT with timeout & explicit failure surfacing
+  let auditLogOk = false;
+  let auditLogStatus = 0;
+  try {
+    const logRes = await fetchWithTimeout(
+      fetchFn,
+      `${supabaseUrl}/rest/v1/rpc/record_meta_capi_dispatch`,
+      {
+        method: "POST",
+        headers: {
+          apikey: anonKey || serviceKey,
+          Authorization: authHeader,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          p_restaurant_id: restaurantId,
+          p_order_id: orderId,
+          p_event_id: payload.event_id,
+          p_order_status: payload.order_status,
+          p_value_lyd: payload.value,
+          p_dispatch_status: dispatchStatus,
+          p_http_status: httpStatus || null,
+          p_response_summary: responseSummary,
+        }),
+      },
+      upstreamTimeoutMs
+    );
+    auditLogStatus = logRes.status;
+    auditLogOk = logRes.ok;
+  } catch {
+    auditLogOk = false;
+    auditLogStatus = 504;
+  }
 
   return new Response(
     JSON.stringify({
@@ -315,6 +432,8 @@ async function handleRequest(req: Request): Promise<Response> {
       event_id: payload.event_id,
       dispatch_status: dispatchStatus,
       http_status: httpStatus,
+      audit_log_recorded: auditLogOk,
+      audit_log_status: auditLogStatus,
       summary: responseSummary,
     }),
     { status: dispatchStatus === "sent" ? 200 : 502, headers: cors }

@@ -325,6 +325,20 @@ export async function executeProposal(ctx: ProposalExecutorContext): Promise<Exe
     };
   }
 
+  if (status === "executing") {
+    return {
+      ok: false,
+      httpStatus: 409,
+      body: {
+        ok: false,
+        error_code: "PROPOSAL_IN_PROGRESS",
+        error: "PROPOSAL_IN_PROGRESS: جاري تنفيذ هذا المقترح حالياً من طلب آخر",
+        proposal_id: proposalId,
+        status: "executing",
+      },
+    };
+  }
+
   if (status !== "pending") {
     return {
       ok: false,
@@ -394,6 +408,28 @@ export async function executeProposal(ctx: ProposalExecutorContext): Promise<Exe
     };
   }
 
+  // 4.5. RT-02: Atomically claim pending -> executing BEFORE executing any mutation (prevents TOCTOU double-execution)
+  const { data: claimedRows } = await ctx.serviceClient
+    .from("ai_action_proposals")
+    .update({ status: "executing" })
+    .eq("id", proposalId)
+    .eq("restaurant_id", ctx.restaurantId)
+    .eq("status", "pending")
+    .select("id");
+
+  if (!claimedRows || claimedRows.length === 0) {
+    return {
+      ok: false,
+      httpStatus: 409,
+      body: {
+        ok: false,
+        error_code: "PROPOSAL_RACE_CONFLICT",
+        error: "PROPOSAL_RACE_CONFLICT: جاري تنفيذ هذا المقترح أو تم تحديث حالته بالتزامن",
+        proposal_id: proposalId,
+      },
+    };
+  }
+
   // 5. Execute via CALLER'S authenticated JWT (userClient)
   const execRes = await runSignedPayload(ctx.userClient, ctx.restaurantId, payload);
   const nowIso = new Date().toISOString();
@@ -410,7 +446,7 @@ export async function executeProposal(ctx: ProposalExecutorContext): Promise<Exe
       })
       .eq("id", proposalId)
       .eq("restaurant_id", ctx.restaurantId)
-      .eq("status", "pending")
+      .eq("status", "executing")
       .select("id");
 
     await writeAuditLog(ctx.serviceClient, {
@@ -440,7 +476,7 @@ export async function executeProposal(ctx: ProposalExecutorContext): Promise<Exe
     };
   }
 
-  // 6. Atomically transition pending -> executed
+  // 6. Finalize executing -> executed
   const { data: updatedRows } = await ctx.serviceClient
     .from("ai_action_proposals")
     .update({
@@ -450,7 +486,7 @@ export async function executeProposal(ctx: ProposalExecutorContext): Promise<Exe
     })
     .eq("id", proposalId)
     .eq("restaurant_id", ctx.restaurantId)
-    .eq("status", "pending")
+    .eq("status", "executing")
     .select("id");
 
   if (!updatedRows || updatedRows.length === 0) {

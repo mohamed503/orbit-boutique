@@ -520,6 +520,19 @@ export async function handleAiCopilotRequest(req: Request): Promise<Response> {
         );
       }
 
+      // RT-07: Enforce 10MB decoded audio cap BEFORE native_audio or Whisper branches
+      const MAX_AUDIO_BASE64_CHARS = 14_000_000;
+      if (audioBase64 && audioBase64.length > MAX_AUDIO_BASE64_CHARS) {
+        return jsonResponse(
+          {
+            ok: false,
+            error: "AUDIO_PAYLOAD_TOO_LARGE: حجم الملف الصوتي يتجاوز الحد الأقصى المسموح (10MB)",
+          },
+          413,
+          corsHeaders
+        );
+      }
+
       let transcript = "";
       let effectiveUserPrompt = userText;
       let passNativeAudioToGemini = false;
@@ -621,14 +634,23 @@ export async function handleAiCopilotRequest(req: Request): Promise<Response> {
         messages.push({ role: "user", content: effectiveUserPrompt });
       }
 
-      const result = await aiSdk.generateText({
-        model: model as never,
-        system: buildCopilotSystemPrompt(roleCheck.restaurantName || "", todayIso),
-        messages: messages as never,
-        tools: allTools as never,
-        maxSteps: 6,
-        temperature: 0.1,
-      });
+      // RT-07: Bounded 45s AbortController timeout on LLM generateText
+      const genController = new AbortController();
+      const genTimeoutId = setTimeout(() => genController.abort(), 45_000);
+      let result: { text?: string };
+      try {
+        result = await aiSdk.generateText({
+          model: model as never,
+          system: buildCopilotSystemPrompt(roleCheck.restaurantName || "", todayIso),
+          messages: messages as never,
+          tools: allTools as never,
+          maxSteps: 6,
+          temperature: 0.1,
+          abortSignal: genController.signal,
+        });
+      } finally {
+        clearTimeout(genTimeoutId);
+      }
 
       const latencyMs = Date.now() - startedAt;
       const lastSql = customReports.length > 0 ? customReports[customReports.length - 1].sql : null;
@@ -680,7 +702,19 @@ export async function handleAiCopilotRequest(req: Request): Promise<Response> {
         error_message: safeErr.slice(0, 500),
         latency_ms: Date.now() - startedAt,
       });
-      return jsonResponse({ ok: false, error: safeErr }, 500, corsHeaders);
+      const isTimeout =
+        (err instanceof Error && err.name === "AbortError") ||
+        /aborted|timeout/i.test(safeErr);
+      return jsonResponse(
+        {
+          ok: false,
+          error: isTimeout
+            ? "AI_PROVIDER_TIMEOUT: انتهت مهلة استجابة مزود الذكاء الاصطناعي (45 ثانية)"
+            : safeErr,
+        },
+        isTimeout ? 504 : 500,
+        corsHeaders
+      );
     }
   }
 

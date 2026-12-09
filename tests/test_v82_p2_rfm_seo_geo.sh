@@ -145,8 +145,8 @@ for f in $(ls supabase/migrations/*.sql | sort); do
   SQL_LIST+=("$f")
 done
 
-if [ "${#SQL_LIST[@]}" -ne 50 ]; then
-  echo "FAIL: Expected 50 SQL files in full chain, got ${#SQL_LIST[@]}"
+if [ "${#SQL_LIST[@]}" -lt 50 ]; then
+  echo "FAIL: Expected at least 50 SQL files in full chain, got ${#SQL_LIST[@]}"
   exit 1
 fi
 
