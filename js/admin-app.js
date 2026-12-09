@@ -686,6 +686,12 @@
       return uiState._inflightTabLoads[dedupeKey];
     }
 
+    if (!uiState._tabLoading || typeof uiState._tabLoading !== 'object') uiState._tabLoading = {};
+    if (!uiState._tabErrors || typeof uiState._tabErrors !== 'object') uiState._tabErrors = {};
+    uiState._tabLoading[tabId] = true;
+    delete uiState._tabErrors[tabId];
+    renderAll();
+
     const pageOff = Number(uiState.ordersPage || 0) * 20;
     const promise = (async () => {
       try {
@@ -699,11 +705,14 @@
           orderSearch: String(uiState.ordersSearch || '').trim()
         });
         applyCloudHydrationData(b);
-        renderAll();
       } catch (err) {
-        toast('تعذر تحميل بيانات القسم: ' + (err && err.message ? err.message : 'خطأ اتصال'));
+        const msg = (err && err.message) ? err.message : 'خطأ اتصال';
+        uiState._tabErrors[tabId] = msg;
+        toast('تعذر تحميل بيانات القسم: ' + msg);
       } finally {
+        delete uiState._tabLoading[tabId];
         delete uiState._inflightTabLoads[dedupeKey];
+        renderAll();
       }
     })();
 
@@ -741,6 +750,7 @@
     }
     if (logoutBtn) logoutBtn.classList.remove('hidden');
     setAuthError('');
+    syncProductionPinBanner();
     renderAll();
 
     if (uiState.authMode === 'cloud') {
@@ -790,7 +800,39 @@
     configureAuthGateMode();
   }
 
+  // v8.3.0-P4: Production PIN Guard — non-dismissible banner when local PIN runs on non-local host
+  function isLocalHostContext(locOverride) {
+    const loc = locOverride || (typeof window !== 'undefined' && (window.__ORBIT_LOCATION_OVERRIDE || window.location)) || { protocol: 'http:', hostname: 'localhost' };
+    const proto = String(loc.protocol || '').toLowerCase();
+    const host = String(loc.hostname || '').toLowerCase();
+    if (proto === 'file:') return true;
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+  }
+
+  function syncProductionPinBanner(locOverride) {
+    const banner = document.getElementById('pinProductionWarnBanner');
+    if (!banner) return false;
+    const isCloud = Boolean(Supabase && Supabase.isConfigured());
+    const showWarn = !isCloud && !isLocalHostContext(locOverride);
+    if (showWarn) {
+      banner.textContent = '⚠ تحذير إنتاج: لوحة التحكم تعمل حالياً بوضع المعاينة المحلية (PIN) على نطاق غير محلي. يُرجى ربط مفاتيح Supabase وتفعيل المصادقة السحابية (RBAC) قبل التشغيل الفعلي.';
+      banner.classList.remove('hidden');
+      banner.setAttribute('data-pin-prod-warn', 'active');
+    } else {
+      banner.textContent = '';
+      banner.classList.add('hidden');
+      banner.removeAttribute('data-pin-prod-warn');
+    }
+    return showWarn;
+  }
+
+  window.OrbitAdminSecurity = Object.assign(window.OrbitAdminSecurity || {}, {
+    isLocalHostContext,
+    syncProductionPinBanner
+  });
+
   function configureAuthGateMode() {
+    syncProductionPinBanner();
     const title = document.getElementById('authTitle');
     const sub = document.getElementById('authSub');
     const badge = document.getElementById('authModeBadge');
@@ -4189,25 +4231,33 @@
         if (!Media || !Media.compressImageToWebP) return toast('ضاغط WebP غير متوفر');
         try {
           prodImgBtn.disabled = true;
-          const compressed = await Media.compressImageToWebP(file, { maxWidth: 1000, quality: 0.82, maxBytes: 120 * 1024 });
+          const dual = Media.compressImageWithThumb
+            ? await Media.compressImageWithThumb(file)
+            : { full: await Media.compressImageToWebP(file, { maxWidth: 1000, quality: 0.82, maxBytes: 120 * 1024 }), thumb: null };
+          const compressed = dual.full;
+          const thumbObj = dual.thumb;
           const kb = (compressed.sizeBytes / 1024).toFixed(1);
+          const thumbKb = thumbObj ? (thumbObj.sizeBytes / 1024).toFixed(1) : '';
           const activeProd = storeState.product;
           if (isCloudStaff() && activeProd && isUuid(activeProd.id)) {
             const up = await Supabase.uploadProductImage(compressed.blob, {
               restaurantId: uiState.restaurantId,
               folder: 'products',
-              entityId: activeProd.id
+              entityId: activeProd.id,
+              thumbBlob: thumbObj ? thumbObj.blob : null
             });
             const nextImgs = [up.publicUrl, ...(Array.isArray(activeProd.images) ? activeProd.images.filter((u) => u && u !== up.publicUrl) : [])];
             await Supabase.updateStaffRow('products', activeProd.id, { images: nextImgs });
             activeProd.images = nextImgs;
-            uiState.lastImgUploadMeta = `WebP · ${kb} KB · ${compressed.width}×${compressed.height} (Storage)`;
+            if (up.thumbUrl) activeProd.thumb = up.thumbUrl;
+            uiState.lastImgUploadMeta = `WebP · ${kb} KB${thumbKb ? ` (+ مصغّرة ${thumbKb} KB)` : ''} · ${compressed.width}×${compressed.height} (Storage)`;
             invalidateStorefrontCacheSafe();
             toast(`✓ تم ضغط ورفع صورة المنتج (${kb} KB) إلى Supabase Storage`);
           } else {
             const localPreview = await Media.blobToDataUrl(compressed.blob);
             activeProd.images = [localPreview];
-            uiState.lastImgUploadMeta = `WebP · ${kb} KB · ${compressed.width}×${compressed.height}`;
+            if (thumbObj && thumbObj.blob) activeProd.thumb = await Media.blobToDataUrl(thumbObj.blob);
+            uiState.lastImgUploadMeta = `WebP · ${kb} KB${thumbKb ? ` (+ مصغّرة ${thumbKb} KB)` : ''} · ${compressed.width}×${compressed.height}`;
             persist();
             toast(`✓ تم ضغط صورة المنتج إلى WebP (${kb} KB) وتحديث المعاينة`);
           }
@@ -4230,21 +4280,28 @@
           if (!valObj) return toast('تعذر العثور على قيمة اللون');
           try {
             btn.disabled = true;
-            const compressed = await Media.compressImageToWebP(file, { maxWidth: 1000, quality: 0.82, maxBytes: 120 * 1024 });
+            const dual = Media.compressImageWithThumb
+              ? await Media.compressImageWithThumb(file)
+              : { full: await Media.compressImageToWebP(file, { maxWidth: 1000, quality: 0.82, maxBytes: 120 * 1024 }), thumb: null };
+            const compressed = dual.full;
+            const thumbObj = dual.thumb;
             const kb = (compressed.sizeBytes / 1024).toFixed(1);
             if (isCloudStaff() && isUuid(valObj.id)) {
               const up = await Supabase.uploadProductImage(compressed.blob, {
                 restaurantId: uiState.restaurantId,
                 folder: 'swatches',
-                entityId: valObj.id
+                entityId: valObj.id,
+                thumbBlob: thumbObj ? thumbObj.blob : null
               });
               await Supabase.updateStaffRow('product_attribute_values', valObj.id, { image_url: up.publicUrl });
               valObj.image_url = up.publicUrl;
+              if (up.thumbUrl) valObj.thumb = up.thumbUrl;
               uiState.lastImgUploadMeta = `لون ${valObj.name} · ${kb} KB (Storage)`;
               toast(`✓ تم رفع صورة اللون "${valObj.name}" (${kb} KB) إلى Storage`);
             } else {
               const localPreview = await Media.blobToDataUrl(compressed.blob);
               valObj.image_url = localPreview;
+              if (thumbObj && thumbObj.blob) valObj.thumb = await Media.blobToDataUrl(thumbObj.blob);
               uiState.lastImgUploadMeta = `لون ${valObj.name} · WebP ${kb} KB`;
               persist();
               toast(`✓ تم ضغط صورة اللون "${valObj.name}" إلى WebP (${kb} KB)`);
@@ -5673,7 +5730,16 @@
     }
     bindEvents();
     if (ErpOps && (uiState.tab === 'purchases' || uiState.tab === 'inventory' || uiState.tab === 'treasuries')) {
-      ErpOps.bindEvents({ storeState, uiState, Supabase, isUuid, persist, toast, renderAll });
+      ErpOps.bindEvents({
+        storeState,
+        uiState,
+        Supabase,
+        isUuid,
+        persist,
+        toast,
+        renderAll,
+        retryTabHydration: (tabId) => ensureTabHydrated(tabId, { force: true })
+      });
     }
     if (uiState.tab === 'recovery') {
       bindRecoveryEvents();

@@ -813,6 +813,32 @@
     });
   }
 
+  // v8.3.0-P2 Speed-Engineer: Dual WebP compressor (full 1000px <=120KB + catalog/cart thumb 360px <=30KB)
+  async function compressImageWithThumb(file, opts) {
+    if (!file) throw new Error('لم يتم اختيار صورة');
+    const o = (opts && typeof opts === 'object') ? opts : {};
+    const fullOpts = Object.assign(
+      { maxWidth: 1000, maxBytes: 120 * 1024, quality: 0.82 },
+      (o.full && typeof o.full === 'object') ? o.full : {
+        maxWidth: o.maxWidth || o.maxW || 1000,
+        maxBytes: o.maxBytes || (120 * 1024),
+        quality: o.quality || 0.82
+      }
+    );
+    const thumbOpts = Object.assign(
+      { maxWidth: 360, maxBytes: 30 * 1024, quality: 0.76 },
+      (o.thumb && typeof o.thumb === 'object') ? o.thumb : {}
+    );
+    const full = await compressImageToWebP(file, fullOpts);
+    let thumb = null;
+    try {
+      thumb = await compressImageToWebP(file, thumbOpts);
+    } catch (_thumbErr) {
+      thumb = null;
+    }
+    return { full, thumb };
+  }
+
   function blobToDataUrl(blob) {
     return new Promise((resolve, reject) => {
       const r = new FileReader();
@@ -877,6 +903,7 @@
   global.OrbitMedia = {
     compressImageToWebP,
     compressToWebP: compressImageToWebP,
+    compressImageWithThumb,
     blobToDataUrl,
     isDataImageUri
   };

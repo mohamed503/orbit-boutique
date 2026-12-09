@@ -11,6 +11,8 @@
   let coupons = DB.getCoupons();
   let zones = DB.getZones();
 
+  const CATALOG_PAGE_SIZE = 24;
+
   const state = {
     screen: 's1',
     slideIdx: 0,
@@ -18,6 +20,7 @@
     search: '',
     onlyFavs: false,
     sort: 'default',
+    visibleLimit: CATALOG_PAGE_SIZE,
     detailProd: products[0],
     detailVarIdx: 0,
     detailSizeIdx: 0,
@@ -55,6 +58,38 @@
       .replace(/"/g, '&quot;');
   }
 
+  // v8.3.0-P2: Pure thumbnail resolver (100% backward compatible with legacy items lacking thumb; zero inline onerror)
+  function getVariantThumbUrl(variant) {
+    return (variant && (variant.thumb || variant.img)) || '';
+  }
+
+  function syncHeroLcpPriority(heroStyle) {
+    const activeStyle = (heroStyle === 'arch' || heroStyle === 'dive') ? heroStyle : 'runway';
+    const heroMap = {
+      runway: document.getElementById('vaImg'),
+      arch: document.getElementById('vcImg'),
+      dive: document.getElementById('vbImg')
+    };
+    Object.keys(heroMap).forEach((styleKey) => {
+      const img = heroMap[styleKey];
+      if (!img) return;
+      if (styleKey === activeStyle) {
+        img.loading = 'eager';
+        img.removeAttribute('loading');
+        img.setAttribute('fetchpriority', 'high');
+      } else {
+        img.loading = 'lazy';
+        img.setAttribute('loading', 'lazy');
+        img.setAttribute('fetchpriority', 'low');
+      }
+    });
+  }
+
+  window.OrbitStorefrontHelpers = Object.assign(window.OrbitStorefrontHelpers || {}, {
+    getVariantThumbUrl,
+    syncHeroLcpPriority
+  });
+
   function animateSlideElements() {
     ['vaImg', 'vcImg'].forEach((id) => {
       const el = document.getElementById(id);
@@ -86,9 +121,11 @@
       el.textContent = cfg.ctaText || 'استكشف التشكيلة';
     });
 
-    document.getElementById('modeRunway').classList.toggle('active', cfg.heroStyle === 'runway');
-    document.getElementById('modeArch').classList.toggle('active', cfg.heroStyle === 'arch');
-    document.getElementById('modeDive').classList.toggle('active', cfg.heroStyle === 'dive');
+    const activeHeroStyle = (cfg.heroStyle === 'arch' || cfg.heroStyle === 'dive') ? cfg.heroStyle : 'runway';
+    document.getElementById('modeRunway').classList.toggle('active', activeHeroStyle === 'runway');
+    document.getElementById('modeArch').classList.toggle('active', activeHeroStyle === 'arch');
+    document.getElementById('modeDive').classList.toggle('active', activeHeroStyle === 'dive');
+    syncHeroLcpPriority(activeHeroStyle);
 
     const diveP = products.find((p) => p.id === cfg.diveProductId) || products[products.length - 1];
     if (diveP) {
@@ -162,6 +199,7 @@
       b.textContent = c;
       b.addEventListener('click', () => {
         state.cat = c;
+        state.visibleLimit = CATALOG_PAGE_SIZE;
         renderCategories();
         renderCatalog();
       });
@@ -183,11 +221,40 @@
     else if (state.sort === 'price_desc') items = items.slice().sort((a, b) => Number(b.price) - Number(a.price));
     grid.innerHTML = '';
     if (!items.length) {
-      grid.innerHTML = '<div style="grid-column:1/-1; text-align:center; padding:32px 12px; color:var(--ink-muted); font-size:13.5px;">' + (state.onlyFavs ? 'لم تحفظي قطعاً في المفضلة بعد.' : 'لا توجد قطع مطابقة لبحثك حالياً.') + '</div>';
+      const emptyBox = document.createElement('div');
+      emptyBox.className = 'catalog-empty-state';
+      emptyBox.setAttribute('data-catalog-empty', 'true');
+      emptyBox.style.cssText = 'grid-column:1/-1; text-align:center; padding:36px 16px; color:var(--ink-muted); font-size:13.5px; display:flex; flex-direction:column; align-items:center; gap:14px;';
+      const msgEl = document.createElement('div');
+      msgEl.textContent = state.onlyFavs ? 'لم تحفظي قطعاً في المفضلة بعد.' : 'لا توجد قطع مطابقة لبحثك حالياً.';
+      const resetBtn = document.createElement('button');
+      resetBtn.type = 'button';
+      resetBtn.id = 'resetCatalogFiltersBtn';
+      resetBtn.className = 'cat-pill active';
+      resetBtn.textContent = 'إعادة ضبط الفلاتر';
+      resetBtn.addEventListener('click', () => {
+        state.cat = 'الكل';
+        state.search = '';
+        state.onlyFavs = false;
+        state.sort = 'default';
+        state.visibleLimit = CATALOG_PAGE_SIZE;
+        const searchEl = document.getElementById('searchInput');
+        if (searchEl) searchEl.value = '';
+        const favBtn = document.getElementById('dockFavs');
+        if (favBtn) favBtn.classList.remove('active');
+        const sortEl = document.getElementById('sortSelect');
+        if (sortEl) sortEl.value = 'default';
+        renderCategories();
+        renderCatalog();
+      });
+      emptyBox.appendChild(msgEl);
+      emptyBox.appendChild(resetBtn);
+      grid.appendChild(emptyBox);
       document.getElementById('favCount').textContent = String(state.liked.size);
       return;
     }
-    items.forEach((p) => {
+    const visibleItems = items.slice(0, state.visibleLimit);
+    visibleItems.forEach((p) => {
       const card = document.createElement('div');
       card.className = 'b-card';
       const liked = state.liked.has(p.id);
@@ -200,7 +267,7 @@
         '<div class="b-media ' + mode + '">' +
           (p.discount ? '<span class="discount-chip mono">' + escapeHtml(p.discount) + '</span>' : '') +
           stockBadge +
-          '<img src="' + escapeHtml(p.variants[0].img) + '" alt="' + escapeHtml(p.name) + '" width="400" height="520" loading="lazy" decoding="async" />' +
+          '<img src="' + escapeHtml(getVariantThumbUrl(p.variants && p.variants[0])) + '" alt="' + escapeHtml(p.name) + '" width="400" height="520" loading="lazy" decoding="async" />' +
         '</div>' +
         '<div class="b-name">' + escapeHtml(p.shortName) + '</div>' +
         '<div class="b-price mono">' + escapeHtml(p.price) + ' <small style="font-family:inherit; font-size:11.5px;">' + escapeHtml(cfg.currency) + '</small></div>' +
@@ -216,6 +283,24 @@
       });
       grid.appendChild(card);
     });
+    if (items.length > state.visibleLimit) {
+      const remaining = items.length - visibleItems.length;
+      const moreWrap = document.createElement('div');
+      moreWrap.className = 'catalog-load-more-wrap';
+      moreWrap.style.cssText = 'grid-column:1/-1; text-align:center; padding:18px 0 8px;';
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.id = 'catalogLoadMoreBtn';
+      moreBtn.className = 'cat-pill active';
+      moreBtn.style.cssText = 'padding:10px 24px; font-weight:600; cursor:pointer;';
+      moreBtn.textContent = 'عرض المزيد (متبقي ' + remaining + ')';
+      moreBtn.addEventListener('click', () => {
+        state.visibleLimit += CATALOG_PAGE_SIZE;
+        renderCatalog();
+      });
+      moreWrap.appendChild(moreBtn);
+      grid.appendChild(moreWrap);
+    }
     document.getElementById('favCount').textContent = String(state.liked.size);
   }
 
@@ -574,7 +659,7 @@
           wlLabel.textContent = [v.size, v.color, v.sku].filter(Boolean).join(' · ') || 'هذا الخيار';
         }
         if (wlMsg) { wlMsg.style.display = 'none'; wlMsg.textContent = ''; }
-        const mem = loadCustomerMemory();
+        const mem = (typeof state._loadCustomerMemory === 'function') ? state._loadCustomerMemory() : null;
         const wlPhoneEl = document.getElementById('waitlistPhoneInp');
         const wlNameEl = document.getElementById('waitlistNameInp');
         if (wlPhoneEl && !wlPhoneEl.value && mem && mem.phone) wlPhoneEl.value = mem.phone;
@@ -689,7 +774,7 @@
         row.className = 'r-row';
         const subLabel = it.variant_label ? it.variant_label : `${it.color} · مقاس ${it.size}`;
         row.innerHTML =
-          '<img src="' + escapeHtml(it.img) + '" alt="" width="44" height="44" loading="lazy" decoding="async" />' +
+          '<img src="' + escapeHtml(getVariantThumbUrl(it)) + '" alt="" width="44" height="44" loading="lazy" decoding="async" />' +
           '<div><div style="font-size:12px; font-weight:700;">' + escapeHtml(it.name) + '</div>' +
           '<div style="font-size:10.5px; color:#666;">' + escapeHtml(subLabel) + '</div>' +
           '<div class="cart-qty-ctrl">' +
@@ -770,12 +855,14 @@
     document.querySelectorAll('.js-enter-store').forEach((b) => b.addEventListener('click', () => goScreen('s2')));
     document.getElementById('searchInput').addEventListener('input', (e) => {
       state.search = e.target.value;
+      state.visibleLimit = CATALOG_PAGE_SIZE;
       renderCatalog();
     });
     const dockFavs = document.getElementById('dockFavs');
     if (dockFavs) {
       dockFavs.addEventListener('click', () => {
         state.onlyFavs = !state.onlyFavs;
+        state.visibleLimit = CATALOG_PAGE_SIZE;
         dockFavs.classList.toggle('active', state.onlyFavs);
         renderCatalog();
         toast(state.onlyFavs ? 'عرض القطع المفضلة فقط ♥' : 'عرض كل التشكيلة');
@@ -785,6 +872,7 @@
     if (sortSel) {
       sortSel.addEventListener('change', (e) => {
         state.sort = e.target.value;
+        state.visibleLimit = CATALOG_PAGE_SIZE;
         renderCatalog();
       });
     }
@@ -964,6 +1052,7 @@
               variant_label: line.variant_label,
               price: line.unit_price,
               img: colorVisual.img,
+              thumb: getVariantThumbUrl(colorVisual),
               qty: line.qty,
               selected_ptav_ids: resolved.variantCreatingIds,
               no_variant_ptav_ids: line.no_variant_ptav_ids,
@@ -983,7 +1072,7 @@
       const key = p.id + '::' + v.id + '::' + size;
       const existing = state.cart.find((c) => c.key === key);
       if (existing) existing.qty += state.detailQty;
-      else state.cart.push({ key, productId: p.id, name: p.name, color: v.name, size, price: p.price, img: v.img, qty: state.detailQty });
+      else state.cart.push({ key, productId: p.id, name: p.name, color: v.name, size, price: p.price, img: v.img, thumb: getVariantThumbUrl(v), qty: state.detailQty });
       updateCartUI();
       toggleReceipt(true);
     });
@@ -1572,6 +1661,21 @@
   document.addEventListener('DOMContentLoaded', async () => {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setNetBanner('أنتِ غير متصلة بالإنترنت حالياً — يتم عرض التشكيلة المحفوظة.', false);
+    }
+    const isCloudConfigured = Boolean(window.OrbitSupabaseClient && typeof window.OrbitSupabaseClient.isConfigured === 'function' && window.OrbitSupabaseClient.isConfigured());
+    if (!isCloudConfigured && window.OrbitLocalPreviewLoader && typeof window.OrbitLocalPreviewLoader.ensureLoaded === 'function') {
+      try {
+        await window.OrbitLocalPreviewLoader.ensureLoaded();
+        cfg = DB.getConfig();
+        products = DB.getProducts();
+        coupons = DB.getCoupons();
+        zones = DB.getZones();
+        state.detailProd = products[0] || state.detailProd;
+        if (state.detailProd && state.detailProd.id) state.liked = new Set([state.detailProd.id]);
+        state.selectedZoneId = (zones[0] && zones[0].id) || state.selectedZoneId;
+      } catch (localLoadErr) {
+        if (typeof console !== 'undefined' && console.debug) console.debug('[OrbitLocalPreview] Loader skipped:', localLoadErr && localLoadErr.message ? localLoadErr.message : localLoadErr);
+      }
     }
     bindEvents();
     applyStoreConfig();

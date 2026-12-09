@@ -1306,3 +1306,151 @@ body.light .ord-wa-btn {
   min-height: 40px;
   padding-inline: 14px;
 }
+
+/* ---- v8.3.0-P4: ERP Skeleton Loading UX, Error States, Production PIN Guard & Admin Utilities ---- */
+.auth-title {
+  margin: 0;
+  font-size: 17px;
+}
+
+.auth-sub {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.btn-full {
+  width: 100%;
+}
+
+.auth-pin-input {
+  text-align: center;
+  font-size: 18px;
+  letter-spacing: 4px;
+}
+
+.auth-err-box {
+  font-size: 12px;
+  color: var(--danger);
+  background: rgba(239, 68, 68, 0.12);
+  padding: 8px 10px;
+  border-radius: 10px;
+  line-height: 1.5;
+}
+
+.link-no-underline {
+  text-decoration: none;
+}
+
+.icon-15 {
+  width: 15px;
+  height: 15px;
+}
+
+.icon-16 {
+  width: 16px;
+  height: 16px;
+}
+
+.icon-18 {
+  width: 18px;
+  height: 18px;
+}
+
+.pin-prod-banner {
+  position: sticky;
+  top: 0;
+  z-index: 1200;
+  background: linear-gradient(90deg, rgba(180, 83, 9, 0.96), rgba(185, 28, 28, 0.96));
+  color: #fffbeb;
+  border-bottom: 1px solid rgba(251, 191, 36, 0.55);
+  padding: 10px 16px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.55;
+  text-align: center;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+
+.erp-skeleton-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.erp-skeleton-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.erp-skeleton-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+}
+
+.erp-skeleton-kpi {
+  height: 76px;
+  border-radius: 12px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.16));
+  background: linear-gradient(
+    90deg,
+    rgba(148, 163, 184, 0.08) 25%,
+    rgba(148, 163, 184, 0.18) 50%,
+    rgba(148, 163, 184, 0.08) 75%
+  );
+  background-size: 200% 100%;
+  animation: erpSkeletonShimmer 1.35s ease-in-out infinite;
+}
+
+.erp-skeleton-table {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.erp-skeleton-row {
+  height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.12));
+  background: linear-gradient(
+    90deg,
+    rgba(148, 163, 184, 0.07) 25%,
+    rgba(148, 163, 184, 0.16) 50%,
+    rgba(148, 163, 184, 0.07) 75%
+  );
+  background-size: 200% 100%;
+  animation: erpSkeletonShimmer 1.35s ease-in-out infinite;
+}
+
+@keyframes erpSkeletonShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .erp-skeleton-kpi,
+  .erp-skeleton-row {
+    animation: none !important;
+    background: rgba(148, 163, 184, 0.12);
+  }
+}
+
+.erp-error-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.10);
+  color: var(--danger);
+  font-size: 13px;
+}
