@@ -1,3 +1,33 @@
+# Orbit Boutique Women — v8.0.0 P3 Handoff (STOP-Gate Reached)
+
+- **Active Release Track:** `v8.0.0-accounting-erp`
+- **Completed Phase:** `P3` — POS Split Payments, Gateway Fees & Clearing, Flexible Delivery Fees (3 Modes), Tax-Ready Schema, Customers AR Subledger & Aging (`1140`), and Cashier Shifts & Z-Report Close (`1111 -> 1110`)
+- **Active Branch:** `feat/v8.0.0-accounting-erp` (merged `--no-ff` from `feat/v8.0-p3-pos-shifts`)
+- **Latest Tag:** `v8.0.0-P3-pos-shifts`
+- **Baseline Rollback Tag:** `v7.8.0-pre-v8-accounting`
+- **Next Phase (Awaiting Explicit User Approval):** `P4` — Damaged Returns, Customer Wallet (`2125`), NRV Write-Down (IAS 2.9), Dynamic OpEx, PPE Fixed Assets & Depreciation (IAS 16), Opening Voucher & Owner Equity (`supabase/migrations/043_v80_p4_returns_nrv_ppe_expenses_equity.sql`)
+
+## P3 Deliverables
+- `supabase/migrations/042_v80_p3_pos_split_delivery_ar_shifts.sql` (Append-only, 100% idempotent, `NUMERIC(15,3)` LYD, 0 unindexed FKs, zero hardcoded payment channels)
+  - Expanded `journal_entries` (`shift_variance`) & `reverse_journal_entry` subledger guards (`shift_variance`, `order_payments`, `cashier_shifts`).
+  - Expanded `delivery_zones` (`delivery_fee_mode`, `courier_cost`), `orders` (`delivery_fee_mode`, `courier_delivery_cost`, `tax_rate`, `tax_amount`, `ar_due_date`, `ar_paid_amount`, `ar_balance_due`, `shift_id`, `'partial'` `payment_status`), and `courier_settlements` (`courier_fee_deducted`, `net_received`, dynamic `treasury_id`/`payment_method_id`).
+  - Created immutable `order_payments` & `customer_payments` with full FK indexes & RLS; upgraded `cashier_shifts` to `NUMERIC(15,3)` + closed-shift immutability trigger.
+  - Upgraded `post_order_sale_accounting` (split payments, gateway fees `DR 5250`, clearing `DR 1129`, 3 delivery modes `4200`/`2140`/`5210`, tax-ready `2160`, AR `1140`, shift linking) and `settle_courier_cod_accounting` (dynamic treasuries + `p_deduct_courier_payable` netting `DR 2140` vs `CR 1130`).
+  - Added `record_customer_ar_payment`, `get_ar_aging_report` (`0-30`, `31-60`, `61-90`, `90+` + GL `1140` variance), `open_cashier_shift`, and `close_cashier_shift` (`5115 CASH_SHORT_OVER` variance JE + automatic `1111 -> 1110` `shift_sweep` + `Z_REPORT_CLOSE` audit log).
+- `tests/test_v80_p3_pos_shifts.sh` — Live PostgreSQL 15 numerical proof (`TB_diff=0.000`, `AR_diff=0.000`, `1130=0.000`, `2140=0.000`, `1111=50.000`, `5115=1.500`, `5250=3.000`, `5210=12.000`, `4200=15.000`, `4100=800.000`).
+
+## P3 Verification Gate (100% PASS)
+- `tests/test_v80_p3_pos_shifts.sh`: **PASS (100%)**
+- `tests/test_v80_p2_purchases_ias2.sh`: **PASS (100%)**
+- `tests/test_v80_p1_treasuries.sh`: **PASS (100%)**
+- `tests/audit_static_and_syntax.sh`: **5/5 PASS**
+- `tests/test_contract_drift.py`: **PASS (0 drifts across 38/38 RPCs, 30/30 selects, 44 migrations)**
+- `tests/test_pg15_full_erp.sh`: **100% PASS**
+- `tests/test_v77_p0_regression.sh` & `tests/test_v77_p1_regression.sh`: **100% PASS**
+- `tests/test_v78_p4_ui_and_csp.sh`: **7/7 PASS**
+
+---
+
 # Orbit Boutique Women — v8.0.0 P2 Handoff (STOP-Gate Reached)
 
 - **Active Track:** `v8.0.0-accounting-erp`
