@@ -9,15 +9,16 @@
 </head>
 <body data-store="women" data-mode="dark">
   <div id="adminNetBanner" class="net-banner hidden" role="status" aria-live="polite"></div>
+  <div id="pinProductionWarnBanner" class="pin-prod-banner hidden" role="alert" aria-live="assertive"></div>
 
   <!-- Dual Security Gate (Supabase Auth + RBAC in Cloud Mode | Salted SHA-256 PIN in Local Preview Only) -->
   <div id="authGate" class="modal-backdrop">
     <div class="card modal-card stack">
       <div class="row-between">
-        <h2 id="authTitle" style="margin:0; font-size:17px;">تسجيل الدخول</h2>
+        <h2 id="authTitle" class="auth-title">تسجيل الدخول</h2>
         <span id="authModeBadge" class="pill pill-accent">وضع محلي</span>
       </div>
-      <p id="authSub" style="margin:0; font-size:12.5px; color:var(--muted); line-height:1.6;"></p>
+      <p id="authSub" class="auth-sub"></p>
 
       <!-- Cloud Mode: Supabase Auth + RBAC -->
       <div id="cloudAuthBox" class="stack hidden">
@@ -29,16 +30,16 @@
           <label class="field-label" for="authPassInput">كلمة المرور</label>
           <input id="authPassInput" type="password" autocomplete="current-password" dir="ltr" class="inp mono" placeholder="••••••••" />
         </div>
-        <button type="button" id="authCloudBtn" class="btn-accent" style="width:100%;">تسجيل الدخول السحابي</button>
+        <button type="button" id="authCloudBtn" class="btn-accent btn-full">تسجيل الدخول السحابي</button>
       </div>
 
       <!-- Local Preview Mode Only: Salted SHA-256 PIN -->
       <div id="pinAuthBox" class="stack">
-        <input id="authPinInput" type="password" inputmode="numeric" maxlength="8" class="inp mono" style="text-align:center; font-size:18px; letter-spacing:4px;" placeholder="••••" />
-        <button type="button" id="authSubmitBtn" class="btn-accent" style="width:100%;">دخول</button>
+        <input id="authPinInput" type="password" inputmode="numeric" maxlength="8" class="inp mono auth-pin-input" placeholder="••••" />
+        <button type="button" id="authSubmitBtn" class="btn-accent btn-full">دخول</button>
       </div>
 
-      <div id="authErrMsg" class="hidden" style="font-size:12px; color:var(--danger); background:rgba(239,68,68,0.12); padding:8px 10px; border-radius:10px; line-height:1.5;"></div>
+      <div id="authErrMsg" class="hidden auth-err-box"></div>
     </div>
   </div>
 
@@ -53,11 +54,11 @@
           </div>
         </div>
         <button type="button" id="collapseBtn" class="btn-ghost btn-icon" title="طي القائمة">
-          <i data-lucide="panel-right-close" style="width:16px;height:16px"></i>
+          <i data-lucide="panel-right-close" class="icon-16"></i>
         </button>
       </div>
       <nav id="sidebarNav" class="nav-list"></nav>
-      <a href="index.html" class="btn-ghost btn-sm brand-sub" style="text-decoration:none;">فتح واجهة المتجر</a>
+      <a href="index.html" class="btn-ghost btn-sm brand-sub link-no-underline">فتح واجهة المتجر</a>
     </aside>
 
     <div class="workspace">
@@ -68,7 +69,7 @@
         </div>
         <div class="topbar-actions">
           <span id="authRoleBadge" class="pill pill-accent hidden"></span>
-          <button type="button" id="aiCopilotToggleBtn" class="btn-accent btn-sm ai-copilot-trigger" hidden style="display:none;"><i data-lucide="sparkles" style="width:15px;height:15px;"></i><span>المساعد الذكي</span></button>
+          <button type="button" id="aiCopilotToggleBtn" class="btn-accent btn-sm ai-copilot-trigger" hidden style="display:none;"><i data-lucide="sparkles" class="icon-15"></i><span>المساعد الذكي</span></button>
           <button type="button" id="modeBtn" class="btn-ghost btn-sm">وضع فاتح</button>
           <button type="button" id="logoutBtn" class="btn-ghost btn-sm hidden">تسجيل خروج</button>
         </div>
@@ -79,11 +80,11 @@
 
   <!-- Mobile Bottom Tab Bar (390x844 Mobile-First) -->
   <nav id="adminMobBar" class="mob-bar hidden">
-    <button type="button" data-mob="overview" class="mob-btn active"><i data-lucide="bar-chart-3" style="width:18px;height:18px"></i><span>الملخص</span></button>
-    <button type="button" data-mob="orders" class="mob-btn"><i data-lucide="shopping-bag" style="width:18px;height:18px"></i><span>الطلبات</span></button>
-    <button type="button" data-mob="catalog" class="mob-btn"><i data-lucide="package" style="width:18px;height:18px"></i><span>الكتالوج</span></button>
-    <button type="button" data-mob="shipping" class="mob-btn"><i data-lucide="truck" style="width:18px;height:18px"></i><span>الشحن</span></button>
-    <button type="button" id="moreBtn" class="mob-btn"><i data-lucide="grid-2x2" style="width:18px;height:18px"></i><span>المزيد</span></button>
+    <button type="button" data-mob="overview" class="mob-btn active"><i data-lucide="bar-chart-3" class="icon-18"></i><span>الملخص</span></button>
+    <button type="button" data-mob="orders" class="mob-btn"><i data-lucide="shopping-bag" class="icon-18"></i><span>الطلبات</span></button>
+    <button type="button" data-mob="catalog" class="mob-btn"><i data-lucide="package" class="icon-18"></i><span>الكتالوج</span></button>
+    <button type="button" data-mob="shipping" class="mob-btn"><i data-lucide="truck" class="icon-18"></i><span>الشحن</span></button>
+    <button type="button" id="moreBtn" class="mob-btn"><i data-lucide="grid-2x2" class="icon-18"></i><span>المزيد</span></button>
   </nav>
 
   <!-- Mobile More Drawer -->
@@ -115,7 +116,7 @@
         <button type="button" id="closeReceiptBtn" class="btn-ghost btn-sm">إغلاق</button>
       </div>
       <pre id="receiptText" class="thermal-box"></pre>
-      <button type="button" id="printThermalBtn" class="btn-accent" style="width:100%;">طباعة الآن</button>
+      <button type="button" id="printThermalBtn" class="btn-accent btn-full">طباعة الآن</button>
     </div>
   </div>
 
@@ -141,7 +142,7 @@
 
       <footer class="ai-drawer-composer">
         <button type="button" id="aiCopilotMicBtn" class="btn-ghost ai-mic-btn" aria-pressed="false" title="تحدث بالصوت (عربي/ليبي)">
-          <i data-lucide="mic" style="width:18px;height:18px;"></i>
+          <i data-lucide="mic" class="icon-18"></i>
         </button>
         <textarea id="aiCopilotInput" class="ai-composer-input" rows="1" placeholder="اسأل عن مبيعات المتجر، المخزون، أو اطلب قيداً أو فاتورة..."></textarea>
         <button type="button" id="aiCopilotSendBtn" class="btn-accent btn-sm ai-send-btn">إرسال</button>

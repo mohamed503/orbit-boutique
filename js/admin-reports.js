@@ -803,7 +803,12 @@
             <button type="button" id="repApplyFilterBtn" class="btn-accent btn-sm">عرض حركة الحساب</button>
           </div>
         ` : ''}
-        ${repState.error ? `<div style="font-size:12.5px; color:var(--danger); background:rgba(239,68,68,0.12); padding:8px 10px; border-radius:10px;">${esc(repState.error)}</div>` : ''}
+        ${repState.error ? `
+          <div class="erp-error-state" role="alert">
+            <span>⚠ ${esc(repState.error)}</span>
+            <button type="button" id="repRetryBtn" class="btn-accent btn-sm">إعادة المحاولة</button>
+          </div>
+        ` : ''}
       </div>
     `;
   }
@@ -1500,8 +1505,19 @@
       computeLocalReports(storeState, repState);
     }
 
+    const renderSkeleton = (title, rows) => {
+      if (global.OrbitAdminErpOps && typeof global.OrbitAdminErpOps.renderErpLoadingSkeleton === 'function') {
+        return global.OrbitAdminErpOps.renderErpLoadingSkeleton(null, title, rows);
+      }
+      return `<div class="card erp-skeleton-wrap" role="status" aria-busy="true"><div class="erp-skeleton-header"><strong>${esc(title)}</strong></div><div class="erp-skeleton-table"><div class="erp-skeleton-row"></div><div class="erp-skeleton-row"></div></div></div>`;
+    };
+
     let body = '';
-    if (repState.sub === 'trial_balance') body = renderTrialBalance(repState.trialBalance);
+    if (repState.loading) {
+      body = renderSkeleton('جاري تحميل التقرير المالي (IFRS)...', 6);
+    } else if (repState.auditLoading && repState.sub === 'reconciliation') {
+      body = renderSkeleton('جاري تشغيل التدقيق المحاسبي الشامل (0.000)...', 4);
+    } else if (repState.sub === 'trial_balance') body = renderTrialBalance(repState.trialBalance);
     else if (repState.sub === 'general_ledger') body = renderGeneralLedger(repState.generalLedger);
     else if (repState.sub === 'income_statement') body = renderIncomeStatement(repState.incomeStatement);
     else if (repState.sub === 'balance_sheet') body = renderBalanceSheet(repState.balanceSheet);
@@ -1623,6 +1639,13 @@
     const refreshBtn = document.getElementById('repRefreshBtn');
     if (refreshBtn) {
       refreshBtn.addEventListener('click', () => {
+        syncInputs();
+        refreshCloudReport(ctx);
+      });
+    }
+    const retryBtn = document.getElementById('repRetryBtn');
+    if (retryBtn) {
+      retryBtn.addEventListener('click', () => {
         syncInputs();
         refreshCloudReport(ctx);
       });
@@ -1757,14 +1780,20 @@
     const runAuditBtn = document.getElementById('runExactAuditBtn');
     if (runAuditBtn) runAuditBtn.addEventListener('click', () => _guard().withButtonLock(runAuditBtn, async () => {
       if (!isCloud) return toast && toast('التدقيق الشامل 0.000 يعمل على قاعدة بيانات Supabase السحابية');
+      repState.auditLoading = true;
+      repState.error = '';
+      renderAll();
       try {
         const auditRes = await Supabase.runExactReconciliationAudit(restId, repState.asOfDate || todayIso());
         repState.exactAudit = auditRes;
         if (auditRes && auditRes.reconciliation) repState.reconciliation = auditRes.reconciliation;
         if (toast) toast(auditRes && auditRes.passed ? '✓ التدقيق الشامل ناجح 12/12 (الفرق 0.000 د.ل)' : '⚠ التدقيق الشامل كشف فروقات تتطلب مراجعة');
-        renderAll();
       } catch (err) {
-        if (toast) toast('⚠ ' + (err.message || 'تعذر تشغيل التدقيق الشامل'));
+        repState.error = (err && err.message) ? err.message : 'تعذر تشغيل التدقيق الشامل';
+        if (toast) toast('⚠ ' + repState.error);
+      } finally {
+        repState.auditLoading = false;
+        renderAll();
       }
     }));
 

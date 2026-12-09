@@ -278,11 +278,65 @@
     ).join('');
   }
 
+
+  // ==========================================================================
+  // v8.3.0-P4: Shared ERP Skeleton Loader & Retryable Error State (Zero Inline JS)
+  // ==========================================================================
+  function renderErpLoadingSkeleton(container, title, rows) {
+    const rowCount = Math.max(1, Math.min(12, Number(rows) || 5));
+    const safeTitle = esc(title || 'جاري تحميل البيانات...');
+    const rowHtml = Array.from({ length: rowCount }, () => '<div class="erp-skeleton-row"></div>').join('');
+    const html = `
+      <div class="card erp-skeleton-wrap" role="status" aria-busy="true" aria-label="${safeTitle}">
+        <div class="erp-skeleton-header">
+          <strong>${safeTitle}</strong>
+          <span class="pill">جاري التحميل...</span>
+        </div>
+        <div class="erp-skeleton-kpis">
+          <div class="erp-skeleton-kpi"></div>
+          <div class="erp-skeleton-kpi"></div>
+          <div class="erp-skeleton-kpi"></div>
+          <div class="erp-skeleton-kpi"></div>
+        </div>
+        <div class="erp-skeleton-table">${rowHtml}</div>
+      </div>
+    `;
+    if (container && typeof container.innerHTML === 'string') {
+      container.innerHTML = html;
+    }
+    return html;
+  }
+
+  function renderErpErrorState(container, title, message, retryKey) {
+    const safeTitle = esc(title || 'تعذر تحميل البيانات');
+    const safeMsg = esc(message || 'حدث خطأ أثناء الاتصال بقاعدة البيانات.');
+    const keyAttr = retryKey ? ` data-erp-retry="${esc(retryKey)}"` : '';
+    const html = `
+      <div class="erp-error-state" role="alert">
+        <div>
+          <strong>⚠ ${safeTitle}</strong>
+          <div style="font-size:12px; opacity:0.9; margin-top:2px;">${safeMsg}</div>
+        </div>
+        <button type="button" class="btn-accent btn-sm"${keyAttr}>إعادة المحاولة</button>
+      </div>
+    `;
+    if (container && typeof container.innerHTML === 'string') {
+      container.innerHTML = html;
+    }
+    return html;
+  }
+
   // ==========================================================================
   // 1. RENDER PURCHASES & SUPPLIERS TAB
   // ==========================================================================
   function renderPurchases(storeState, uiState) {
     ensureErpState(storeState);
+    if (uiState && uiState.authMode === 'cloud' && uiState._tabLoading && uiState._tabLoading.purchases) {
+      return renderErpLoadingSkeleton(null, 'جاري تحميل المشتريات والموردين...', 5);
+    }
+    const purTabErr = (uiState && uiState.authMode === 'cloud' && uiState._tabErrors && uiState._tabErrors.purchases)
+      ? renderErpErrorState(null, 'تعذر تحميل بيانات المشتريات والموردين', uiState._tabErrors.purchases, 'purchases')
+      : '';
     const sub = uiState.purchasesSub || 'invoices';
     const activeVars = (storeState.variants || []).filter((v) => v.is_active !== false);
     const suppliers = storeState.suppliers || [];
@@ -325,7 +379,7 @@
       </div>
     ` : '';
 
-    const subNav = restockBannerHtml + `
+    const subNav = purTabErr + restockBannerHtml + `
       <div style="display:flex; gap:6px; flex-wrap:wrap;">
         <button type="button" data-psub="invoices" class="${sub === 'invoices' ? 'btn-accent' : 'btn-ghost'} btn-sm">1. فواتير الشراء (IAS 2)</button>
         <button type="button" data-psub="landed" class="${sub === 'landed' ? 'btn-accent' : 'btn-ghost'} btn-sm">2. المصاريف التكميلية (IAS 2.11)</button>
@@ -864,6 +918,12 @@
   // ==========================================================================
   function renderInventory(storeState, uiState) {
     ensureErpState(storeState);
+    if (uiState && uiState.authMode === 'cloud' && uiState._tabLoading && uiState._tabLoading.inventory) {
+      return renderErpLoadingSkeleton(null, 'جاري تحميل كرت الصنف وحركة المخزون...', 5);
+    }
+    const invTabErr = (uiState && uiState.authMode === 'cloud' && uiState._tabErrors && uiState._tabErrors.inventory)
+      ? renderErpErrorState(null, 'تعذر تحميل حركة المخزون وكرت الصنف', uiState._tabErrors.inventory, 'inventory')
+      : '';
     const sub = uiState.inventorySub || 'stockcard';
     const activeVars = (storeState.variants || []).filter((v) => v.is_active !== false);
     const filterVarId = uiState.stockCardVariantId || 'all';
@@ -871,6 +931,7 @@
     const totalVal = activeVars.reduce((s, v) => s + (Number(v.stock_qty || 0) * Number(v.moving_avg_cost || v.cost_price || 0)), 0);
 
     const subNav = `
+      ${invTabErr}
       <div class="grid-3">
         <button type="button" data-isub="stockcard" class="${sub === 'stockcard' ? 'btn-accent' : 'btn-ghost'}">1. كرت الصنف وحركة المخزون (IAS 2)</button>
         <button type="button" data-isub="count" class="${sub === 'count' ? 'btn-accent' : 'btn-ghost'}">2. الجرد الفعلي وتسويات العجز والفائض</button>
@@ -1116,6 +1177,12 @@
     if (uiState && uiState.role && !canAccessFinancialOps(uiState.role)) {
       return '<div class="card"><strong style="color:var(--danger);">غير مصرح بالوصول — هذه الشاشة مخصصة للمالك والمدير فقط.</strong></div>';
     }
+    if (uiState && uiState.authMode === 'cloud' && uiState._tabLoading && uiState._tabLoading.treasuries) {
+      return renderErpLoadingSkeleton(null, 'جاري تحميل الخزائن وطرق الدفع والأصول الثابتة...', 5);
+    }
+    const trTabErr = (uiState && uiState.authMode === 'cloud' && uiState._tabErrors && uiState._tabErrors.treasuries)
+      ? renderErpErrorState(null, 'تعذر تحميل بيانات الخزائن والأصول', uiState._tabErrors.treasuries, 'treasuries')
+      : '';
     const sub = (uiState && uiState.treasuriesSub) || 'treasuries';
     const treasuries = storeState.treasuries || [];
     const methods = storeState.paymentMethods || [];
@@ -1127,6 +1194,7 @@
     const nowMonth = new Date().getMonth() + 1;
 
     const subNav = `
+      ${trTabErr}
       <div style="display:flex; gap:6px; flex-wrap:wrap;">
         <button type="button" data-tsub="treasuries" class="${sub === 'treasuries' ? 'btn-accent' : 'btn-ghost'} btn-sm">1. الخزائن والصناديق</button>
         <button type="button" data-tsub="methods" class="${sub === 'methods' ? 'btn-accent' : 'btn-ghost'} btn-sm">2. طرق الدفع والعمولات</button>
@@ -1423,6 +1491,14 @@
   }
 
   function bindEvents(ctx) {
+    document.querySelectorAll('[data-erp-retry]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.erpRetry;
+        if (ctx && typeof ctx.retryTabHydration === 'function' && key) {
+          ctx.retryTabHydration(key);
+        }
+      });
+    });
     const { storeState, uiState, Supabase, isUuid, persist, toast, renderAll } = ctx;
     ensureErpState(storeState);
 
@@ -2525,6 +2601,8 @@
   }
 
   return {
+    renderErpLoadingSkeleton,
+    renderErpErrorState,
     MOVE_LABELS,
     PAY_LABELS,
     canAccessFinancialOps,

@@ -686,6 +686,12 @@
       return uiState._inflightTabLoads[dedupeKey];
     }
 
+    if (!uiState._tabLoading || typeof uiState._tabLoading !== 'object') uiState._tabLoading = {};
+    if (!uiState._tabErrors || typeof uiState._tabErrors !== 'object') uiState._tabErrors = {};
+    uiState._tabLoading[tabId] = true;
+    delete uiState._tabErrors[tabId];
+    renderAll();
+
     const pageOff = Number(uiState.ordersPage || 0) * 20;
     const promise = (async () => {
       try {
@@ -699,11 +705,14 @@
           orderSearch: String(uiState.ordersSearch || '').trim()
         });
         applyCloudHydrationData(b);
-        renderAll();
       } catch (err) {
-        toast('تعذر تحميل بيانات القسم: ' + (err && err.message ? err.message : 'خطأ اتصال'));
+        const msg = (err && err.message) ? err.message : 'خطأ اتصال';
+        uiState._tabErrors[tabId] = msg;
+        toast('تعذر تحميل بيانات القسم: ' + msg);
       } finally {
+        delete uiState._tabLoading[tabId];
         delete uiState._inflightTabLoads[dedupeKey];
+        renderAll();
       }
     })();
 
@@ -741,6 +750,7 @@
     }
     if (logoutBtn) logoutBtn.classList.remove('hidden');
     setAuthError('');
+    syncProductionPinBanner();
     renderAll();
 
     if (uiState.authMode === 'cloud') {
@@ -790,7 +800,39 @@
     configureAuthGateMode();
   }
 
+  // v8.3.0-P4: Production PIN Guard — non-dismissible banner when local PIN runs on non-local host
+  function isLocalHostContext(locOverride) {
+    const loc = locOverride || (typeof window !== 'undefined' && (window.__ORBIT_LOCATION_OVERRIDE || window.location)) || { protocol: 'http:', hostname: 'localhost' };
+    const proto = String(loc.protocol || '').toLowerCase();
+    const host = String(loc.hostname || '').toLowerCase();
+    if (proto === 'file:') return true;
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+  }
+
+  function syncProductionPinBanner(locOverride) {
+    const banner = document.getElementById('pinProductionWarnBanner');
+    if (!banner) return false;
+    const isCloud = Boolean(Supabase && Supabase.isConfigured());
+    const showWarn = !isCloud && !isLocalHostContext(locOverride);
+    if (showWarn) {
+      banner.textContent = '⚠ تحذير إنتاج: لوحة التحكم تعمل حالياً بوضع المعاينة المحلية (PIN) على نطاق غير محلي. يُرجى ربط مفاتيح Supabase وتفعيل المصادقة السحابية (RBAC) قبل التشغيل الفعلي.';
+      banner.classList.remove('hidden');
+      banner.setAttribute('data-pin-prod-warn', 'active');
+    } else {
+      banner.textContent = '';
+      banner.classList.add('hidden');
+      banner.removeAttribute('data-pin-prod-warn');
+    }
+    return showWarn;
+  }
+
+  window.OrbitAdminSecurity = Object.assign(window.OrbitAdminSecurity || {}, {
+    isLocalHostContext,
+    syncProductionPinBanner
+  });
+
   function configureAuthGateMode() {
+    syncProductionPinBanner();
     const title = document.getElementById('authTitle');
     const sub = document.getElementById('authSub');
     const badge = document.getElementById('authModeBadge');
@@ -5688,7 +5730,16 @@
     }
     bindEvents();
     if (ErpOps && (uiState.tab === 'purchases' || uiState.tab === 'inventory' || uiState.tab === 'treasuries')) {
-      ErpOps.bindEvents({ storeState, uiState, Supabase, isUuid, persist, toast, renderAll });
+      ErpOps.bindEvents({
+        storeState,
+        uiState,
+        Supabase,
+        isUuid,
+        persist,
+        toast,
+        renderAll,
+        retryTabHydration: (tabId) => ensureTabHydrated(tabId, { force: true })
+      });
     }
     if (uiState.tab === 'recovery') {
       bindRecoveryEvents();
