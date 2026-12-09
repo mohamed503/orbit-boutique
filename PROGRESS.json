@@ -1,11 +1,11 @@
 {
   "project": "orbit_boutique_women",
   "active_track": "v8.1.0-libya-fb-growth",
-  "current_phase": "P1_COMPLETED",
-  "next_task": "v8.1-P2: Variant Waitlist & Abandoned Cart Recovery (046)",
+  "current_phase": "P2_COMPLETED",
+  "next_task": "v8.2-P1: Meta CAPI (Confirmed-COD Only), Meta Catalog Feed & Real-Profit Attribution (047)",
   "execution_mode": "single-step-with-stop-gate",
   "phase_delivery_policy": "package-full-zip-at-every-phase-end",
-  "last_tag": "v8.1.0-P1-ops-cod-risk",
+  "last_tag": "v8.1.0-P2-waitlist-carts",
   "baseline_tag": "v8.0.0-accounting-erp-release",
   "updated_at": "2026-12-09",
   "audit_report": "AUDIT_REPORT_v4.0.0.md",
@@ -57,7 +57,8 @@
     "supabase/migrations/042_v80_p3_pos_split_delivery_ar_shifts.sql",
     "supabase/migrations/043_v80_p4_returns_nrv_ppe_expenses_equity.sql",
     "supabase/migrations/044_v80_p5_exact_reconciliation_000.sql",
-    "supabase/migrations/045_v81_p1_ops_cod_risk_and_tracking.sql"
+    "supabase/migrations/045_v81_p1_ops_cod_risk_and_tracking.sql",
+    "supabase/migrations/046_v81_p2_waitlist_and_abandoned_carts.sql"
   ],
   "completed_tracks": {
     "v3.0.0-production-ready": {
@@ -798,8 +799,18 @@
     },
     "P2": {
       "title": "Variant Back-in-Stock Waitlist & Abandoned Cart Recovery",
-      "status": "pending",
-      "planned_migration": "supabase/migrations/046_v81_p2_waitlist_and_abandoned_carts.sql"
+      "status": "completed",
+      "branch": "feat/v8.1-p2-waitlist-carts",
+      "stop_gate_tag": "v8.1.0-P2-waitlist-carts",
+      "migration": "supabase/migrations/046_v81_p2_waitlist_and_abandoned_carts.sql",
+      "test_suite": "tests/test_v81_p2_waitlist_carts.sh",
+      "deliverables": [
+        "supabase/migrations/046_v81_p2_waitlist_and_abandoned_carts.sql (variant_waitlist + abandoned_carts tables, full FK indexes, RLS/anon lockdown, 6 RPCs, 2 non-accounting auto-recovery/auto-convert triggers)",
+        "Storefront out-of-stock waitlist UI (#s3WaitlistBox) & debounced per-session abandoned cart capture (index.html, js/storefront-app.js)",
+        "Admin Recovery tab (السلات والانتظار) with 1h/24h WhatsApp queues, recovered LYD KPI & Purchases restock waitlist alert banner (#purRestockWaitlistBanner) (admin.html, js/admin-app.js, js/admin-erp-ops.js, js/supabase-client.js)",
+        "tests/test_v81_p2_waitlist_carts.sh & tests/test_pg15_full_erp.sh (48/48 SQL chain + 040..046 idempotency)"
+      ],
+      "verification": "test_v81_p2_waitlist_carts.sh (7/7 PASS: 0 unindexed FKs, RLS/anon lockdown, waitlist join+dedup+restock match, abandoned cart UPSERT+1h/24h queues+auto-recovery+auto-convert, 0 cost leak, 12/12 exact 0.000 reconciliation), audit_static_and_syntax.sh (5/5 PASS: 12/12 JS valid, 0 external CDNs, 0 inline scripts/handlers, 0 cost leak, 0 Telegram traces), test_contract_drift.py (0 drifts: 68/68 RPCs, 39/39 selects, 76 anon & 283 staff columns across 48 SQL migrations on live PG 15), test_v81_p1_ops_cod_risk.sh (7/7 PASS), test_v80_p6_ui_and_contract.sh (8/8 PASS), test_v78_p4_ui_and_csp.sh (7/7 PASS), test_v80_p5_reconciliation_000.sh (100% PASS, 12/12 exact 0.000), test_pg15_full_erp.sh (100% PASS, 48/48 SQL files + 040..046 idempotent)."
     },
     "P3": {
       "title": "Meta CAPI (Confirmed-COD Only), Meta Catalog Feed & Real-Profit Attribution",

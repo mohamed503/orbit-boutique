@@ -477,6 +477,18 @@
           </div>
         </div>
         <button type="button" class="btn-buy" id="s3BuyBtn">أضيفي للحقيبة</button>
+        <div id="s3WaitlistBox" class="smart-size-card" style="display:none; border-color:rgba(166,110,78,0.45); background:rgba(166,110,78,0.08);">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <strong style="font-size:13px;">🔔 أعلميني عند التوفر</strong>
+            <span id="s3WaitlistVariantLabel" style="font-size:11.5px; color:#6B5E55;">المقاس غير متوفر حالياً</span>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px;">
+            <input id="waitlistNameInp" class="r-input" type="text" placeholder="الاسم (اختياري)" style="min-height:40px;" />
+            <input id="waitlistPhoneInp" class="r-input mono" type="tel" dir="ltr" placeholder="091 / 092 / 094 *" style="min-height:40px;" />
+          </div>
+          <button type="button" id="joinWaitlistBtn" class="btn-buy" style="margin-top:8px; height:42px; font-size:13px;">أعلميني عند التوفر</button>
+          <div id="waitlistMsg" style="display:none; font-size:12px; margin-top:6px; font-weight:600;"></div>
+        </div>
       </div>
     </div>
   </section>

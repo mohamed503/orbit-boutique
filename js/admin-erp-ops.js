@@ -289,7 +289,43 @@
     const totalPayables = suppliers.reduce((s, x) => s + Number(x.balance || 0), 0);
     const totalPurchased = (storeState.purchaseInvoices || []).reduce((s, inv) => s + Number(inv.total_amount || 0), 0);
 
-    const subNav = `
+    const restockMatches = Array.isArray(uiState.restockedWaitlistMatches) ? uiState.restockedWaitlistMatches : [];
+    const restockBannerHtml = restockMatches.length ? `
+      <div id="purRestockWaitlistBanner" class="card stack" style="border-color:rgba(16,185,129,0.55); background:rgba(16,185,129,0.08); margin-bottom:12px;">
+        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+          <div>
+            <strong style="color:var(--ok);">🔔 تنبيه قائمة الانتظار: ${restockMatches.length} عميلة تنتظر أصنافاً توفّرت للتو!</strong>
+            <div style="font-size:12px; color:var(--muted); margin-top:2px;">تواصلي معهن عبر واتساب بضغطة واحدة قبل نفاد الكمية الجديدة.</div>
+          </div>
+          <button type="button" id="dismissPurRestockBanner" class="btn-ghost btn-sm">إخفاء</button>
+        </div>
+        <div class="stack" style="gap:6px;">
+          ${restockMatches.slice(0, 8).map((m) => {
+            const digits = String(m.customer_phone || '').replace(/\D/g, '');
+            const intl = digits.startsWith('0') ? ('218' + digits.slice(1)) : (digits.startsWith('218') ? digits : ('218' + digits));
+            const label = [m.product_name, m.size, m.color].filter(Boolean).join(' — ');
+            const msg = `مرحباً ${m.customer_name || 'غاليتي'} 🌷، يسعدنا إبلاغكِ أن ${label} (${m.sku || ''}) توفّر الآن في المتجر بكمية محدودة (${m.stock_qty || 1} قطعة). هل ترغبين بحجزه لكِ؟`;
+            const waUrl = `https://wa.me/${intl}?text=${encodeURIComponent(msg)}`;
+            return `
+              <div class="row-between" style="flex-wrap:wrap; gap:8px; padding:8px 10px; border-radius:10px; background:var(--surface2); border:1px solid var(--border);">
+                <div style="font-size:12.5px;">
+                  <strong>${escapeHtml(m.customer_name || 'عميلة منتظرة')}</strong>
+                  <span class="mono" dir="ltr" style="color:var(--muted); margin-inline-start:6px;">${escapeHtml(m.customer_phone || '')}</span>
+                  <span class="pill pill-accent" style="margin-inline-start:6px;">${escapeHtml(label || m.sku || 'صنف')}</span>
+                  <span class="pill pill-ok mono" style="margin-inline-start:4px;">متوفر: ${Number(m.stock_qty || 0)}</span>
+                </div>
+                <div style="display:flex; gap:6px; align-items:center;">
+                  <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="btn-accent btn-sm" style="text-decoration:none;">واتساب</a>
+                  <button type="button" data-pur-wl-notified="${escapeHtml(m.id)}" class="btn-ghost btn-sm">تم الإبلاغ</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    ` : '';
+
+    const subNav = restockBannerHtml + `
       <div style="display:flex; gap:6px; flex-wrap:wrap;">
         <button type="button" data-psub="invoices" class="${sub === 'invoices' ? 'btn-accent' : 'btn-ghost'} btn-sm">1. فواتير الشراء (IAS 2)</button>
         <button type="button" data-psub="landed" class="${sub === 'landed' ? 'btn-accent' : 'btn-ghost'} btn-sm">2. المصاريف التكميلية (IAS 2.11)</button>
@@ -1391,7 +1427,36 @@
     ensureErpState(storeState);
 
     if (uiState.tab === 'purchases') {
-      document.querySelectorAll('[data-psub]').forEach((b) => {
+      const dismissWlBanner = document.getElementById('dismissPurRestockBanner');
+    if (dismissWlBanner) {
+      dismissWlBanner.addEventListener('click', () => {
+        uiState.restockedWaitlistMatches = [];
+        renderAll();
+      });
+    }
+    document.querySelectorAll('[data-pur-wl-notified]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const wlId = btn.dataset.purWlNotified;
+        if (!wlId) return;
+        try {
+          if (uiState.authMode === 'cloud' && Supabase && typeof Supabase.markWaitlistEntryStatus === 'function' && isUuid(uiState.restaurantId) && isUuid(wlId)) {
+            await Supabase.markWaitlistEntryStatus(uiState.restaurantId, wlId, 'notified', null);
+          } else {
+            const list = JSON.parse(localStorage.getItem('orbit_waitlist_v81') || '[]');
+            const item = list.find((x) => x.id === wlId);
+            if (item) { item.status = 'notified'; item.notified_at = new Date().toISOString(); }
+            localStorage.setItem('orbit_waitlist_v81', JSON.stringify(list));
+          }
+          uiState.restockedWaitlistMatches = (uiState.restockedWaitlistMatches || []).filter((x) => x.id !== wlId);
+          toast('✓ تم تحديث حالة العميلة إلى: تم الإبلاغ');
+          renderAll();
+        } catch (err) {
+          toast('⚠ ' + (err && err.message ? err.message : 'تعذر تحديث قائمة الانتظار'));
+        }
+      });
+    });
+
+    document.querySelectorAll('[data-psub]').forEach((b) => {
         b.addEventListener('click', () => { uiState.purchasesSub = b.dataset.psub; renderAll(); });
       });
 
@@ -1602,6 +1667,29 @@
         uiState.purchaseDraftFxRate = 1;
         uiState.purchaseDraftFreight = 0;
         uiState.purchaseDraftDiscount = 0;
+
+        // v8.1-P2: Check waiting customers for newly restocked variants (stock_qty > 0)
+        try {
+          if (uiState.authMode === 'cloud' && Supabase && typeof Supabase.listRestockedWaitlistMatches === 'function' && isUuid(uiState.restaurantId)) {
+            const wlRes = await Supabase.listRestockedWaitlistMatches(uiState.restaurantId, false);
+            if (wlRes && Array.isArray(wlRes.items) && wlRes.items.length) {
+              uiState.restockedWaitlistMatches = wlRes.items;
+            }
+          } else {
+            const localWl = JSON.parse(localStorage.getItem('orbit_waitlist_v81') || '[]');
+            const matches = localWl.filter((w) => {
+              if (w.status !== 'waiting') return false;
+              const vObj = (storeState.variants || []).find((x) => x.id === w.variant_id);
+              return vObj && Number(vObj.stock_qty || 0) > 0;
+            }).map((w) => {
+              const vObj = (storeState.variants || []).find((x) => x.id === w.variant_id);
+              return Object.assign({}, w, { stock_qty: vObj ? vObj.stock_qty : 1, is_restocked: true });
+            });
+            if (matches.length) uiState.restockedWaitlistMatches = matches;
+          }
+        } catch (wlErr) {
+          if (console && console.debug) console.debug('[OrbitPurchases] waitlist check skipped:', wlErr && wlErr.message ? wlErr.message : wlErr);
+        }
 
         persist();
         toast(`✓ تم ترحيل الفاتورة ${invNumber} (${preview.lines.length} أصناف · ${fmt(total)} د.ل)`);

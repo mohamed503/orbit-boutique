@@ -1,3 +1,49 @@
+# Orbit Boutique Women — v8.1.0 P2 Handoff (STOP-Gate Reached)
+
+- **Active Release Track:** `v8.1.0-libya-fb-growth` (Facebook-First Libya Growth Roadmap)
+- **Completed Phase:** `v8.1-P2` — Variant Back-in-Stock Waitlist («أعلميني عند التوفر») & Abandoned Cart Recovery (1h / 24h Libyan WhatsApp Queues)
+- **Active Branch:** `feat/v8.1.0-libya-fb-growth` (merged `--no-ff` from `feat/v8.1-p2-waitlist-carts`)
+- **Latest Tag:** `v8.1.0-P2-waitlist-carts`
+- **Previous STOP-Gate Tag:** `v8.1.0-P1-ops-cod-risk`
+- **Immutable Accounting Core Tag:** `v8.0.0-accounting-erp-release`
+- **Currency & Timezone:** `LYD` 3dp (`0.000`, `NUMERIC(15,3)`) · `Africa/Tripoli` (`UTC+2`)
+- **Immutable SQL Baseline (`core.sql`, `store.sql`, `001`–`045`):** **0 files modified**
+- **Next Phase (Awaiting Explicit User Approval):** `v8.2-P1` — Meta CAPI (Confirmed-COD Only), Meta Catalog Feed & Real-Profit Attribution (`supabase/migrations/047_v82_p1_meta_capi_catalog_and_campaigns.sql`)
+
+## v8.1-P2 Deliverables
+1. **`supabase/migrations/046_v81_p2_waitlist_and_abandoned_carts.sql`** (Append-only, 100% idempotent, zero accounting ledger writes)
+   - Created `public.variant_waitlist` with full non-partial FK indexes (`restaurant_id`, `variant_id`, `converted_order_id`), active deduplication index `uq_variant_waitlist_active_phone`, RLS enabled, `anon` direct access revoked, and staff SELECT policy.
+   - Created `public.abandoned_carts` with `UNIQUE (restaurant_id, session_token)` Free-Tier row-growth protection, full non-partial FK indexes (`restaurant_id`, `recovered_order_id`), phone/status indexes, RLS enabled, `anon` direct access revoked, and staff SELECT policy.
+   - Added 6 RPCs:
+     - `join_variant_waitlist` (`anon`, `authenticated`, rate-limited, Libyan phone normalization, rejects in-stock variants, deduplicates active waiting entries)
+     - `list_restocked_waitlist_matches` (staff-only, matches waiting entries where `stock_qty > 0`, zero cost columns)
+     - `mark_waitlist_entry_status` (staff-only)
+     - `upsert_abandoned_cart` (`anon`, `authenticated`, rate-limited, strips any `cost_price`/`moving_avg_cost` keys, caps items at 30, 1 row per `(restaurant_id, session_token)`)
+     - `mark_abandoned_cart_status` (staff-only)
+     - `list_abandoned_carts_queue` (staff-only, returns `due_1h_count`, `due_24h_count`, `recovered_count`, `recovered_lyd`, `open_potential_lyd`, and categorized `items`)
+   - Added 2 non-accounting triggers: `trg_orders_auto_recover_abandoned_cart` (`AFTER INSERT ON public.orders`) and `trg_order_items_auto_convert_waitlist` (`AFTER INSERT ON public.order_items`).
+2. **Storefront (`index.html`, `js/storefront-app.js`, `js/supabase-client.js`)**
+   - Added `#s3WaitlistBox` («أعلميني عند التوفر») replacing the disabled dead-end button whenever an Odoo variant has `stock_qty <= 0`, with Libyan phone submission via `joinVariantWaitlist`.
+   - Added debounced `scheduleAbandonedCartCapture()` with per-session `session_token` (rotated upon confirmed order) + offline `localStorage` fallback.
+3. **Admin Ops (`admin.html`, `js/admin-app.js`, `js/admin-erp-ops.js`, `js/supabase-client.js`)**
+   - Added **السلات والانتظار (`recovery`)** tab in Sidebar & More Drawer (preserving `CASHIER_ALLOWED_TABS = ['orders', 'returns', 'shipping']` verbatim) with 1h/24h abandoned cart WhatsApp recovery queues, recovered `LYD` KPI, and restocked waitlist management.
+   - Added `#purRestockWaitlistBanner` in Purchases immediately after `postPurchaseInvoice` listing matched waiting customers with 1-click Libyan WhatsApp links (`218...`) and «تم الإبلاغ» buttons.
+   - Exported `buildLibyanWhatsAppUrl`, `buildWaitlistWhatsAppMessage`, and `buildAbandonedCartWhatsAppMessage` on `window.OrbitAdminOpsV81`.
+4. **Tests (`tests/test_v81_p2_waitlist_carts.sh`, `tests/test_pg15_full_erp.sh`)**
+   - Dedicated `v8.1-P2` verification suite covering static/CSP/CDN/cost/RBAC checks, Node.js WhatsApp helper checks, `046` idempotency, 0 unindexed FKs, RLS/anon lockdown, live PG 15 E2E waitlist + restock + abandoned cart UPSERT + auto-recovery + auto-convert, and 12/12 exact `0.000` accounting reconciliation.
+
+## v8.1-P2 Verification Gate (100% PASS)
+- `tests/test_v81_p2_waitlist_carts.sh`: **7/7 PASS**
+- `tests/audit_static_and_syntax.sh`: **5/5 PASS** (`12/12` JS valid, `0` external CDNs, `0` inline scripts/handlers, `0` cost leak, `0` Telegram traces)
+- `python3 tests/test_contract_drift.py`: **PASS — 0 contract drifts** (`68/68` RPCs, `39/39` selects, `76` anon & `283` staff columns across `48` SQL migrations on live PG 15)
+- `tests/test_v81_p1_ops_cod_risk.sh`: **7/7 PASS**
+- `tests/test_v80_p6_ui_and_contract.sh`: **8/8 PASS**
+- `tests/test_v78_p4_ui_and_csp.sh`: **7/7 PASS**
+- `tests/test_v80_p5_reconciliation_000.sh`: **100% PASS** (`12/12` Exact `0.000`)
+- `tests/test_pg15_full_erp.sh`: **100% PASS** (`48/48` SQL files + `040..046` idempotent re-runs)
+
+---
+
 # Orbit Boutique Women — v8.1.0 P1 Handoff (STOP-Gate Reached)
 
 - **Active Release Track:** `v8.1.0-libya-fb-growth` (Facebook-First Libya Growth Roadmap)
