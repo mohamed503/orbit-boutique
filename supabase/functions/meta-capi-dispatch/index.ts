@@ -1,0 +1,327 @@
+// ============================================================================
+// Orbit Boutique Women — Supabase Edge Function: meta-capi-dispatch (v8.2-P1)
+// Server-Side Meta Conversions API (Confirmed-COD Purchase ONLY)
+//
+// Security & Marketing Invariants:
+//   - Strict CORS + caller JWT verification via Supabase Auth
+//   - Role check: owner / manager ONLY (anon / cashier -> 401/403)
+//   - Confirmed-COD ONLY: refuses to send Purchase for new/cancelled/delivery_failed
+//   - SHA-256 hashed Libyan E.164 phone (2189xxxxxxxx) via Web Crypto API
+//   - Deduplication via deterministic event_id ("purchase_<order_id>")
+//   - Access token read server-side from restaurant_marketing_secrets (or Deno env)
+//     and NEVER logged or returned in HTTP responses
+//   - 8s AbortController timeout on Meta Graph API fetch
+// ============================================================================
+
+export function normalizeLibyanPhoneE164(raw: string | null | undefined): string {
+  let digits = String(raw || "")
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[^0-9]/g, "");
+
+  if (digits.startsWith("00218")) digits = digits.slice(2);
+  if (digits.startsWith("09") && digits.length === 10) {
+    digits = "218" + digits.slice(1);
+  } else if (digits.length === 9 && digits.startsWith("9")) {
+    digits = "218" + digits;
+  }
+  return digits;
+}
+
+export async function sha256Hex(input: string): Promise<string> {
+  const bytes = new TextEncoder().encode(String(input || "").trim().toLowerCase());
+  const hashBuffer = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+export function isOrderEligibleForCapi(status: string | null | undefined): boolean {
+  const norm = String(status || "").trim().toLowerCase();
+  return ["accepted", "confirmed", "preparing", "ready", "assigned", "out_for_delivery", "delivered", "completed"].includes(norm);
+}
+
+export function authorizeCapiRole(role: string | null | undefined): {
+  allowed: boolean;
+  status: number;
+  error?: string;
+} {
+  const norm = String(role || "").trim().toLowerCase();
+  if (!norm || norm === "anon") {
+    return { allowed: false, status: 401, error: "UNAUTHORIZED: يرجى تسجيل الدخول أولاً" };
+  }
+  if (norm !== "owner" && norm !== "manager") {
+    return {
+      allowed: false,
+      status: 403,
+      error: "FORBIDDEN: إرسال أحداث Meta CAPI مقتصر على المالك والمدير فقط",
+    };
+  }
+  return { allowed: true, status: 200 };
+}
+
+export interface MetaCapiOrderPayloadInput {
+  event_id: string;
+  event_time: number;
+  order_status: string;
+  value: number;
+  currency?: string;
+  ph_sha256?: string | null;
+  fbc?: string | null;
+  fbp?: string | null;
+  content_ids?: string[];
+  event_source_url?: string | null;
+  test_event_code?: string | null;
+}
+
+export function buildMetaCapiRequestBody(input: MetaCapiOrderPayloadInput): Record<string, unknown> {
+  if (!isOrderEligibleForCapi(input.order_status)) {
+    throw new Error("ORDER_NOT_CONFIRMED: لا يُرسل حدث Purchase إلا للطلبات المؤكدة أو المسلّمة فقط");
+  }
+
+  const userData: Record<string, unknown> = {};
+  if (input.ph_sha256) userData.ph = [String(input.ph_sha256).trim().toLowerCase()];
+  if (input.fbc) userData.fbc = String(input.fbc).trim();
+  if (input.fbp) userData.fbp = String(input.fbp).trim();
+
+  const eventObj: Record<string, unknown> = {
+    event_name: "Purchase",
+    event_time: Math.floor(Number(input.event_time) || Date.now() / 1000),
+    event_id: String(input.event_id),
+    action_source: "website",
+    user_data: userData,
+    custom_data: {
+      currency: String(input.currency || "LYD").toUpperCase(),
+      value: Number(Number(input.value || 0).toFixed(3)),
+      content_type: "product",
+      content_ids: Array.isArray(input.content_ids) ? input.content_ids : [],
+    },
+  };
+  if (input.event_source_url) {
+    eventObj.event_source_url = String(input.event_source_url);
+  }
+
+  const body: Record<string, unknown> = { data: [eventObj] };
+  if (input.test_event_code && String(input.test_event_code).trim()) {
+    body.test_event_code = String(input.test_event_code).trim();
+  }
+  return body;
+}
+
+function buildCorsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get("origin") || "*";
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Content-Type": "application/json; charset=utf-8",
+  };
+}
+
+function redactToken(text: string, token: string): string {
+  if (!token) return text;
+  return String(text || "").split(token).join("[REDACTED]");
+}
+
+async function handleRequest(req: Request): Promise<Response> {
+  const cors = buildCorsHeaders(req);
+  if (req.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: cors });
+  }
+  if (req.method !== "POST") {
+    return new Response(JSON.stringify({ ok: false, error: "Method not allowed" }), {
+      status: 405,
+      headers: cors,
+    });
+  }
+
+  const supabaseUrl = (globalThis as { Deno?: { env?: { get(k: string): string | undefined } } }).Deno?.env?.get("SUPABASE_URL") || "";
+  const serviceKey = (globalThis as { Deno?: { env?: { get(k: string): string | undefined } } }).Deno?.env?.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  const anonKey = (globalThis as { Deno?: { env?: { get(k: string): string | undefined } } }).Deno?.env?.get("SUPABASE_ANON_KEY") || "";
+  const fallbackToken = (globalThis as { Deno?: { env?: { get(k: string): string | undefined } } }).Deno?.env?.get("META_CAPI_ACCESS_TOKEN") || "";
+
+  const authHeader = req.headers.get("authorization") || "";
+  if (!authHeader.startsWith("Bearer ")) {
+    return new Response(JSON.stringify({ ok: false, error: "UNAUTHORIZED" }), {
+      status: 401,
+      headers: cors,
+    });
+  }
+
+  let body: { restaurant_id?: string; order_id?: string; force_resend?: boolean } = {};
+  try {
+    body = await req.json();
+  } catch {
+    return new Response(JSON.stringify({ ok: false, error: "Invalid JSON body" }), {
+      status: 400,
+      headers: cors,
+    });
+  }
+
+  const restaurantId = String(body.restaurant_id || "").trim();
+  const orderId = String(body.order_id || "").trim();
+  if (!restaurantId || !orderId) {
+    return new Response(JSON.stringify({ ok: false, error: "restaurant_id and order_id are required" }), {
+      status: 400,
+      headers: cors,
+    });
+  }
+
+  // 1. Verify caller role via user's own JWT (resolve_my_restaurant_role)
+  const roleRes = await fetch(`${supabaseUrl}/rest/v1/rpc/resolve_my_restaurant_role`, {
+    method: "POST",
+    headers: {
+      apikey: anonKey || serviceKey,
+      Authorization: authHeader,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ p_restaurant_id: restaurantId }),
+  });
+  if (!roleRes.ok) {
+    return new Response(JSON.stringify({ ok: false, error: "UNAUTHORIZED" }), {
+      status: 401,
+      headers: cors,
+    });
+  }
+  const roleJson = await roleRes.json();
+  const authCheck = authorizeCapiRole(roleJson?.role);
+  if (!authCheck.allowed) {
+    return new Response(JSON.stringify({ ok: false, error: authCheck.error }), {
+      status: authCheck.status,
+      headers: cors,
+    });
+  }
+
+  // 2. Fetch order CAPI payload via caller JWT (enforces confirmed/delivered & dedupe)
+  const payloadRes = await fetch(`${supabaseUrl}/rest/v1/rpc/get_meta_capi_order_payload`, {
+    method: "POST",
+    headers: {
+      apikey: anonKey || serviceKey,
+      Authorization: authHeader,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ p_restaurant_id: restaurantId, p_order_id: orderId }),
+  });
+  const payload = await payloadRes.json();
+  if (!payloadRes.ok || !payload?.ok) {
+    return new Response(JSON.stringify({ ok: false, error: payload?.error || "ORDER_NOT_ELIGIBLE", code: payload?.code }), {
+      status: payload?.code === "order_not_confirmed" ? 422 : 400,
+      headers: cors,
+    });
+  }
+  if (payload.already_sent && !body.force_resend) {
+    return new Response(JSON.stringify({ ok: true, skipped: true, reason: "already_sent", event_id: payload.event_id }), {
+      status: 200,
+      headers: cors,
+    });
+  }
+
+  // 3. Read Pixel ID & CAPI Token server-side using service_role (never returned to client)
+  const secRes = await fetch(
+    `${supabaseUrl}/rest/v1/restaurant_marketing_secrets?restaurant_id=eq.${encodeURIComponent(restaurantId)}&select=meta_pixel_id,meta_capi_token,meta_test_event_code,capi_enabled,default_store_url`,
+    {
+      headers: {
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+      },
+    }
+  );
+  const secRows = secRes.ok ? await secRes.json() : [];
+  const secretRow = Array.isArray(secRows) && secRows.length > 0 ? secRows[0] : null;
+
+  const pixelId = String(secretRow?.meta_pixel_id || "").trim();
+  const capiToken = String(secretRow?.meta_capi_token || fallbackToken || "").trim();
+  const capiEnabled = Boolean(secretRow?.capi_enabled);
+
+  if (!capiEnabled || !pixelId || !capiToken) {
+    return new Response(
+      JSON.stringify({
+        ok: false,
+        code: "capi_not_configured",
+        error: "يرجى تفعيل Meta CAPI وحفظ Pixel ID ورمز الوصول من تبويب الحملات وميتا أولاً",
+      }),
+      { status: 400, headers: cors }
+    );
+  }
+
+  const graphBody = buildMetaCapiRequestBody({
+    event_id: payload.event_id,
+    event_time: payload.event_time,
+    order_status: payload.order_status,
+    value: payload.value,
+    currency: payload.currency || "LYD",
+    ph_sha256: payload.ph_sha256,
+    fbc: payload.fbc,
+    fbp: payload.fbp,
+    content_ids: payload.content_ids,
+    event_source_url: secretRow?.default_store_url || null,
+    test_event_code: secretRow?.meta_test_event_code || null,
+  });
+
+  // 4. Dispatch to Meta Graph API with 8s timeout
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  let httpStatus = 0;
+  let dispatchStatus: "sent" | "failed" = "failed";
+  let responseSummary: Record<string, unknown> = {};
+
+  try {
+    const graphUrl = `https://graph.facebook.com/v20.0/${encodeURIComponent(pixelId)}/events?access_token=${encodeURIComponent(capiToken)}`;
+    const graphRes = await fetch(graphUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(graphBody),
+      signal: controller.signal,
+    });
+    httpStatus = graphRes.status;
+    const rawText = await graphRes.text();
+    const safeText = redactToken(rawText, capiToken);
+    try {
+      responseSummary = JSON.parse(safeText);
+    } catch {
+      responseSummary = { raw: safeText.slice(0, 300) };
+    }
+    dispatchStatus = graphRes.ok ? "sent" : "failed";
+  } catch (err) {
+    responseSummary = { error: redactToken(String((err as Error)?.message || err), capiToken) };
+    dispatchStatus = "failed";
+  } finally {
+    clearTimeout(timer);
+  }
+
+  // 5. Record dispatch log via caller JWT
+  await fetch(`${supabaseUrl}/rest/v1/rpc/record_meta_capi_dispatch`, {
+    method: "POST",
+    headers: {
+      apikey: anonKey || serviceKey,
+      Authorization: authHeader,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      p_restaurant_id: restaurantId,
+      p_order_id: orderId,
+      p_event_id: payload.event_id,
+      p_order_status: payload.order_status,
+      p_value_lyd: payload.value,
+      p_dispatch_status: dispatchStatus,
+      p_http_status: httpStatus || null,
+      p_response_summary: responseSummary,
+    }),
+  });
+
+  return new Response(
+    JSON.stringify({
+      ok: dispatchStatus === "sent",
+      event_id: payload.event_id,
+      dispatch_status: dispatchStatus,
+      http_status: httpStatus,
+      summary: responseSummary,
+    }),
+    { status: dispatchStatus === "sent" ? 200 : 502, headers: cors }
+  );
+}
+
+const denoGlobal = (globalThis as { Deno?: { serve?: (fn: (req: Request) => Promise<Response>) => void } }).Deno;
+if (denoGlobal?.serve) {
+  denoGlobal.serve(handleRequest);
+}

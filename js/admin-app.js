@@ -1486,7 +1486,31 @@
   }
 
   if (typeof window !== 'undefined') {
-    window.OrbitAdminOpsV81 = {
+  
+  function formatMetaOfflineCsv(rows) {
+    const sanitize = (v) => {
+      let s = String(v == null ? '' : v);
+      if (/^[=+\-@\t\r]/.test(s) && !/^-\d+(\.\d+)?$/.test(s)) s = "'" + s;
+      if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+      return s;
+    };
+    const cols = ['event_name', 'event_time', 'currency', 'value', 'order_id', 'event_id', 'phone'];
+    const lines = [cols.join(',')];
+    (Array.isArray(rows) ? rows : []).forEach((r) => {
+      lines.push([
+        sanitize(r.event_name || 'Purchase'),
+        sanitize(r.event_time || ''),
+        sanitize(r.currency || 'LYD'),
+        sanitize(Number(r.value || 0).toFixed(3)),
+        sanitize(r.order_id || ''),
+        sanitize(r.event_id || ''),
+        sanitize(r.phone_sha256 || '')
+      ].join(','));
+    });
+    return '\uFEFF' + lines.join('\r\n') + '\r\n';
+  }
+
+  window.OrbitAdminOpsV81 = {
       parseMessengerOrderText,
       getCodRiskBadgeMeta,
       normalizeLibyanLocalPhone,
@@ -2510,6 +2534,7 @@
               <option value="percent"${editing && editing.type === 'percent' ? ' selected' : ''}>نسبة خصم %</option>
               <option value="fixed"${editing && editing.type === 'fixed' ? ' selected' : ''}>مبلغ ثابت (د.ل)</option>
               <option value="free_delivery"${editing && (editing.type === 'free_delivery' || editing.type === 'freeship') ? ' selected' : ''}>توصيل مجاني</option>
+              <option value="buy_x_get_y"${editing && editing.type === 'buy_x_get_y' ? ' selected' : ''}>اشترِ X واحصل على Y (عروض الباقة)</option>
             </select>
           </div>
           <div>
@@ -2534,12 +2559,26 @@
             <button type="button" id="addCpBtn" class="btn-accent" style="width:100%; min-height:44px">${editing ? 'تحديث الكوبون' : 'حفظ الكوبون'}</button>
           </div>
         </div>
+        <div class="grid-3" id="cpBxgyRow" style="${editing && editing.type === 'buy_x_get_y' ? '' : 'display:none;'}">
+          <div>
+            <label class="field-label">اشترِ عدد قطع (X)</label>
+            <input id="cpBuyQty" type="number" min="1" step="1" class="inp mono" value="${editing && editing.buy_qty ? Number(editing.buy_qty) : 2}" />
+          </div>
+          <div>
+            <label class="field-label">واحصل على عدد قطع (Y)</label>
+            <input id="cpGetQty" type="number" min="1" step="1" class="inp mono" value="${editing && editing.get_qty ? Number(editing.get_qty) : 1}" />
+          </div>
+          <div>
+            <label class="field-label">نسبة الخصم على القطعة Y (%)</label>
+            <input id="cpGetPct" type="number" min="1" max="100" step="1" class="inp mono" value="${editing && editing.get_discount_pct != null ? Number(editing.get_discount_pct) : 100}" />
+          </div>
+        </div>
       </div>
 
       <div class="card stack" id="couponsListBox">
         <strong>أداء الكوبونات وروابط المؤثرات (?promo=)</strong>
         ${allStats.length ? allStats.map(({ cp, st }) => {
-          const desc = cp.type === 'percent' ? `${cp.value}%` : cp.type === 'fixed' ? `${fmt(cp.value)} د.ل` : 'توصيل مجاني';
+          const desc = cp.type === 'percent' ? `${cp.value}%` : cp.type === 'fixed' ? `${fmt(cp.value)} د.ل` : cp.type === 'buy_x_get_y' ? `اشترِ ${cp.buy_qty || 2} واحصل على ${cp.get_qty || 1} (${cp.get_discount_pct || 100}%)` : 'توصيل مجاني';
           const pct = cp.maxUses ? Math.min(100, Math.round((st.uses / Number(cp.maxUses)) * 100)) : 0;
           const promoUrl = buildPromoShareUrl(cp.code);
           return `
@@ -2586,6 +2625,108 @@
           `;
         }).join('') : '<div style="font-size:12.5px; color:var(--muted)">لا توجد كوبونات مسجلة بعد.</div>'}
       </div>
+
+      ${!isCashierRole() ? `
+      <div class="card stack" id="v82MetaCapiCard">
+        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+          <div>
+            <strong>إعدادات Meta CAPI (الطلبات المؤكدة فقط) وتغذية كتالوج ميتا</strong>
+            <div style="font-size:11.5px; color:var(--muted); margin-top:2px;">يرسل حدث Purchase من الخادم فقط عند تأكيد أو تسليم الطلب (تشفير SHA-256 لأرقام ليبيا +218) — بدون أي كود خارجي أو تسريب تكلفة.</div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="v82ExportOfflineCsvBtn" class="btn-ghost btn-sm" style="min-height:40px">تصدير تحويلات ميتا أوفلاين (CSV)</button>
+            <button type="button" id="v82CopyCatalogCsvBtn" class="btn-ghost btn-sm" style="min-height:40px">نسخ رابط كتالوج ميتا CSV</button>
+            <button type="button" id="v82CopyCatalogXmlBtn" class="btn-ghost btn-sm" style="min-height:40px">نسخ رابط كتالوج XML</button>
+          </div>
+        </div>
+        <div class="grid-4">
+          <div>
+            <label class="field-label">Meta Pixel ID</label>
+            <input id="v82PixelIdInp" class="inp mono" dir="ltr" placeholder="123456789012345" />
+          </div>
+          <div>
+            <label class="field-label">CAPI Access Token (كتابة فقط — محمي)</label>
+            <input id="v82CapiTokenInp" type="password" class="inp mono" dir="ltr" placeholder="اتركه فارغاً للإبقاء على الرمز المحفوظ" />
+          </div>
+          <div>
+            <label class="field-label">Test Event Code (اختياري)</label>
+            <input id="v82TestCodeInp" class="inp mono" dir="ltr" placeholder="TEST12345" />
+          </div>
+          <div>
+            <label class="field-label">رابط المتجر الأساسي للكتالوج</label>
+            <input id="v82StoreUrlInp" class="inp mono" dir="ltr" placeholder="https://your-boutique.pages.dev" />
+          </div>
+        </div>
+        <div class="row-between" style="flex-wrap:wrap; gap:10px;">
+          <div style="display:flex; gap:14px; align-items:center; flex-wrap:wrap; font-size:12.5px;">
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" id="v82CapiEnabledChk" />
+              <span>تفعيل الإرسال التلقائي عبر Meta CAPI للطلبات المؤكدة فقط</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" id="v82CatalogEnabledChk" checked />
+              <span>تفعيل تغذية كتالوج ميتا (Meta Commerce Feed)</span>
+            </label>
+            <span id="v82CapiStatusBadge" class="pill">جاري التحميل...</span>
+          </div>
+          <button type="button" id="v82SaveCapiBtn" class="btn-accent btn-sm" style="min-height:40px">حفظ إعدادات ميتا</button>
+        </div>
+      </div>
+
+      <div class="card stack" id="v82CampaignsCard">
+        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+          <div>
+            <strong>حملات فيسبوك وإنستغرام والربحية الحقيقية (COGS 5100 + نسبة المرتجع RTO%)</strong>
+            <div style="font-size:11.5px; color:var(--muted); margin-top:2px;">روابط قصيرة (?camp=CODE) تطبّق الكوبون تلقائياً وتحسب صافي الربح الفعلي بعد تكلفة البضاعة والشحن والإنفاق الإعلاني.</div>
+          </div>
+          <button type="button" id="v82RefreshCampaignsBtn" class="btn-ghost btn-sm" style="min-height:38px">تحديث التقارير</button>
+        </div>
+        <div class="grid-4">
+          <div>
+            <label class="field-label">رمز الرابط القصير (?camp=)</label>
+            <input id="v82CampCode" class="inp mono" dir="ltr" placeholder="EID26" />
+          </div>
+          <div>
+            <label class="field-label">اسم الحملة</label>
+            <input id="v82CampName" class="inp" placeholder="حملة عبايات العيد - فيسبوك" />
+          </div>
+          <div>
+            <label class="field-label">الكوبون التلقائي (اختياري)</label>
+            <select id="v82CampCoupon" class="inp">
+              <option value="">بدون كوبون تلقائي</option>
+              ${(storeState.coupons || []).filter((c) => isUuid(c.id)).map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.code)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="field-label">سقف ميزانية الخصم (د.ل، 0=مفتوح)</label>
+            <input id="v82CampBudget" type="number" min="0" step="0.001" value="0" class="inp mono" />
+          </div>
+        </div>
+        <div class="grid-4">
+          <div>
+            <label class="field-label">الإنفاق الإعلاني (د.ل)</label>
+            <input id="v82CampSpendLyd" type="number" min="0" step="0.001" value="0" class="inp mono" />
+          </div>
+          <div>
+            <label class="field-label">الإنفاق الإعلاني ($ USD)</label>
+            <input id="v82CampSpendUsd" type="number" min="0" step="0.001" value="0" class="inp mono" />
+          </div>
+          <div>
+            <label class="field-label">سعر الصرف (د.ل / $)</label>
+            <input id="v82CampFx" type="number" min="0.0001" step="0.0001" value="6.1500" class="inp mono" />
+          </div>
+          <div style="display:flex; align-items:flex-end;">
+            <button type="button" id="v82SaveCampBtn" class="btn-accent" style="width:100%; min-height:42px">حفظ الحملة</button>
+          </div>
+        </div>
+        <div id="v82CampaignProfitTableWrap" class="table-wrap" style="font-size:12.5px; color:var(--muted)">جاري تحميل تقرير ربحية الحملات...</div>
+      </div>
+
+      <div class="card stack" id="v82FunnelCard">
+        <strong>قمع تحويل المنتجات (آخر 30 يوماً — تجميع يومي)</strong>
+        <div id="v82FunnelTableWrap" class="table-wrap" style="font-size:12.5px; color:var(--muted)">جاري تحميل قمع تحويل المنتجات...</div>
+      </div>
+      ` : ''}
     `;
   }
 
@@ -4587,13 +4728,19 @@
             if (isCloudStaff() && isUuid(target.id)) {
               try {
                 const dbType = type === 'freeship' ? 'free_delivery' : type;
+                const buyQty = dbType === 'buy_x_get_y' ? Math.max(1, Number((document.getElementById('cpBuyQty') && document.getElementById('cpBuyQty').value) || 2)) : 0;
+                const getQty = dbType === 'buy_x_get_y' ? Math.max(1, Number((document.getElementById('cpGetQty') && document.getElementById('cpGetQty').value) || 1)) : 0;
+                const getPct = dbType === 'buy_x_get_y' ? Math.min(100, Math.max(1, Number((document.getElementById('cpGetPct') && document.getElementById('cpGetPct').value) || 100))) : 100;
                 await Supabase.updateStaffRow('promo_codes', target.id, {
                   code,
                   discount_type: dbType,
-                  discount_value: dbType === 'free_delivery' ? 0 : val,
+                  discount_value: (dbType === 'free_delivery' || dbType === 'buy_x_get_y') ? 0 : val,
                   min_order_amount: minOrder,
                   max_uses: maxUses,
-                  expires_at: expiresAt
+                  expires_at: expiresAt,
+                  buy_qty: buyQty,
+                  get_qty: getQty,
+                  get_discount_pct: getPct
                 });
                 await hydrateAdminFromCloud();
                 uiState.editingCouponId = null;
@@ -4616,14 +4763,20 @@
         if (isCloudStaff()) {
           try {
             const dbType = type === 'freeship' ? 'free_delivery' : type;
+            const buyQty = dbType === 'buy_x_get_y' ? Math.max(1, Number((document.getElementById('cpBuyQty') && document.getElementById('cpBuyQty').value) || 2)) : 0;
+            const getQty = dbType === 'buy_x_get_y' ? Math.max(1, Number((document.getElementById('cpGetQty') && document.getElementById('cpGetQty').value) || 1)) : 0;
+            const getPct = dbType === 'buy_x_get_y' ? Math.min(100, Math.max(1, Number((document.getElementById('cpGetPct') && document.getElementById('cpGetPct').value) || 100))) : 100;
             await Supabase.insertStaffRow('promo_codes', {
               restaurant_id: uiState.restaurantId,
               code,
               discount_type: dbType,
-              discount_value: dbType === 'free_delivery' ? 0 : val,
+              discount_value: (dbType === 'free_delivery' || dbType === 'buy_x_get_y') ? 0 : val,
               min_order_amount: minOrder,
               max_uses: maxUses,
               expires_at: expiresAt,
+              buy_qty: buyQty,
+              get_qty: getQty,
+              get_discount_pct: getPct,
               is_active: true
             });
             await hydrateAdminFromCloud();

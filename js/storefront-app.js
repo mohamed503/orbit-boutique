@@ -250,9 +250,55 @@
     goScreen('s3');
   }
 
+
+  // ---- v8.2-P1: Free-Tier Daily Deduplicated Product Funnel & Campaign Resolver ----
+  function trackProductFunnelOnce(productId, eventType) {
+    try {
+      if (!productId || !eventType) return;
+      if (!window.OrbitSupabaseClient || !window.OrbitSupabaseClient.isConfigured()) return;
+      const rid = DB.getCloudRestaurantId ? DB.getCloudRestaurantId() : null;
+      if (!rid || typeof window.OrbitSupabaseClient.recordProductFunnelEvent !== 'function') return;
+      const day = new Date().toISOString().slice(0, 10);
+      const dedupeKey = 'orbit_funnel_v82:' + day + ':' + productId + ':' + eventType;
+      if (sessionStorage.getItem(dedupeKey)) return;
+      sessionStorage.setItem(dedupeKey, '1');
+      window.OrbitSupabaseClient.recordProductFunnelEvent(rid, productId, eventType).catch(() => {});
+    } catch (_fErr) {}
+  }
+
+  async function resolveCampaignShortLink(campCode) {
+    try {
+      const code = String(campCode || '').trim().toUpperCase();
+      if (!code) return null;
+      if (!window.OrbitSupabaseClient || !window.OrbitSupabaseClient.isConfigured()) return null;
+      const rid = DB.getCloudRestaurantId ? DB.getCloudRestaurantId() : null;
+      if (!rid || typeof window.OrbitSupabaseClient.resolveCampaignLanding !== 'function') return null;
+      const sessKey = 'orbit_camp_resolved_v82:' + code;
+      const cached = sessionStorage.getItem(sessKey);
+      if (cached) {
+        try { return JSON.parse(cached); } catch (_e) {}
+      }
+      const res = await window.OrbitSupabaseClient.resolveCampaignLanding(rid, code);
+      if (res && res.ok) {
+        sessionStorage.setItem(sessKey, JSON.stringify(res));
+        try {
+          const prev = JSON.parse(localStorage.getItem('orbit_fb_attr_v81') || '{}');
+          localStorage.setItem('orbit_fb_attr_v81', JSON.stringify(Object.assign({}, prev, {
+            utm_source: res.utm_source || prev.utm_source || 'facebook',
+            utm_medium: res.utm_medium || prev.utm_medium || 'paid_social',
+            utm_campaign: res.utm_campaign || code
+          })));
+        } catch (_aErr) {}
+        return res;
+      }
+    } catch (_cErr) {}
+    return null;
+  }
+
   function renderDetail() {
     const p = state.detailProd;
     if (!p) return;
+    trackProductFunnelOnce(p.id, 'view');
     const odooCfg = p.hasOdooVariants && Engine && Configurator ? DB.getOdooProductConfig(p.id) : null;
     const frame = document.getElementById('s3Frame');
     frame.className = 's3-frame ' + (p.displayMode === 'cutout' ? 'cutout' : 'portrait');
@@ -471,6 +517,30 @@
       } else if (cType === 'fixed') {
         if (sub >= minOrd) {
           disc = Math.min(sub, Number(cVal.toFixed(3)));
+        }
+      } else if (cType === 'buy_x_get_y') {
+        if (sub >= minOrd) {
+          const buyQty = Math.max(0, Number(state.coupon.buy_qty || 0));
+          const getQty = Math.max(0, Number(state.coupon.get_qty || 0));
+          const getPct = Math.min(100, Math.max(0, Number(state.coupon.get_discount_pct != null ? state.coupon.get_discount_pct : 100)));
+          const groupSize = buyQty + getQty;
+          if (buyQty > 0 && getQty > 0 && getPct > 0) {
+            const unitPrices = [];
+            state.cart.forEach((ci) => {
+              const q = Math.min(100, Math.max(0, Number(ci.qty || 0)));
+              const pr = Math.max(0, Number(Number(ci.price || 0).toFixed(3)));
+              for (let i = 0; i < q; i += 1) unitPrices.push(pr);
+            });
+            if (unitPrices.length >= groupSize) {
+              unitPrices.sort((a, b) => a - b);
+              const freeUnits = Math.floor(unitPrices.length / groupSize) * getQty;
+              let bxgy = 0;
+              for (let i = 0; i < Math.min(freeUnits, unitPrices.length); i += 1) {
+                bxgy = Number((bxgy + Number((unitPrices[i] * (getPct / 100)).toFixed(3))).toFixed(3));
+              }
+              disc = Math.min(sub, bxgy);
+            }
+          }
         }
       } else if (typeof state.coupon.discountAmount === 'number') {
         if (sub >= minOrd) {
@@ -819,7 +889,10 @@
       }
     });
 
-    ['openCartBtn', 'dockCart'].forEach((id) => document.getElementById(id).addEventListener('click', () => toggleReceipt(true)));
+    ['openCartBtn', 'dockCart'].forEach((id) => document.getElementById(id).addEventListener('click', () => {
+      toggleReceipt(true);
+      (state.cart || []).forEach((ci) => { if (ci && ci.prodId) trackProductFunnelOnce(ci.prodId, 'begin_checkout'); });
+    }));
     document.getElementById('closeReceipt').addEventListener('click', () => toggleReceipt(false));
 
     const zoneSel = document.getElementById('custZone');
@@ -1383,10 +1456,12 @@
     // P4.1 / v8.1-P1: Parse ?track= immediately and defer ?promo= until after cloud hydration (AUD-15)
     let pendingPromoParam = '';
     let pendingTrackParam = '';
+    let pendingCampParam = '';
     try {
       const qs = new URLSearchParams(window.location.search || '');
       pendingPromoParam = (qs.get('promo') || '').trim().toUpperCase();
       pendingTrackParam = (qs.get('track') || '').trim().toUpperCase();
+      pendingCampParam = (qs.get('camp') || qs.get('c') || '').trim().toUpperCase();
       if (pendingTrackParam) {
         const ti = document.getElementById('trackCodeInp');
         const to = document.getElementById('trackOverlay');
@@ -1420,6 +1495,14 @@
 
     if (pendingTrackParam && typeof state._executePublicTrack === 'function') {
       try { await state._executePublicTrack(); } catch (_tErr) {}
+    }
+    if (pendingCampParam) {
+      try {
+        const campRes = await resolveCampaignShortLink(pendingCampParam);
+        if (campRes && campRes.auto_coupon_code && !pendingPromoParam) {
+          pendingPromoParam = String(campRes.auto_coupon_code).trim().toUpperCase();
+        }
+      } catch (_campErr) {}
     }
     if (pendingPromoParam && typeof state._applyPromoCode === 'function') {
       try {

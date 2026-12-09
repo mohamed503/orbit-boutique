@@ -1,3 +1,52 @@
+# Orbit Boutique Women — v8.2.0 P1 Handoff (STOP-Gate Reached)
+
+- **Active Release Track:** `v8.1.0-libya-fb-growth` (Facebook-First Libya Growth Roadmap)
+- **Completed Phase:** `v8.2-P1` — Meta CAPI (Confirmed-COD Only), Meta Product Catalog Feed, Campaign Links/Budgets, Buy-X-Get-Y & Real-Profit Attribution
+- **Active Branch:** `feat/v8.1.0-libya-fb-growth` (merged `--no-ff` from `feat/v8.2-p1-meta-capi-catalog`)
+- **Latest Tag:** `v8.2.0-P1-meta-capi-catalog`
+- **Previous STOP-Gate Tag:** `v8.1.0-P2-waitlist-carts`
+- **Immutable Accounting Core Tag:** `v8.0.0-accounting-erp-release`
+- **Currency & Timezone:** `LYD` 3dp (`0.000`, `NUMERIC(15,3)`) · `Africa/Tripoli` (`UTC+2`)
+- **Immutable SQL Baseline (`core.sql`, `store.sql`, `001`–`046`):** **0 files modified**
+- **Next Phase (Awaiting Explicit User Approval):** `v8.2-P2` — RFM Customer Intelligence, Market Basket & SEO/GEO Readiness (`supabase/migrations/048_v82_p2_rfm_basket_and_seo_geo.sql`)
+
+## v8.2-P1 Deliverables
+1. **`supabase/migrations/047_v82_p1_meta_capi_catalog_and_campaigns.sql`** (Append-only, 100% idempotent, zero accounting ledger writes)
+   - Created 5 tables with full non-partial FK indexes (`0` unindexed FKs) and strict RLS:
+     - `public.restaurant_marketing_secrets` (strictly `owner`/`manager` via RPC; `anon`/direct reads revoked; holds `meta_pixel_id`, `meta_capi_token`, `meta_test_event_code`, `catalog_feed_token`, `capi_enabled`).
+     - `public.meta_capi_dispatch_log` (`UNIQUE (restaurant_id, order_id, event_name)` strict deduplication + HTTP status/response logging).
+     - `public.marketing_campaigns` (slug, `utm_campaign`, `ad_spend_lyd`, `budget_cap_lyd`, optional `auto_coupon_id`, active window).
+     - `public.campaign_daily_stats` & `public.product_funnel_daily` (Free-Tier daily aggregated `UPSERT` counters; zero per-click raw event bloat).
+   - Extended `public.promo_codes` with `buy_qty`, `get_qty`, `get_discount_pct` and `'buy_x_get_y'` discount type + `_compute_buy_x_get_y_discount` & `_libyan_phone_sha256` helpers.
+   - Upgraded `validate_promo_code(UUID, TEXT, NUMERIC)` and 20-arg `create_odoo_store_order` for Buy-X-Get-Y calculation & campaign budget cap enforcement.
+   - Added 11 RPCs: `save_meta_capi_settings`, `get_meta_capi_settings`, `get_meta_capi_order_payload` (rejects `'pending'`/`'cancelled'`/`'delivery_failed'`; allows confirmed statuses `'accepted'`..`'completed'`), `record_meta_capi_dispatch`, `export_meta_offline_conversions_csv` (hashed Libyan `218` phone + confirmed COD orders), `get_meta_catalog_feed_rows` (zero `cost_price`/`moving_avg_cost`), `upsert_marketing_campaign`, `resolve_campaign_landing` (`anon` rate-limited), `record_product_funnel_event` (`anon` rate-limited daily UPSERT), `get_campaign_profitability_report` (real net profit after IAS 2 COGS, returns, delivery & ad spend + RTO%), and `get_product_funnel_30d`.
+   - Added non-accounting trigger `trg_orders_funnel_confirmed` on `public.orders` (never touches `journal_entries`, `stock_movements`, or `treasuries`).
+2. **Edge Functions (Deno / Supabase Free-Tier)**
+   - `supabase/functions/meta-capi-dispatch/index.ts`: Server-side Meta Conversions API v21.0 dispatcher (Confirmed-COD only, SHA-256 `ph` normalized `218...`, strict `event_id` deduplication, 8s `AbortController` timeout, zero client `fbevents.js`).
+   - `supabase/functions/meta-catalog-feed/index.ts`: Live Meta Commerce Manager CSV product feed (`id,title,description,availability,condition,price,link,image_link,brand,item_group_id`) with CSV injection protection and zero cost leakage.
+3. **Storefront (`js/boutique-core.js`, `js/storefront-app.js`, `js/supabase-client.js`)**
+   - `?camp=<slug>` landing link resolver (`resolveCampaignLanding`) with automatic coupon application and campaign banner.
+   - Buy-X-Get-Y cart discount calculation synced with server-side `create_odoo_store_order`.
+   - `sessionStorage`-deduped `view_item` and `add_to_cart` funnel beacons (`recordProductFunnelEvent`) with zero external tracking scripts.
+4. **Admin Marketing & Meta CAPI (`admin.html`, `js/admin-app.js`, `js/supabase-client.js`)**
+   - Added **التسويق وMeta (`marketing`)** tab in Sidebar & More Drawer, strictly restricted to `owner`/`manager` (`CASHIER_ALLOWED_TABS = ['orders', 'returns', 'shipping']` preserved verbatim).
+   - Includes Meta CAPI settings form, Meta Catalog Feed URL copy, Offline Conversions CSV export (UTF-8 BOM + CSV injection guard), Campaign Builder (`?camp=` link generator), Real-Profit ROI table (Revenue, COGS, Delivery, Ad Spend, Net Profit, RTO%), 30-day Product Funnel table, and 1-click **إرسال CAPI** button on confirmed orders.
+5. **Tests (`tests/test_v82_p1_meta_capi_catalog.sh`, `tests/test_pg15_full_erp.sh`)**
+   - Dedicated `v8.2-P1` verification suite covering static/CSP/Zero-CDN/Zero-Cost/RBAC checks, Edge Function invariants, `047` idempotency, 0 unindexed FKs, live PG 15 E2E (RBAC, CAPI Confirmed-COD + Dedupe, Catalog Feed 0 cost leak, Buy-2-Get-1, Budget Cap, Funnel UPSERT, Real Net Profit `35.000 LYD` / `RTO=50.0%`), and 12/12 exact `0.000` accounting reconciliation.
+
+## v8.2-P1 Verification Gate (100% PASS)
+- `tests/test_v82_p1_meta_capi_catalog.sh`: **7/7 PASS**
+- `tests/audit_static_and_syntax.sh`: **5/5 PASS** (`12/12` JS valid, `0` external CDNs, `0` inline scripts/handlers, `0` cost leak, `0` Telegram traces)
+- `python3 tests/test_contract_drift.py`: **PASS — 0 contract drifts** (`79/79` RPCs, `39/39` selects, `76` anon & `283` staff columns across `49` SQL migrations on live PG 15)
+- `tests/test_v81_p2_waitlist_carts.sh`: **7/7 PASS**
+- `tests/test_v81_p1_ops_cod_risk.sh`: **7/7 PASS**
+- `tests/test_v80_p6_ui_and_contract.sh`: **8/8 PASS**
+- `tests/test_v78_p4_ui_and_csp.sh`: **7/7 PASS**
+- `tests/test_v80_p5_reconciliation_000.sh`: **100% PASS** (`12/12` Exact `0.000`)
+- `tests/test_pg15_full_erp.sh`: **100% PASS** (`49/49` SQL files + `040..047` idempotent re-runs)
+
+---
+
 # Orbit Boutique Women — v8.1.0 P2 Handoff (STOP-Gate Reached)
 
 - **Active Release Track:** `v8.1.0-libya-fb-growth` (Facebook-First Libya Growth Roadmap)
