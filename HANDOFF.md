@@ -1,3 +1,56 @@
+# Orbit Boutique Women — Final Release Handoff (`v8.0.0-accounting-erp-release`)
+
+- **Release Track:** `v8.0.0-accounting-erp` (**COMPLETED — Phases `P0`..`P6`**)
+- **Active Branch:** `feat/v8.0.0-accounting-erp` (merged `--no-ff` from `feat/v8.0-p6-dynamic-ui`)
+- **Final Release Tag:** `v8.0.0-accounting-erp-release`
+- **Baseline Rollback Tag:** `v7.8.0-pre-v8-accounting`
+- **Currency & Timezone:** `LYD` 3dp (`0.000`, `NUMERIC(15,3)`) · `Africa/Tripoli` (`UTC+2`)
+- **Database Migrations Touched in P6:** **0** (`001`–`044` preserved untouched)
+
+## P6 Deliverables (Zero-Hardcoding Dynamic Frontend UI & Contract Wiring)
+1. **`js/supabase-client.js`**
+   - Added all **21** `v8.0` RPC wrappers (`seedDefaultTreasuriesAndPaymentMethods`, `upsertTreasury`, `upsertPaymentMethod`, `postTreasuryTransfer`, `settleClearingAccount`, `postPurchaseLandedCost`, `recordSupplierAdvance`, `applySupplierAdvance`, `recordCustomerArPayment`, `getArAgingReport`, `openCashierShift`, `closeCashierShift`, `redeemOrRefundCustomerWallet`, `getCustomerWalletReconciliation`, `postInventoryNrvWritedown`, `recordOperatingExpenseAccounting`, `settleAccruedExpense`, `registerFixedAsset`, `postMonthlyDepreciation`, `disposeFixedAsset`, `runExactReconciliationAudit`) and **9** table fetchers.
+   - Updated all 8 legacy RPC wrappers (`postPurchaseInvoice`, `recordSupplierPayment`, `postOrderSaleAccounting`, `postReturnOrExchangeAccounting`, `settleCourierCodAccounting`, `postOperatingExpense`, `postOpeningBalances`, `postOwnerEquityTransaction`) to pass dynamic `v8.0` parameters with **0 contract drifts** (`59/59` RPCs, `39/39` selects).
+   - Enforced cashier hydration restrictions (`treasuryTransfers`, `supplierAdvances`, `purchaseLandedCosts`, `fixedAssets`, `nrvWritedowns`).
+2. **`js/admin-reports.js`**
+   - Upgraded **Zero-Variance Reconciliation (`0.000`)** to display all **12 axes** + dynamic `treasuries` liquidity table + `run_exact_reconciliation_audit` master audit button.
+   - Added **AR Aging (`GL 1140`)** report (`0 – 30`, `31 – 60`, `61 – 90`, `+90` days) with inline AR collection (`record_customer_ar_payment`) using dynamic payment methods/treasuries.
+   - Upgraded **Income Statement (P&L)** to surface all `v8.0` lines (`4300`, `4310`, `5115`, `5250`, `5280`, `5295`) and **Owner Equity** to dynamic treasuries/payment methods + all 4 equity types.
+   - Verified CSV injection neutralization (`=`, `+`, `-`, `@`, `	`, ``) and `0.000` LYD precision.
+3. **`js/admin-erp-ops.js`**
+   - Added **الخزائن والأصول (`renderTreasuries`)** module with 5 sub-tabs (`treasuries`, `methods`, `transfers` + `1129` clearing settlement, `ppe` IAS 16 register/depreciate/dispose, `expenses` dynamic + accrued `2130` settlement), strictly locked behind `canAccessFinancialOps(role)` (`owner`/`manager` only).
+   - Upgraded **Purchases (`renderPurchases`)** with IAS 2.11 Landed Costs (`landed`), Supplier Advances `1150` (`advances`), early-settlement cash discount `4300` (`suppliers`), comprehensive Opening Voucher (`opening`), and dynamic payment methods (`invoices`).
+   - Upgraded **Inventory (`renderInventory`)** with IAS 2.9 NRV Write-Down (`nrv`).
+4. **`js/admin-app.js` & `admin.html`**
+   - Added `treasuries` tab to sidebar & mobile More Drawer while enforcing strict RBAC (`CASHIER_ALLOWED_TABS = ['orders', 'returns', 'shipping']` and hiding disallowed `[data-drawer-nav]` buttons for cashier).
+   - Added **Cashier Shifts & Z-Report Close (`1111 -> 1110`)** card and **Split Payments + 3 Delivery Fee Modes (`store_revenue`, `third_party_courier`, `store_absorbed`)** posting modal in Orders.
+   - Upgraded **Shipping** with dynamic COD settlement payment methods, `deduct_courier_payable` (`2140`) netting, and 3 delivery fee modes + `courier_cost` on Delivery Zones.
+   - Upgraded **Returns** with `item_condition` (`restockable` vs `damaged` `5280`), dynamic refund channels + Customer Wallet (`2125`), and **Customer Wallets** management card (`redeem_or_refund_customer_wallet`).
+5. **`tests/test_v80_p6_ui_and_contract.sh`**
+   - Automated Node.js + static verification suite for Zero-Hardcoding, CSP, RBAC, 12-axis reconciliation, AR Aging, v8.0 P&L, 3 delivery modes, CSV injection neutralization, and zero SQL migration tampering.
+
+## Final Release Verification Gate (100% PASS)
+- `tests/test_v80_p6_ui_and_contract.sh`: **8/8 PASS**
+- `tests/audit_static_and_syntax.sh`: **5/5 PASS** (`12/12` JS valid, `0` external CDNs, `0` inline scripts/handlers, `0` cost leak, `0` Telegram traces)
+- `python3 tests/test_contract_drift.py`: **PASS — 0 contract drifts** (`59/59` RPCs, `39/39` selects, `76` anon & `283` staff columns verified on live PG 15)
+- `tests/test_v78_p4_ui_and_csp.sh`: **7/7 PASS**
+- `tests/test_v80_p5_reconciliation_000.sh`: **100% PASS** (12/12 exact `0.000` reconciliation)
+- `tests/test_v80_p4_ppe_equity_returns.sh`: **100% PASS**
+- `tests/test_v80_p3_pos_shifts.sh`: **100% PASS**
+- `tests/test_v80_p2_purchases_ias2.sh`: **100% PASS**
+- `tests/test_v80_p1_treasuries.sh`: **100% PASS**
+- `tests/test_pg15_full_erp.sh`: **100% PASS** (`46/46` SQL files + idempotent re-runs)
+- `tests/test_v77_p0_regression.sh` & `tests/test_v77_p1_regression.sh`: **100% PASS**
+
+## Production Deployment Guide (`v8.0.0-accounting-erp-release`)
+1. **Database (Supabase SQL Editor / CLI):** Apply migrations `040` → `044` in exact order (`040_v80_p1_treasuries_and_payment_methods.sql` through `044_v80_p5_exact_reconciliation_000.sql`); all 5 migrations are append-only and 100% idempotent.
+2. **Seed Dynamic Defaults:** From Admin → **الخزائن والأصول**, click initialization (or run `seed_default_treasuries_and_payment_methods(restaurant_id)`) to seed default treasuries (`1110`, `1111`, `1120`) and payment methods without hardcoding.
+3. **Static Hosting (Cloudflare Pages / Netlify):** Deploy static assets (`index.html`, `admin.html`, `js/`, `assets/`, `_headers`) — zero build step, zero external CDNs, strict CSP enforced via `_headers`.
+4. **Post-Deploy Verification:** Sign in as `owner`, open **التقارير المالية → المطابقة الصفرية (`0.000`)**, and run **تشغيل التدقيق الشامل (`run_exact_reconciliation_audit`)** to confirm `12/12` axes at `0.000` variance.
+5. **Rollback Plan:** If needed, revert frontend to tag `v7.8.0-pre-v8-accounting`; all `v8.0` migrations preserve backwards-compatible v7.x RPC overloads.
+
+---
+
 # Orbit Boutique Women — v8.0.0 P5 Handoff (STOP-Gate Reached)
 
 - **Active Release Track:** `v8.0.0-accounting-erp`

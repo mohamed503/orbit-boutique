@@ -57,13 +57,75 @@
     { id: 'catalog', label: 'الكتالوج والمنتجات', icon: 'package', desc: 'إدارة منتجات متعددة، الخصائص والخيارات، كود الصنف والباركود التلقائي، والاستثناءات' },
     { id: 'purchases', label: 'المشتريات والموردون', icon: 'truck', desc: 'فواتير الشراء، رسملة الشحن والمتوسط المتحرك (IAS 2)، سداد الموردين، وبضاعة أول المدة' },
     { id: 'inventory', label: 'المخزون والجرد', icon: 'clipboard-list', desc: 'كرت الصنف وحركة المخزون بالتكلفة المتوسطة، والجرد الفعلي وتسويات العجز والفائض' },
-    { id: 'reports', label: 'التقارير المالية', icon: 'file-spreadsheet', desc: 'ميزان المراجعة، الأستاذ العام، قائمة الدخل (P&L)، الميزانية العمومية، والمطابقة الثلاثية' },
+    { id: 'reports', label: 'التقارير المالية', icon: 'file-spreadsheet', desc: 'ميزان المراجعة، الأستاذ العام، قائمة الدخل (P&L)، الميزانية العمومية، والمطابقة الصفرية (12 محوراً) وأعمار الذمم' },
+    { id: 'treasuries', label: 'الخزائن والأصول', icon: 'landmark', desc: 'إدارة الخزائن وطرق الدفع الديناميكية، التحويلات، تسوية المقاصة (1129)، الأصول الثابتة (IAS 16)، والمصاريف المستحقة (2130)' },
     { id: 'shipping', label: 'الشحن وعهدة المناديب', icon: 'truck', desc: 'مناطق التوصيل، المناديب، وتصفية عهدة الدفع عند الاستلام' },
     { id: 'returns', label: 'المرتجعات والاستبدال', icon: 'rotate-ccw', desc: 'مرتجع جزئي أو استبدال مقاس مع إعادة المخزون وسجل التدقيق' },
     { id: 'campaigns', label: 'الكوبونات والعروض', icon: 'ticket-percent', desc: 'أكواد خصم بنسبة أو مبلغ ثابت أو توصيل مجاني' },
     { id: 'appearance', label: 'مظهر الواجهة', icon: 'sparkles', desc: 'تعديل النمط السينمائي (Runway / Arch / Dive) وعناوين الواجهة' },
     { id: 'system', label: 'الربط السحابي والأمان', icon: 'cloud-cog', desc: 'إعدادات Supabase، واتساب، سجل التدقيق، والنسخ الاحتياطي' }
   ];
+
+  const DELIVERY_FEE_MODE_LABELS = {
+    store_revenue: 'إيراد للمتجر (4120)',
+    third_party_courier: 'تحصيل لحساب شركة توصيل (2140)',
+    store_absorbed: 'التوصيل على حساب المتجر (5260)'
+  };
+
+  function buildDynamicPaymentOptions(selectedVal, includeExtras) {
+    const methods = (storeState.paymentMethods || []).filter((m) => m && m.is_active !== false);
+    const extras = includeExtras || [];
+    const baseOpts = methods.length
+      ? methods.map((m) => {
+          const val = String(m.id || m.code || '');
+          const sel = String(selectedVal || '') === val ? 'selected' : '';
+          const feeTxt = Number(m.fee_rate_pct || 0) > 0 ? ` — عمولة ${Number(m.fee_rate_pct).toFixed(2)}%` : '';
+          return `<option value="${escapeHtml(val)}" data-code="${escapeHtml(m.code || '')}" data-treasury-id="${escapeHtml(m.default_treasury_id || '')}" ${sel}>${escapeHtml(m.name_ar || m.name_en || m.code)}${feeTxt}</option>`;
+        }).join('')
+      : `<option value="cash" data-code="cash" ${selectedVal === 'cash' ? 'selected' : ''}>نقداً — الصندوق (1110)</option><option value="bank" data-code="bank" ${selectedVal === 'bank' ? 'selected' : ''}>تحويل مصرفي / تداول (1120)</option>`;
+    const extraHtml = extras.map((ex) => {
+      const sel = String(selectedVal || '') === ex.value ? 'selected' : '';
+      return `<option value="${escapeHtml(ex.value)}" data-code="${escapeHtml(ex.code || ex.value)}" ${sel}>${escapeHtml(ex.label)}</option>`;
+    }).join('');
+    return baseOpts + extraHtml;
+  }
+
+  function buildDynamicTreasuryOptions(selectedId, filterType) {
+    let list = (storeState.treasuries || []).filter((t) => t && t.is_active !== false);
+    if (filterType) list = list.filter((t) => t.treasury_type === filterType);
+    if (!list.length) list = (storeState.treasuries || []).filter((t) => t && t.is_active !== false);
+    if (!list.length) {
+      return '<option value="">الصندوق الرئيسي (1110) — افتراضي</option>';
+    }
+    return list.map((t) => {
+      const sel = String(selectedId || '') === String(t.id) ? 'selected' : '';
+      return `<option value="${escapeHtml(t.id)}" ${sel}>${escapeHtml(t.name_ar || t.name_en || t.code)} (${escapeHtml(t.gl_account_code || '1110')})</option>`;
+    }).join('');
+  }
+
+  function resolvePaymentSelection(rawVal) {
+    const methods = (storeState.paymentMethods || []).filter((m) => m && m.is_active !== false);
+    const found = methods.find((m) => String(m.id) === String(rawVal) || String(m.code) === String(rawVal));
+    if (found) {
+      const code = String(found.code || '').toLowerCase();
+      const channel = (code === 'cash' || code.includes('cash') || found.method_type === 'cash')
+        ? 'cash'
+        : ((code === 'cod' || found.method_type === 'cod') ? 'cod' : 'bank');
+      return {
+        payment_method_id: isUuid(found.id) ? found.id : null,
+        treasury_id: isUuid(found.default_treasury_id) ? found.default_treasury_id : null,
+        legacy_method: channel,
+        label: found.name_ar || found.code || channel
+      };
+    }
+    const v = String(rawVal || 'cash').toLowerCase();
+    return {
+      payment_method_id: null,
+      treasury_id: null,
+      legacy_method: v === 'wallet' ? 'wallet' : (v === 'cod' ? 'cod' : (v === 'bank' ? 'bank' : 'cash')),
+      label: v
+    };
+  }
 
   const STATUS_FLOW = ['pending', 'confirmed', 'preparing', 'shipped', 'delivered'];
   const STATUS_META = {
@@ -489,9 +551,16 @@
       storeState.variants = b.variants;
     }
     if (hasKey('deliveryZones') && Array.isArray(b.deliveryZones)) {
-      storeState.deliveryZones = b.deliveryZones.map((z) => ({
-        id: z.id, name: z.name, fee: Number(z.delivery_fee ?? z.fee ?? 0), free_above: Number(z.free_threshold ?? z.free_delivery_threshold ?? 0)
+      const mappedZones = b.deliveryZones.map((z) => ({
+        id: z.id,
+        name: z.name,
+        fee: Number(z.delivery_fee ?? z.fee ?? 0),
+        free_above: Number(z.free_threshold ?? z.free_delivery_threshold ?? 0),
+        delivery_fee_mode: z.delivery_fee_mode || 'store_revenue',
+        courier_cost: Number(z.courier_cost || 0)
       }));
+      storeState.deliveryZones = mappedZones;
+      if (mappedZones.length) storeState.zones = mappedZones;
     }
     if (hasKey('couriers') && Array.isArray(b.couriers)) {
       storeState.couriers = b.couriers.map((c) => ({
@@ -507,8 +576,17 @@
     }
     if (hasKey('expenses') && Array.isArray(b.expenses)) {
       storeState.expenses = b.expenses.map((e) => ({
-        id: e.id, title: e.note || e.description || e.category || 'مصروف', amount: Number(e.amount || 0),
-        date: e.expense_date || (e.created_at || '').slice(0, 10), payment_method: e.payment_method || 'cash'
+        id: e.id,
+        title: e.note || e.description || e.category || 'مصروف',
+        category: e.category || 'مصروفات عامة',
+        amount: Number(e.amount || 0),
+        date: e.expense_date || (e.created_at || '').slice(0, 10),
+        payment_method: e.payment_method || 'cash',
+        payment_method_id: e.payment_method_id || null,
+        treasury_id: e.treasury_id || null,
+        is_accrued: Boolean(e.is_accrued),
+        settled_amount: Number(e.settled_amount || 0),
+        vendor_name: e.vendor_name || ''
       }));
     }
     if (hasKey('suppliers') && Array.isArray(b.suppliers)) storeState.suppliers = b.suppliers;
@@ -520,6 +598,15 @@
         full_name: s.display_name || s.full_name || '—'
       }));
     }
+    if (hasKey('treasuries') && Array.isArray(b.treasuries)) storeState.treasuries = b.treasuries;
+    if (hasKey('paymentMethods') && Array.isArray(b.paymentMethods)) storeState.paymentMethods = b.paymentMethods;
+    if (hasKey('treasuryTransfers') && Array.isArray(b.treasuryTransfers)) storeState.treasuryTransfers = b.treasuryTransfers;
+    if (hasKey('supplierAdvances') && Array.isArray(b.supplierAdvances)) storeState.supplierAdvances = b.supplierAdvances;
+    if (hasKey('purchaseLandedCosts') && Array.isArray(b.purchaseLandedCosts)) storeState.purchaseLandedCosts = b.purchaseLandedCosts;
+    if (hasKey('cashierShifts') && Array.isArray(b.cashierShifts)) storeState.cashierShifts = b.cashierShifts;
+    if (hasKey('customerWallets') && Array.isArray(b.customerWallets)) storeState.customerWallets = b.customerWallets;
+    if (hasKey('fixedAssets') && Array.isArray(b.fixedAssets)) storeState.fixedAssets = b.fixedAssets;
+    if (hasKey('nrvWritedowns') && Array.isArray(b.nrvWritedowns)) storeState.nrvWritedowns = b.nrvWritedowns;
 
     loadedKeys.forEach((k) => {
       uiState._hydratedKeys.add(k);
@@ -1154,8 +1241,64 @@
       </div>
     `).join('') : '';
 
+    const openShift = (storeState.cashierShifts || []).find((s) => s.status === 'open') || null;
+    const shiftCardHtml = `
+      <div class="card stack" id="cashierShiftCard" style="border-color:rgba(16,185,129,0.35);">
+        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+          <div>
+            <strong>وردية الكاشير وإغلاق Z-Report (1111 → 1110)</strong>
+            <div style="font-size:11.5px; color:var(--muted);">
+              ${openShift
+                ? `وردية مفتوحة: <strong class="mono">${escapeHtml(openShift.shift_number || openShift.id)}</strong> — الكاشير: ${escapeHtml(openShift.cashier_name || '—')} · عهدة افتتاحية: <strong class="mono">${fmt(openShift.opening_float || 0)} د.ل</strong>`
+                : 'لا توجد وردية مفتوحة حالياً — افتح وردية لربط مبيعات الصندوق (1111) وإقفال Z-Report.'}
+            </div>
+          </div>
+          <span class="pill ${openShift ? 'pill-ok' : 'pill-warn'}">${openShift ? 'وردية مفتوحة' : 'مغلقة'}</span>
+        </div>
+        ${openShift ? `
+          <div class="grid-3">
+            <div>
+              <label class="field-label">النقد المعدود فعلياً (د.ل)</label>
+              <input id="shiftCountedCashInp" type="number" min="0" step="0.001" class="inp mono" placeholder="0.000" />
+            </div>
+            <div>
+              <label class="field-label">العهدة المبقاة بالدرج (د.ل)</label>
+              <input id="shiftRetainedFloatInp" type="number" min="0" step="0.001" value="${Number(openShift.opening_float || 0).toFixed(3)}" class="inp mono" />
+            </div>
+            <div>
+              <label class="field-label">خزينة التوريد (Sweep 1110)</label>
+              <select id="shiftSweepTreasurySel" class="inp">${buildDynamicTreasuryOptions('', 'cash_vault')}</select>
+            </div>
+          </div>
+          <div class="row-wrap" style="gap:8px; align-items:center;">
+            <input id="shiftReceivedByInp" class="inp" style="flex:1; min-width:160px;" placeholder="اسم المستلم (المدير / أمين الخزينة)" />
+            <button type="button" id="closeCashierShiftBtn" data-shift-id="${escapeHtml(openShift.id)}" class="btn-accent btn-sm">إغلاق الوردية وترحيل Z-Report</button>
+          </div>
+        ` : `
+          <div class="grid-3">
+            <div>
+              <label class="field-label">اسم الكاشير</label>
+              <input id="shiftCashierNameInp" class="inp" value="${escapeHtml(uiState.staffName || '')}" placeholder="اسم الكاشير" />
+            </div>
+            <div>
+              <label class="field-label">العهدة الافتتاحية (د.ل)</label>
+              <input id="shiftOpeningFloatInp" type="number" min="0" step="0.001" value="0.000" class="inp mono" />
+            </div>
+            <div>
+              <label class="field-label">درج الصندوق (1111)</label>
+              <select id="shiftDrawerTreasurySel" class="inp">${buildDynamicTreasuryOptions('', 'cash_drawer')}</select>
+            </div>
+          </div>
+          <div>
+            <button type="button" id="openCashierShiftBtn" class="btn-accent btn-sm">فتح وردية كاشير جديدة</button>
+          </div>
+        `}
+      </div>
+    `;
+
     return `
       <div class="stack">
+        ${shiftCardHtml}
         ${toolbar}
         ${ordersErrorBanner}
         ${pagerBar}
@@ -1199,7 +1342,7 @@
                 <details class="ord-more-menu">
                   <summary class="btn-ghost" title="إجراءات إضافية" aria-label="إجراءات إضافية">⋮</summary>
                   <div class="ord-more-panel">
-                    ${!o.invoice_number ? `<button type="button" data-post-ord="${o.id}" class="btn-ghost btn-sm">ترحيل الفاتورة محاسبياً</button>` : ''}
+                    ${!o.invoice_number ? `<button type="button" data-post-ord="${o.id}" class="btn-ghost btn-sm">ترحيل الفاتورة محاسبياً</button><button type="button" data-post-split-ord="${o.id}" class="btn-ghost btn-sm">ترحيل بدفع مقسّم / أوضاع التوصيل</button>` : ''}
                     <select data-assign-courier="${o.id}" class="inp" style="width:auto; min-height:44px; font-size:12px" title="تعيين مندوب التوصيل">
                       <option value="">— تعيين مندوب —</option>
                       ${(storeState.couriers || []).map((c) => `<option value="${c.id}" ${o.courier_id === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
@@ -1540,10 +1683,15 @@
         <div class="card stack">
           <div class="row-between">
             <strong>المناديب وتصفية عهدة التحصيل (COD)</strong>
-            <select id="codSettleMethodSel" class="inp" style="width:auto; min-height:36px; font-size:12px">
-              <option value="cash">إيداع بالصندوق (كاش)</option>
-              <option value="bank">إيداع بالمصرف / تداول</option>
-            </select>
+            <div class="row-wrap" style="gap:8px; align-items:center;">
+              <select id="codSettleMethodSel" class="inp" style="width:auto; min-height:36px; font-size:12px">
+                ${buildDynamicPaymentOptions('cash')}
+              </select>
+              <label class="row-wrap" style="font-size:11.5px; cursor:pointer; gap:4px;">
+                <input id="codDeductCourierPayableChk" type="checkbox" />
+                <span>خصم مستحقات شركة التوصيل (2140)</span>
+              </label>
+            </div>
           </div>
           ${storeState.couriers.map((c) => {
             const cOrders = (storeState.orders || []).filter((o) =>
@@ -1596,18 +1744,31 @@
         </div>
 
         <div class="card stack">
-          <strong>مناطق التوصيل</strong>
-          ${storeState.zones.map((z) => `
-            <div class="s2 row-between" style="font-size:12.5px">
-              <span>${escapeHtml(z.name)}</span>
+          <strong>مناطق التوصيل وأوضاع رسوم التوصيل (v8.0)</strong>
+          ${storeState.zones.map((z) => {
+            const modeKey = z.delivery_fee_mode || 'store_revenue';
+            const modeLabel = DELIVERY_FEE_MODE_LABELS[modeKey] || modeKey;
+            return `
+            <div class="s2 row-between" style="font-size:12.5px; gap:8px; flex-wrap:wrap;">
+              <div>
+                <strong>${escapeHtml(z.name)}</strong>
+                <div style="font-size:11px; color:var(--muted);">${escapeHtml(modeLabel)}${Number(z.courier_cost || 0) > 0 ? ` · تكلفة المندوب: ${fmt(z.courier_cost)} د.ل` : ''}</div>
+              </div>
               <strong class="mono" style="color:var(--accent)">${fmt(z.fee)} د.ل</strong>
             </div>
-          `).join('')}
-          <div class="row-wrap">
-            <input id="zNameInp" class="inp" style="flex:1" placeholder="اسم المنطقة" />
-            <input id="zFeeInp" type="number" min="0" class="inp" style="width:90px" placeholder="السعر" />
-            <button type="button" id="addZoneBtn" class="btn-accent">إضافة</button>
+          `;
+          }).join('')}
+          <div class="grid-2">
+            <input id="zNameInp" class="inp" placeholder="اسم المنطقة" />
+            <input id="zFeeInp" type="number" min="0" step="0.001" class="inp mono" placeholder="رسوم الزبونة (د.ل)" />
+            <select id="zModeSel" class="inp">
+              <option value="store_revenue">${DELIVERY_FEE_MODE_LABELS.store_revenue}</option>
+              <option value="third_party_courier">${DELIVERY_FEE_MODE_LABELS.third_party_courier}</option>
+              <option value="store_absorbed">${DELIVERY_FEE_MODE_LABELS.store_absorbed}</option>
+            </select>
+            <input id="zCourierCostInp" type="number" min="0" step="0.001" value="0.000" class="inp mono" placeholder="تكلفة شركة التوصيل (د.ل)" />
           </div>
+          <button type="button" id="addZoneBtn" class="btn-accent">إضافة منطقة توصيل</button>
         </div>
       </div>
     `;
@@ -1662,28 +1823,81 @@
               </div>
             ` : ''}
           </div>
-          <div class="grid-2">
+          <div class="grid-3">
             <div>
-              <label class="field-label">طريقة التسوية المالية</label>
+              <label class="field-label">حالة القطعة المرتجعة (IAS 2)</label>
+              <select id="retConditionSel" class="inp">
+                <option value="restockable">سليمة — إعادة للمخزون (1160)</option>
+                <option value="damaged">تالفة — إثبات خسارة تالف (5280)</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label">طريقة التسوية المالية (ديناميكية)</label>
               <select id="retRefundMethodSel" class="inp">
-                <option value="cash">رد نقدي من الصندوق</option>
-                <option value="bank">رد بتحويل مصرفي</option>
-                <option value="cod">تسوية على عهدة المندوب (COD)</option>
+                ${buildDynamicPaymentOptions('cash', [
+                  { value: 'wallet', code: 'wallet', label: 'إيداع بمحفظة الزبونة (2125)' },
+                  { value: 'cod', code: 'cod', label: 'تسوية على عهدة المندوب (COD)' }
+                ])}
               </select>
             </div>
             <div>
               <label class="field-label">سبب المرتجع أو الاستبدال</label>
-              <input id="retReasonInp" class="inp" placeholder="مثال: مقاس غير مناسب / تبديل لون" value="من لوحة التحكم" />
+              <input id="retReasonInp" class="inp" placeholder="مثال: مقاس غير مناسب / تالف" value="من لوحة التحكم" />
             </div>
           </div>
           <label class="row-wrap" style="font-size:12.5px; cursor:pointer">
             <input id="retRestockChk" type="checkbox" checked />
-            <span>إعادة القطعة المرتجعة إلى المخزون تلقائياً</span>
+            <span>إعادة القطعة السليمة إلى المخزون تلقائياً (تُعطّل تلقائياً للتالف)</span>
           </label>
           <div>
             <button type="button" id="execRetBtn" class="btn-accent">تنفيذ العملية وتوثيقها في سجل التدقيق</button>
           </div>
         ` : '<div style="font-size:12.5px; color:var(--muted)">لا توجد بنود طلبات متاحة للإرجاع.</div>'}
+      </div>
+
+      <div class="card stack">
+        <strong>محفظة الزبونات — رصيد دائن (GL 2125)</strong>
+        <div class="grid-2">
+          <div>
+            <label class="field-label">رقم هاتف الزبونة</label>
+            <input id="walletPhoneInp" class="inp mono" placeholder="091xxxxxxx" />
+          </div>
+          <div>
+            <label class="field-label">نوع الحركة</label>
+            <select id="walletModeSel" class="inp">
+              <option value="cash_refund">صرف الرصيد للزبونة (نقدي/مصرفي)</option>
+              <option value="order_redemption">استخدام الرصيد لسداد طلب</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label">المبلغ (د.ل)</label>
+            <input id="walletAmtInp" type="number" min="0.001" step="0.001" class="inp mono" placeholder="0.000" />
+          </div>
+          <div>
+            <label class="field-label">طريقة الصرف / الخزينة</label>
+            <select id="walletPayMethodSel" class="inp">${buildDynamicPaymentOptions('cash')}</select>
+          </div>
+        </div>
+        <div class="row-wrap" style="gap:8px; align-items:center;">
+          <input id="walletOrderIdInp" class="inp mono" style="flex:1;" placeholder="معرّف الطلب UUID (عند استخدام الرصيد لطلب فقط)" />
+          <button type="button" id="execWalletBtn" class="btn-accent btn-sm">تنفيذ حركة المحفظة (2125)</button>
+        </div>
+        ${(storeState.customerWallets || []).length ? `
+          <div class="table-wrap">
+            <table class="tbl">
+              <thead><tr><th>الزبونة</th><th>الهاتف</th><th class="num">الرصيد المتاح (د.ل)</th></tr></thead>
+              <tbody>
+                ${(storeState.customerWallets || []).slice(0, 12).map((w) => `
+                  <tr>
+                    <td>${escapeHtml(w.customer_name || '—')}</td>
+                    <td class="mono">${escapeHtml(w.customer_phone || '—')}</td>
+                    <td class="num mono"><strong>${fmt(w.balance || 0)}</strong></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : '<div style="font-size:12px; color:var(--muted);">لا توجد أرصدة محافظ زبونات مسجلة حالياً.</div>'}
       </div>
 
       <div class="card stack">
@@ -2424,6 +2638,198 @@
           renderAll();
         }));
       });
+      const openShiftBtn = document.getElementById('openCashierShiftBtn');
+      if (openShiftBtn) openShiftBtn.addEventListener('click', () => _guard().withButtonLock(openShiftBtn, async () => {
+        const cashier_name = ((document.getElementById('shiftCashierNameInp') && document.getElementById('shiftCashierNameInp').value) || '').trim() || 'كاشير';
+        const opening_float = Number(Number((document.getElementById('shiftOpeningFloatInp') && document.getElementById('shiftOpeningFloatInp').value) || 0).toFixed(3));
+        const drawerIdRaw = (document.getElementById('shiftDrawerTreasurySel') && document.getElementById('shiftDrawerTreasurySel').value) || '';
+        const drawer_treasury_id = isUuid(drawerIdRaw) ? drawerIdRaw : null;
+        if (isCloudStaff() && Supabase && typeof Supabase.openCashierShift === 'function') {
+          try {
+            const scope = `open-shift:${cashier_name}:${opening_float}:${new Date().toISOString().slice(0, 10)}`;
+            await Supabase.openCashierShift({
+              restaurant_id: uiState.restaurantId,
+              cashier_name,
+              opening_float,
+              drawer_treasury_id,
+              idempotency_key: _guard().getActionIdempotencyKey(scope, 'shift_open')
+            });
+            _guard().clearActionIdempotencyKey(scope);
+            await hydrateAdminFromCloud({ keys: ['cashierShifts', 'treasuries'] });
+            toast('✓ تم فتح وردية الكاشير بنجاح');
+            renderAll();
+          } catch (err) {
+            toast('⚠ ' + (err.message || 'تعذر فتح الوردية سحابياً'));
+          }
+          return;
+        }
+        storeState.cashierShifts = storeState.cashierShifts || [];
+        storeState.cashierShifts.unshift({
+          id: 'shift_' + Date.now(),
+          shift_number: 'SHF-' + String(storeState.cashierShifts.length + 1).padStart(4, '0'),
+          cashier_name,
+          opening_float,
+          status: 'open',
+          opened_at: new Date().toISOString()
+        });
+        persist();
+        toast('✓ تم فتح وردية الكاشير محلياً');
+        renderAll();
+      }));
+
+      const closeShiftBtn = document.getElementById('closeCashierShiftBtn');
+      if (closeShiftBtn) closeShiftBtn.addEventListener('click', () => _guard().withButtonLock(closeShiftBtn, async () => {
+        const shiftId = closeShiftBtn.dataset.shiftId;
+        const counted_cash = Number(Number((document.getElementById('shiftCountedCashInp') && document.getElementById('shiftCountedCashInp').value) || 0).toFixed(3));
+        const closing_float_retained = Number(Number((document.getElementById('shiftRetainedFloatInp') && document.getElementById('shiftRetainedFloatInp').value) || 0).toFixed(3));
+        const sweepRaw = (document.getElementById('shiftSweepTreasurySel') && document.getElementById('shiftSweepTreasurySel').value) || '';
+        const sweep_treasury_id = isUuid(sweepRaw) ? sweepRaw : null;
+        const received_by_name = ((document.getElementById('shiftReceivedByInp') && document.getElementById('shiftReceivedByInp').value) || '').trim();
+        if (isCloudStaff() && isUuid(shiftId) && Supabase && typeof Supabase.closeCashierShift === 'function') {
+          try {
+            const scope = `close-shift:${shiftId}:${counted_cash}:${closing_float_retained}`;
+            const res = await Supabase.closeCashierShift({
+              shift_id: shiftId,
+              counted_cash,
+              closing_float_retained,
+              sweep_treasury_id,
+              received_by_name,
+              idempotency_key: _guard().getActionIdempotencyKey(scope, 'shift_close')
+            });
+            _guard().clearActionIdempotencyKey(scope);
+            await hydrateAdminFromCloud({ keys: ['cashierShifts', 'treasuries'] });
+            const diffTxt = res && res.variance != null ? ` (الفرق: ${fmt(res.variance)} د.ل)` : '';
+            toast(`✓ تم إغلاق الوردية وترحيل Z-Report بنجاح${diffTxt}`);
+            renderAll();
+          } catch (err) {
+            toast('⚠ ' + (err.message || 'تعذر إغلاق الوردية سحابياً'));
+          }
+          return;
+        }
+        const sh = (storeState.cashierShifts || []).find((s) => s.id === shiftId);
+        if (sh) {
+          sh.status = 'closed';
+          sh.counted_cash = counted_cash;
+          sh.closing_float_retained = closing_float_retained;
+          sh.closed_at = new Date().toISOString();
+          persist();
+          toast('✓ تم إغلاق الوردية محلياً');
+          renderAll();
+        }
+      }));
+
+      document.querySelectorAll('[data-post-split-ord]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const ord = (storeState.orders || []).find((o) => o.id === btn.dataset.postSplitOrd);
+          if (!ord || ord.invoice_number) return;
+          const netDue = Math.max(0, Number((Number(ord.total || 0) - Number(ord.deposit_paid || 0)).toFixed(3)));
+          const openShift = (storeState.cashierShifts || []).find((s) => s.status === 'open') || null;
+          let modal = document.getElementById('splitPostOrderModal');
+          if (!modal) {
+            modal = document.createElement('div');
+            modal.id = 'splitPostOrderModal';
+            modal.className = 'modal-backdrop hidden';
+            document.body.appendChild(modal);
+          }
+          modal.innerHTML = `
+            <div class="card modal-card stack">
+              <div class="row-between">
+                <strong>ترحيل فاتورة ${escapeHtml(ord.order_number)} — دفع مقسّم وأوضاع التوصيل</strong>
+                <button type="button" id="closeSplitPostBtn" class="btn-ghost btn-sm">إغلاق</button>
+              </div>
+              <div class="s2 mono" style="font-size:12px;">إجمالي الطلب: ${fmt(ord.total)} د.ل · العربون: ${fmt(ord.deposit_paid || 0)} د.ل · الصافي المطلوب: <strong>${fmt(netDue)} د.ل</strong></div>
+              <div class="grid-2">
+                <div>
+                  <label class="field-label">طريقة الدفع الأولى</label>
+                  <select id="splitPm1Sel" class="inp">${buildDynamicPaymentOptions('', [{ value: 'cod', code: 'cod', label: 'الدفع عند الاستلام (عهدة مندوب 1130)' }, { value: 'ar', code: 'ar', label: 'ذمم عملاء / آجل (1140)' }])}</select>
+                </div>
+                <div>
+                  <label class="field-label">المبلغ الأول (د.ل)</label>
+                  <input id="splitAmt1Inp" type="number" min="0" step="0.001" value="${netDue.toFixed(3)}" class="inp mono" />
+                </div>
+                <div>
+                  <label class="field-label">طريقة الدفع الثانية (اختياري للدفع المقسّم)</label>
+                  <select id="splitPm2Sel" class="inp"><option value="">— بدون تقسيم —</option>${buildDynamicPaymentOptions('', [{ value: 'ar', code: 'ar', label: 'ذمم عملاء / آجل (1140)' }])}</select>
+                </div>
+                <div>
+                  <label class="field-label">المبلغ الثاني (د.ل)</label>
+                  <input id="splitAmt2Inp" type="number" min="0" step="0.001" value="0.000" class="inp mono" />
+                </div>
+              </div>
+              <div class="grid-2">
+                <div>
+                  <label class="field-label">وضع رسوم التوصيل (v8.0)</label>
+                  <select id="splitDeliveryModeSel" class="inp">
+                    <option value="store_revenue">${DELIVERY_FEE_MODE_LABELS.store_revenue}</option>
+                    <option value="third_party_courier">${DELIVERY_FEE_MODE_LABELS.third_party_courier}</option>
+                    <option value="store_absorbed">${DELIVERY_FEE_MODE_LABELS.store_absorbed}</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="field-label">تكلفة شركة التوصيل الفعلية (د.ل)</label>
+                  <input id="splitCourierCostInp" type="number" min="0" step="0.001" value="${Number(ord.shipping || 0).toFixed(3)}" class="inp mono" />
+                </div>
+              </div>
+              <div class="row-wrap" style="justify-content:flex-end; gap:8px;">
+                <button type="button" id="confirmSplitPostBtn" class="btn-accent">ترحيل القيد المحاسبي</button>
+              </div>
+            </div>
+          `;
+          modal.classList.remove('hidden');
+          const closeMod = () => modal.classList.add('hidden');
+          document.getElementById('closeSplitPostBtn').addEventListener('click', closeMod);
+          const confirmBtn = document.getElementById('confirmSplitPostBtn');
+          confirmBtn.addEventListener('click', () => _guard().withButtonLock(confirmBtn, async () => {
+            const pm1Val = document.getElementById('splitPm1Sel').value;
+            const amt1 = Number(Number(document.getElementById('splitAmt1Inp').value || 0).toFixed(3));
+            const pm2Val = document.getElementById('splitPm2Sel').value;
+            const amt2 = Number(Number(document.getElementById('splitAmt2Inp').value || 0).toFixed(3));
+            const delivery_fee_mode = document.getElementById('splitDeliveryModeSel').value || 'store_revenue';
+            const courier_delivery_cost = Number(Number(document.getElementById('splitCourierCostInp').value || 0).toFixed(3));
+            const payments = [];
+            if (amt1 > 0) {
+              const r1 = resolvePaymentSelection(pm1Val);
+              payments.push({
+                payment_method_id: r1.payment_method_id,
+                treasury_id: r1.treasury_id,
+                channel: pm1Val === 'ar' ? 'ar' : r1.legacy_method,
+                amount: amt1
+              });
+            }
+            if (pm2Val && amt2 > 0) {
+              const r2 = resolvePaymentSelection(pm2Val);
+              payments.push({
+                payment_method_id: r2.payment_method_id,
+                treasury_id: r2.treasury_id,
+                channel: pm2Val === 'ar' ? 'ar' : r2.legacy_method,
+                amount: amt2
+              });
+            }
+            let invNo = `INV-${new Date().getFullYear()}-${String((storeState.orders.filter((x) => x.invoice_number).length) + 1).padStart(6, '0')}`;
+            if (uiState.authMode === 'cloud') {
+              if (!Supabase || !isUuid(ord.id)) return toast('⚠ معرف الطلب غير متزامن (UUID)');
+              try {
+                const res = await Supabase.postOrderSaleAccounting(ord.id, null, ord.payment_method || null, {
+                  payments: payments.length ? payments : null,
+                  delivery_fee_mode,
+                  courier_delivery_cost,
+                  shift_id: (openShift && isUuid(openShift.id)) ? openShift.id : null
+                });
+                if (res && res.invoice_number) invNo = res.invoice_number;
+              } catch (err) {
+                return toast('⚠ ' + (err.message || 'تعذر ترحيل الفاتورة سحابياً'));
+              }
+            }
+            ord.invoice_number = invNo;
+            ord.delivery_fee_mode = delivery_fee_mode;
+            closeMod();
+            persist();
+            toast(`✓ تم ترحيل الفاتورة ${invNo} (${DELIVERY_FEE_MODE_LABELS[delivery_fee_mode] || delivery_fee_mode})`);
+            renderAll();
+          }));
+        });
+      });
+
       const op = document.getElementById('ordPrevBtn');
       if (op) op.addEventListener('click', () => { loadOrdersPage(Math.max(0, (uiState.ordersPage || 0) - 1)); });
       const on = document.getElementById('ordNextBtn');
@@ -3237,13 +3643,18 @@
                 _guard().clearActionIdempotencyKey(bankScope);
               } else {
                 const courierOrderIds = validOrders.map((o) => o.id);
-                const channel = payMethod === 'bank' ? 'bank' : 'cash';
+                const resolvedCodPm = resolvePaymentSelection(payMethod);
+                const channel = resolvedCodPm.legacy_method === 'bank' ? 'bank' : 'cash';
+                const deductCourierPayable = Boolean(document.getElementById('codDeductCourierPayableChk') && document.getElementById('codDeductCourierPayableChk').checked);
                 const idemScope = `cod_settle:${c.id}:${channel}:${courierOrderIds.slice().sort().join(',')}`;
                 await Supabase.settleCourierCodAccounting({
                   restaurant_id: uiState.restaurantId,
                   courier_id: c.id,
                   order_ids: courierOrderIds,
                   payment_method: channel,
+                  payment_method_id: resolvedCodPm.payment_method_id,
+                  treasury_id: resolvedCodPm.treasury_id,
+                  deduct_courier_payable: deductCourierPayable,
                   notes: `تصفية عهدة ${c.name}${splitNote}`,
                   idempotency_key: _guard().getActionIdempotencyKey(idemScope, 'cod')
                 });
@@ -3301,7 +3712,9 @@
       const az = document.getElementById('addZoneBtn');
       if (az) az.addEventListener('click', () => _guard().withButtonLock(az, async () => {
         const name = document.getElementById('zNameInp').value.trim();
-        const fee = Number(document.getElementById('zFeeInp').value || 0);
+        const fee = Number(Number(document.getElementById('zFeeInp').value || 0).toFixed(3));
+        const delivery_fee_mode = (document.getElementById('zModeSel') && document.getElementById('zModeSel').value) || 'store_revenue';
+        const courier_cost = Number(Number((document.getElementById('zCourierCostInp') && document.getElementById('zCourierCostInp').value) || 0).toFixed(3));
         if (!name) { toast('أدخل اسم المنطقة'); return; }
         if (isCloudStaff()) {
           try {
@@ -3309,6 +3722,8 @@
               restaurant_id: uiState.restaurantId,
               name,
               fee,
+              delivery_fee_mode,
+              courier_cost,
               is_active: true
             });
             await hydrateAdminFromCloud();
@@ -3319,7 +3734,7 @@
           }
           return;
         }
-        storeState.zones.push({ id: 'z' + Date.now(), name, fee, eta: 'حسب المندوب' });
+        storeState.zones.push({ id: 'z' + Date.now(), name, fee, delivery_fee_mode, courier_cost, eta: 'حسب المندوب' });
         persist(); toast('✓ تمت إضافة منطقة التوصيل'); renderAll();
       }));
     } else if (uiState.tab === 'returns') {
@@ -3330,15 +3745,26 @@
         syncExcVis();
         modeSel.addEventListener('change', syncExcVis);
       }
+      const condSel = document.getElementById('retConditionSel');
+      const restockChk = document.getElementById('retRestockChk');
+      if (condSel && restockChk) {
+        condSel.addEventListener('change', () => {
+          if (condSel.value === 'damaged') restockChk.checked = false;
+          else restockChk.checked = true;
+        });
+      }
       const btn = document.getElementById('execRetBtn');
       if (btn) btn.addEventListener('click', () => _guard().withButtonLock(btn, async () => {
         const itemId = document.getElementById('retItemSel').value;
         const mode = document.getElementById('retModeSel').value;
         const qty = Number(document.getElementById('retQtyInp').value || 1);
-        const restock = document.getElementById('retRestockChk').checked;
+        const item_condition = (document.getElementById('retConditionSel') && document.getElementById('retConditionSel').value) || 'restockable';
+        const restock = item_condition === 'damaged' ? false : Boolean(document.getElementById('retRestockChk').checked);
         const excEl = document.getElementById('retExcVarSel');
         const exchangeVarId = excEl ? excEl.value : null;
-        const refundMethod = (document.getElementById('retRefundMethodSel') && document.getElementById('retRefundMethodSel').value) || 'cash';
+        const refundRaw = (document.getElementById('retRefundMethodSel') && document.getElementById('retRefundMethodSel').value) || 'cash';
+        const resolvedRef = resolvePaymentSelection(refundRaw);
+        const refundMethod = refundRaw === 'wallet' ? 'wallet' : (refundRaw === 'cod' ? 'cod' : resolvedRef.legacy_method);
         const reason = (document.getElementById('retReasonInp') && document.getElementById('retReasonInp').value.trim()) || 'من لوحة التحكم';
         if (isCloudStaff() && isUuid(itemId)) {
           try {
@@ -3347,10 +3773,13 @@
               mode,
               qty,
               restock,
+              item_condition,
               exchange_variant_id: mode === 'exchange' ? exchangeVarId : null,
               refund_method: refundMethod,
+              refund_payment_method_id: resolvedRef.payment_method_id,
+              refund_treasury_id: resolvedRef.treasury_id,
               reason,
-              idempotency_key: _guard().getActionIdempotencyKey('ret:' + itemId + ':' + mode + ':' + qty, 'ret')
+              idempotency_key: _guard().getActionIdempotencyKey('ret:' + itemId + ':' + mode + ':' + qty + ':' + item_condition, 'ret')
             });
             _guard().clearActionIdempotencyKey('ret:' + itemId + ':' + mode + ':' + qty);
             await hydrateAdminFromCloud();
@@ -3374,6 +3803,48 @@
           toast(res.mode === 'exchange' ? `✓ تم الاستبدال (فرق السعر: ${fmt(res.price_diff)} د.ل)` : `✓ تم المرتجع بقيمة ${fmt(res.refund_amount)} د.ل`);
           renderAll();
         } catch (e) { toast(e.message); }
+      }));
+
+      const walletBtn = document.getElementById('execWalletBtn');
+      if (walletBtn) walletBtn.addEventListener('click', () => _guard().withButtonLock(walletBtn, async () => {
+        const customer_phone = ((document.getElementById('walletPhoneInp') && document.getElementById('walletPhoneInp').value) || '').trim();
+        const mode = (document.getElementById('walletModeSel') && document.getElementById('walletModeSel').value) || 'cash_refund';
+        const amount = Number(Number((document.getElementById('walletAmtInp') && document.getElementById('walletAmtInp').value) || 0).toFixed(3));
+        const pmRaw = (document.getElementById('walletPayMethodSel') && document.getElementById('walletPayMethodSel').value) || 'cash';
+        const resolvedW = resolvePaymentSelection(pmRaw);
+        const orderIdRaw = ((document.getElementById('walletOrderIdInp') && document.getElementById('walletOrderIdInp').value) || '').trim();
+        if (!customer_phone || amount <= 0) return toast('أدخل رقم هاتف الزبونة ومبلغاً أكبر من الصفر');
+        if (isCloudStaff() && Supabase && typeof Supabase.redeemOrRefundCustomerWallet === 'function') {
+          try {
+            const scope = `wallet:${customer_phone}:${mode}:${amount}`;
+            await Supabase.redeemOrRefundCustomerWallet({
+              restaurant_id: uiState.restaurantId,
+              customer_phone,
+              mode,
+              amount,
+              order_id: isUuid(orderIdRaw) ? orderIdRaw : null,
+              payment_method: resolvedW.legacy_method,
+              payment_method_id: resolvedW.payment_method_id,
+              treasury_id: resolvedW.treasury_id,
+              notes: mode === 'cash_refund' ? 'صرف رصيد محفظة الزبونة' : 'استخدام رصيد محفظة لسداد طلب',
+              idempotency_key: _guard().getActionIdempotencyKey(scope, 'wallet')
+            });
+            _guard().clearActionIdempotencyKey(scope);
+            await hydrateAdminFromCloud({ keys: ['customerWallets'] });
+            toast('✓ تم تنفيذ حركة محفظة الزبونة (2125) سحابياً');
+            renderAll();
+          } catch (err) {
+            toast('⚠ ' + (err.message || 'تعذر تنفيذ حركة المحفظة'));
+          }
+          return;
+        }
+        storeState.customerWallets = storeState.customerWallets || [];
+        const w = storeState.customerWallets.find((x) => x.customer_phone === customer_phone);
+        if (!w || Number(w.balance || 0) < amount) return toast('⚠ رصيد المحفظة غير كافٍ');
+        w.balance = Number((Number(w.balance) - amount).toFixed(3));
+        persist();
+        toast('✓ تم تحديث محفظة الزبونة محلياً');
+        renderAll();
       }));
     } else if (uiState.tab === 'campaigns') {
       const cancelEditBtn = document.getElementById('cancelEditCpBtn');
@@ -3900,6 +4371,10 @@
       b.style.display = canSee ? '' : 'none';
       b.classList.toggle('active', canSee && b.dataset.mob === uiState.tab);
     });
+    document.querySelectorAll('[data-drawer-nav]').forEach((b) => {
+      const canSee = allowedIds.has(b.dataset.drawerNav);
+      b.style.display = canSee ? '' : 'none';
+    });
 
     const viewMap = {
       overview: renderOverview,
@@ -3908,6 +4383,7 @@
       purchases: () => (ErpOps ? ErpOps.renderPurchases(storeState, uiState) : ''),
       inventory: () => (ErpOps ? ErpOps.renderInventory(storeState, uiState) : ''),
       reports: () => (Reports ? Reports.renderReports(storeState, uiState) : ''),
+      treasuries: () => (ErpOps ? ErpOps.renderTreasuries(storeState, uiState) : ''),
       shipping: renderShipping,
       returns: renderReturns,
       campaigns: renderCampaigns,
@@ -3947,7 +4423,7 @@
       retryOrdBtn.addEventListener('click', () => loadOrdersPage(uiState.ordersPage || 0));
     }
     bindEvents();
-    if (ErpOps && (uiState.tab === 'purchases' || uiState.tab === 'inventory')) {
+    if (ErpOps && (uiState.tab === 'purchases' || uiState.tab === 'inventory' || uiState.tab === 'treasuries')) {
       ErpOps.bindEvents({ storeState, uiState, Supabase, isUuid, persist, toast, renderAll });
     }
     if (Reports && uiState.tab === 'reports') {
