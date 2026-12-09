@@ -172,7 +172,22 @@
     const rawSlug = String(input.slug || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
     const id = 'prod_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
     const slug = rawSlug || ('OW-' + String(state.products.length + 1).padStart(2, '0'));
-    const prod = { id, slug, name, base_price: basePrice, default_cost: defaultCost };
+    const prod = {
+      id,
+      slug,
+      name,
+      base_price: basePrice,
+      default_cost: defaultCost,
+      category_id: input.category_id || null,
+      brand_id: input.brand_id || null,
+      show_in_storefront: input.show_in_storefront !== false,
+      is_featured: Boolean(input.is_featured),
+      is_new: input.is_new !== false,
+      is_on_sale: Boolean(input.is_on_sale),
+      fabric_type: String(input.fabric_type || '').trim(),
+      care_instructions: String(input.care_instructions || '').trim(),
+      short_description: String(input.short_description || '').trim()
+    };
     state.products.push(prod);
     state.product = prod;
     state.activeProductId = prod.id;
@@ -315,6 +330,15 @@
     if (rawSlug) prod.slug = rawSlug;
     prod.base_price = Number(basePrice.toFixed(3));
     prod.default_cost = Number(defaultCost.toFixed(3));
+    if (patch && 'category_id' in patch) prod.category_id = patch.category_id || null;
+    if (patch && 'brand_id' in patch) prod.brand_id = patch.brand_id || null;
+    if (patch && 'show_in_storefront' in patch) prod.show_in_storefront = Boolean(patch.show_in_storefront);
+    if (patch && 'is_featured' in patch) prod.is_featured = Boolean(patch.is_featured);
+    if (patch && 'is_new' in patch) prod.is_new = Boolean(patch.is_new);
+    if (patch && 'is_on_sale' in patch) prod.is_on_sale = Boolean(patch.is_on_sale);
+    if (patch && 'fabric_type' in patch) prod.fabric_type = String(patch.fabric_type || '').trim();
+    if (patch && 'care_instructions' in patch) prod.care_instructions = String(patch.care_instructions || '').trim();
+    if (patch && 'short_description' in patch) prod.short_description = String(patch.short_description || '').trim();
 
     const prevActive = state.activeProductId;
     state.activeProductId = prod.id;
