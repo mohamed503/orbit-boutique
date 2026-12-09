@@ -1,0 +1,684 @@
+{
+  "project": "orbit_boutique_women",
+  "active_track": "v7.6.0-redteam-remediation",
+  "current_phase": "PHASE_4_COMPLETED",
+  "next_task": "RELEASE_COMPLETE",
+  "execution_mode": "single-step-with-stop-gate",
+  "phase_delivery_policy": "package-full-zip-at-every-phase-end",
+  "last_tag": "v7.6.0-hardened-release",
+  "baseline_tag": "v7.5.0-hardened-release",
+  "updated_at": "2026-12-08",
+  "audit_report": "AUDIT_REPORT_v4.0.0.md",
+  "remediation_plan": "REMEDIATION_PLAN_v7_6.md",
+  "sql_migration_order": [
+    "supabase/core.sql",
+    "supabase/store.sql",
+    "supabase/migrations/001_odoo_variants_and_audit.sql",
+    "supabase/migrations/002_auto_ean13_barcode.sql",
+    "supabase/migrations/003_orders_stock_returns_odoo.sql",
+    "supabase/migrations/004_security_and_constraints_fix.sql",
+    "supabase/migrations/005_accounting_core_ifrs.sql",
+    "supabase/migrations/006_purchases_opening_ias2.sql",
+    "supabase/migrations/007_sales_returns_posting.sql",
+    "supabase/migrations/008_financial_reports.sql",
+    "supabase/migrations/009_security_and_cancel_hardening.sql",
+    "supabase/migrations/010_accounting_deposits_cod_fiscal.sql",
+    "supabase/migrations/011_admin_cloud_columns.sql",
+    "supabase/migrations/012_performance_indexes_and_bundle_rpc.sql",
+    "supabase/migrations/013_fix_reserved_qty_lifecycle.sql",
+    "supabase/migrations/014_unify_lyd_3dp_accounting.sql",
+    "supabase/migrations/015_fix_returns_exchange_and_cod_guard.sql",
+    "supabase/migrations/016_rls_cashier_lockdown_and_ratelimit.sql",
+    "supabase/migrations/017_daily_zreport_and_pagination_rpc.sql",
+    "supabase/migrations/018_storage_product_images.sql",
+    "supabase/migrations/019_fx_purchases_and_dead_stock.sql",
+    "supabase/migrations/020_revoke_legacy_rpcs_and_public_lockdown.sql",
+    "supabase/migrations/021_fk_indexes_and_ratelimit_pruning.sql",
+    "supabase/migrations/022_storefront_bundle_limits.sql",
+    "supabase/migrations/023_harden_store_order_pricing_ratelimit_and_rls.sql",
+    "supabase/migrations/024_accounting_and_inventory_integrity.sql",
+    "supabase/migrations/025_ratelimits_indexes_and_theme_guard.sql",
+    "supabase/migrations/026_v71_accounting_security_hotfix.sql",
+    "supabase/migrations/027_v72_redteam_hardening.sql",
+    "supabase/migrations/028_v73_redteam_remediation.sql",
+    "supabase/migrations/029_v74_audit_remediation.sql",
+    "supabase/migrations/030_v75_p0_guards_and_cod.sql",
+    "supabase/migrations/031_v75_p1_rls_and_ratelimit.sql",
+    "supabase/migrations/032_v75_p2_integrity_and_cleanup.sql",
+    "supabase/migrations/033_v76_p0_ownership_and_rpc_lockdown.sql",
+    "supabase/migrations/034_v76_p1_orders_ratelimit_and_returns.sql",
+    "supabase/migrations/035_v76_p2_fk_indexes_and_precision.sql",
+    "supabase/migrations/036_v77_p0_accounting_integrity.sql",
+    "supabase/migrations/037_v77_p1_rls_locks_and_cod.sql",
+    "supabase/migrations/038_v77_p2_ops_and_defense_in_depth.sql",
+    "supabase/migrations/039_v78_ai_copilot_foundation.sql"
+  ],
+  "completed_tracks": {
+    "v3.0.0-production-ready": {
+      "status": "completed",
+      "tag": "v3.0.0-production-ready"
+    },
+    "v4.0.0-hardened-production": {
+      "status": "completed",
+      "tag": "v4.0.0-hardened-production",
+      "tasks_completed": 21
+    },
+    "v5.0.0-premium": {
+      "status": "completed",
+      "tag": "v5.0.0-premium-release",
+      "tasks_completed": 16
+    },
+    "v6.0.0-redteam-hardening": {
+      "status": "completed",
+      "tag": "v6.0.0-hardened-release",
+      "tasks_completed": 11
+    },
+    "v7.0.0-adversarial-hardening": {
+      "status": "completed",
+      "tag": "v7.0.0-hardened-release",
+      "tasks_completed": 13
+    },
+    "v7.1.0-hotfix": {
+      "status": "completed",
+      "tag": "v7.1.0-hardened-release",
+      "tasks_completed": 12
+    },
+    "v7.2.0-hardened-release": {
+      "status": "completed",
+      "tag": "v7.2.0-hardened-release",
+      "tasks_completed": 9
+    },
+    "v7.3.0-redteam-remediation": {
+      "status": "completed",
+      "tag": "v7.3.0-hardened-release",
+      "tasks_completed": 6
+    },
+    "v7.4.0-audit-remediation": {
+      "status": "completed",
+      "tag": "v7.4.0-hardened-release",
+      "migrations": [
+        "supabase/migrations/029_v74_audit_remediation.sql"
+      ],
+      "summary": "AUD-01..09 remediation: courier RPCs & active courier guard, track_order_public IP hardening, delivery_failed status unification, dynamic variant & JE reversal guards, session refresh lock, store order idempotency, COD balance & telegram-notify guard.",
+      "regression_suite": "tests/test_v74_redteam_regression.sh"
+    },
+    "v7.5.0-hardened-release": {
+      "status": "completed",
+      "tag": "v7.5.0-hardened-release",
+      "migrations": [
+        "supabase/migrations/030_v75_p0_guards_and_cod.sql",
+        "supabase/migrations/031_v75_p1_rls_and_ratelimit.sql",
+        "supabase/migrations/032_v75_p2_integrity_and_cleanup.sql"
+      ],
+      "summary": "AUD-01..14 remediation merged & verified on top of v7.4.0: direct PostgREST write guards on orders/variants, COD math alignment, courier unassign RPC, owner_id column revocation & resolve_my_restaurant_role RPC, tenant-scoped public RLS & NULL-IP rate-limit isolation, failed-delivery assignment sync, dynamic variant purchase rejection, storefront free-shipping & stock-cap UI guards, offline ERP deposit/inventory-adjustment accounting parity, and full 34-migration test_pg15_full_erp.sh alignment.",
+      "regression_suite": "tests/test_v75_redteam_regression.sh"
+    },
+    "v7.6.0-hardened-release": {
+      "status": "completed",
+      "tag": "v7.6.0-hardened-release",
+      "migrations": [
+        "supabase/migrations/033_v76_p0_ownership_and_rpc_lockdown.sql",
+        "supabase/migrations/034_v76_p1_orders_ratelimit_and_returns.sql",
+        "supabase/migrations/035_v76_p2_fk_indexes_and_precision.sql"
+      ],
+      "summary": "AUD-01..15 remediation complete on top of v7.5.0: restaurants.owner_id lockdown, legacy/internal RPC revocations, assign_courier hardening, direct orders INSERT/payment-field guard, NULL-IP rate-limit hardening, partial-return failed-delivery guard, create_courier RBAC, get_executive_analytics revocation, manual POS idempotency_key & dynamic payment_method, refreshSession transient-error resilience, cancel delivery_assignments & order_items sync, 23 FK indexes (0 unindexed left), multi-line SALE stock_movements per-row total_cost stamping, resolve_my_restaurant_role tenant restriction + reserved_qty revocation, and post_purchase_invoice 4dp unit_cost alignment.",
+      "regression_suite": "tests/test_v76_redteam_regression.sh"
+    }
+  },
+  "v5_phases": {
+    "P1": {
+      "title": "Security & IFRS Accounting Lockdown (v4.1 Hotfix)",
+      "status": "completed",
+      "stop_gate_tag": "v5.0.0-P1-security-accounting",
+      "tasks": {
+        "P1.1": {
+          "status": "completed",
+          "severity": "P0",
+          "title": "Fix reserved_qty double-deduction & release reservation on sale posting/delivery"
+        },
+        "P1.2": {
+          "status": "completed",
+          "severity": "P0",
+          "title": "Unify LYD 3dp (0.001) precision across 006 purchases, 007 sales/stocktake & 008 P&L"
+        },
+        "P1.3": {
+          "status": "completed",
+          "severity": "P0",
+          "title": "Fix coupon size-exchange overcharge, 0.001 return rounding cap & settled-COD guard"
+        },
+        "P1.4": {
+          "status": "completed",
+          "severity": "P0",
+          "title": "Lock down cashier RLS, hide cost columns & fix track_order_public rate-limit key"
+        }
+      }
+    },
+    "P2": {
+      "title": "Visual, Mobile & Operational Bug Fixes (v4.2 Polish)",
+      "status": "completed",
+      "stop_gate_tag": "v5.0.0-P2-visual-ops-polish",
+      "tasks": {
+        "P2.1": {
+          "status": "completed",
+          "severity": "P1",
+          "title": "Fix .mono table alignment break, add @media print rules & unify 3dp in stock card"
+        },
+        "P2.2": {
+          "status": "completed",
+          "severity": "P1",
+          "title": "Fix 390x844 mobile layout, net-banner obstruction, courier handover filter & copy"
+        },
+        "P2.3": {
+          "status": "completed",
+          "severity": "P1",
+          "title": "Add server-side Africa/Tripoli daily Z-Report RPC & real cloud pagination for orders"
+        },
+        "P2.4": {
+          "status": "completed",
+          "severity": "P2",
+          "title": "Fix storefront coupon 3dp recalc, label return items by order/customer & revoke blobs"
+        }
+      }
+    },
+    "P3": {
+      "title": "Storage Images, Catalog & Premium Orders/Printing (v5.0 Core)",
+      "status": "completed",
+      "stop_gate_tag": "v5.0.0-P3-core-premium",
+      "tasks": {
+        "P3.1": {
+          "status": "completed",
+          "severity": "Premium",
+          "title": "Wire WebP compressor (<120KB) to Supabase Storage for products & color swatches"
+        },
+        "P3.2": {
+          "status": "completed",
+          "severity": "Premium",
+          "title": "Upgrade catalog to searchable visual grid with edit/archive & SVG EAN-13 labels"
+        },
+        "P3.3": {
+          "status": "completed",
+          "severity": "Premium",
+          "title": "Add orders search, status pills, WhatsApp confirm & quick manual POS order modal"
+        },
+        "P3.4": {
+          "status": "completed",
+          "severity": "Premium",
+          "title": "Add local SVG QR, store logo & exchange policy to 80mm/A4 + courier WhatsApp manifest"
+        }
+      }
+    },
+    "P4": {
+      "title": "Luxury Storefront & Commercial ERP Intelligence (v5.0 Luxury)",
+      "status": "completed",
+      "stop_gate_tag": "v5.0.0-premium-release",
+      "tasks": {
+        "P4.1": {
+          "status": "completed",
+          "severity": "Premium",
+          "title": "Add smart abaya size guide, one-sheet checkout & ?promo= auto-apply links"
+        },
+        "P4.2": {
+          "status": "completed",
+          "severity": "Premium",
+          "title": "Add live mobile preview, 4 luxury palettes & coupon/influencer performance stats"
+        },
+        "P4.3": {
+          "status": "completed",
+          "severity": "Premium",
+          "title": "Add multi-line FX purchases (USD/TRY/EUR->LYD) & dead-stock / mobile inventory cards"
+        },
+        "P4.4": {
+          "status": "completed",
+          "severity": "Premium",
+          "title": "Add report drill-down, UTF-8 CSV export, multi-device sync, staff RBAC UI & v5 E2E"
+        }
+      }
+    }
+  },
+  "v6_phases": {
+    "P1": {
+      "title": "P0 Security Lockdown & Critical Crash Fixes",
+      "branch": "fix/v6-phase1-p0-lockdown",
+      "status": "completed",
+      "stop_gate_tag": "v6.0.0-P1-p0-lockdown",
+      "tasks": {
+        "V6-1.1": {
+          "status": "completed",
+          "severity": "P0",
+          "summary": "Revoke legacy anon RPCs, lock PUBLIC execute, add restaurant_staff.email (020)"
+        },
+        "V6-1.2": {
+          "status": "completed",
+          "severity": "P0",
+          "summary": "Fix Staff RBAC table/columns from staff_users to restaurant_staff"
+        },
+        "V6-1.3": {
+          "status": "completed",
+          "severity": "P0",
+          "summary": "Fix brand logo compressImageToWebP & uploadProductImage signature"
+        },
+        "V6-1.4": {
+          "status": "completed",
+          "severity": "P0",
+          "summary": "Add OrbitUiGuard withButtonLock and action-scoped idempotency keys"
+        }
+      }
+    },
+    "P2": {
+      "title": "DB FK Indexes, Rate-Limit Pruning & Server-Side Orders Search/Pagination",
+      "branch": "fix/v6-phase2-db-pagination",
+      "status": "completed",
+      "stop_gate_tag": "v6.0.0-P2-db-pagination",
+      "tasks": {
+        "V6-2.1": {
+          "status": "completed",
+          "severity": "P1",
+          "summary": "Migration 021: 10 missing FK indexes + rpc_rate_limits pruning"
+        },
+        "V6-2.2": {
+          "status": "completed",
+          "severity": "P1",
+          "summary": "Server-side orders search/status filter, created_at.desc,id.desc, count=estimated"
+        }
+      }
+    },
+    "P3": {
+      "title": "Payloads (SELECT *), Admin Hydration Waterfall & Storefront Caching",
+      "branch": "fix/v6-phase3-cache-payloads",
+      "status": "completed",
+      "stop_gate_tag": "v6.0.0-P3-cache-payloads",
+      "tasks": {
+        "V6-3.1": {
+          "status": "completed",
+          "severity": "P1",
+          "summary": "Replace SELECT *, bound suppliers, remove staff waterfall, surface partial errors"
+        },
+        "V6-3.2": {
+          "status": "completed",
+          "severity": "P1",
+          "summary": "Migration 022: get_storefront_bundle limits + 90s client TTL cache with invalidation"
+        }
+      }
+    },
+    "P4": {
+      "title": "LCP, Realtime Resilience, Leak Cleanup & Loading UX",
+      "branch": "fix/v6-phase4-ux-resilience",
+      "status": "completed",
+      "stop_gate_tag": "v6.0.0-hardened-release",
+      "tasks": {
+        "V6-4.1": {
+          "status": "completed",
+          "severity": "P2",
+          "summary": "Preload hero LCP image with fetchpriority=high"
+        },
+        "V6-4.2": {
+          "status": "completed",
+          "severity": "P2",
+          "summary": "Realtime WebSocket reconnect + JWT refresh, revokeObjectURL, document.hidden guard"
+        },
+        "V6-4.3": {
+          "status": "completed",
+          "severity": "P2",
+          "summary": "Admin orders skeleton, error retry banner, replace empty catch blocks"
+        }
+      }
+    }
+  },
+  "v7_phases": {
+    "P1": {
+      "title": "P0 Storefront Security, POS Order Fix & RLS Lockdown",
+      "branch": "fix/v7-phase1-security-rls-pos",
+      "status": "completed",
+      "stop_gate_tag": "v7.0.0-P1-security-rls-pos",
+      "tasks": {
+        "V7-1.1": {
+          "status": "completed",
+          "severity": "P0",
+          "summary": "Harden create_odoo_store_order pricing, qty cap (1..100), anon delivery_zone enforcement, IP rate-limit, and deposit=0 discipline (023 Part A)"
+        },
+        "V7-1.2": {
+          "status": "completed",
+          "severity": "P0",
+          "summary": "Fix manager RLS on order_items/events/summary, lock cashier out of purchase costs & direct returns/shipments writes, hide couriers.pin_hash (023 Part B)"
+        },
+        "V7-1.3": {
+          "status": "completed",
+          "severity": "P0",
+          "summary": "Fix Manual POS Order payload keys (qty/delivery_address/delivery_zone_id), staff auth, auto deposit accounting, and withButtonLock"
+        }
+      }
+    },
+    "P2": {
+      "title": "P0 IFRS Accounting Integrity, Courier Sync & Z-Report Audit",
+      "branch": "fix/v7-phase2-accounting-integrity",
+      "status": "completed",
+      "stop_gate_tag": "v7.0.0-P2-accounting-integrity",
+      "tasks": {
+        "V7-2.1": {
+          "status": "completed",
+          "severity": "P0",
+          "summary": "Harden set_order_status and post_order_sale_accounting with delivery_failed/failed_delivery guards and require posted deposit_journal_entry_id before debiting GL 2120 (024 Part A)"
+        },
+        "V7-2.2": {
+          "status": "completed",
+          "severity": "P0",
+          "summary": "Wire courier_update_status atomically to post_order_sale_accounting (delivered) and record_failed_delivery_accounting (delivery_failed) via scoped internal courier GUC (024 Part B)"
+        },
+        "V7-2.3": {
+          "status": "completed",
+          "severity": "P0",
+          "summary": "Guard NOT v_ret_var.is_dynamic in post_return_or_exchange_accounting; fix exchange upgrade revenue, EXCHANGE_OUT COGS, posted open_cod_custody filter, and sargable Africa/Tripoli ranges in get_daily_executive_summary (024 Part C)"
+        },
+        "V7-2.4": {
+          "status": "completed",
+          "severity": "P0",
+          "summary": "Add SECURITY DEFINER record_zreport_close RPC writing immutable Z_REPORT_CLOSE snapshots to audit_logs (024 Part D), wire js/supabase-client.js & js/admin-app.js with withButtonLock, and eliminate silent empty catch {} blocks"
+        }
+      }
+    },
+    "P3": {
+      "title": "P1 Concurrency Guards, Rate-Limits, DB Performance & Cache Safety",
+      "branch": "fix/v7-phase3-perf-concurrency",
+      "status": "completed",
+      "stop_gate_tag": "v7.0.0-P3-perf-concurrency",
+      "tasks": {
+        "V7-3.1": {
+          "status": "completed",
+          "severity": "P1",
+          "summary": "Migration 025: IP rate-limits on validate_promo_code, get_loyalty_status (VOLATILE), and courier_login; 10 remaining FK indexes (0 unindexed left); stock_movements composite index; 4 pg_trgm GIN indexes on orders; p_limit cap (1..500) on get_dead_stock_variants; no-Base64 CHECK constraint on restaurants.theme_config"
+        },
+        "V7-3.2": {
+          "status": "completed",
+          "severity": "P1",
+          "summary": "Add withButtonLock + stable getActionIdempotencyKey/clearActionIdempotencyKey on 6 financial buttons (+ seedLibyanBanksBtn) in admin-reports.js & admin-erp-ops.js; add OrbitUiGuard.sanitizeCsvCell (formula injection neutralization + pure negative number preservation) and UTF-8 BOM on all CSV exports"
+        },
+        "V7-3.3": {
+          "status": "completed",
+          "severity": "P1",
+          "summary": "Add live fetchLiveVariantStock & BoutiqueDB.verifyCartStockLive bypassing 90s/SWR catalog caches before order submit; add 45m periodic JWT access_token refresh + Phoenix push in subscribeNewOrders; remove dead processItemReturnOrExchange wrapper from js/supabase-client.js"
+        }
+      }
+    },
+    "P4": {
+      "title": "P2 Edge Function Hardening, Lazy Admin Hydration & Image CLS",
+      "branch": "fix/v7-phase4-edge-ux-polish",
+      "status": "completed",
+      "stop_gate_tag": "v7.0.0-hardened-release",
+      "tasks": {
+        "V7-4.1": {
+          "status": "completed",
+          "severity": "P2",
+          "summary": "Harden supabase/functions/telegram-notify/index.ts with 3900-char HTML-safe truncation (item-level + tag/entity/surrogate-safe), 8s AbortController timeout on Telegram & order_items fallback fetches, structured try/catch JSON error logging with bot-token redaction (zero silent catches), and unified LYD 3dp formatting"
+        },
+        "V7-4.2": {
+          "status": "completed",
+          "severity": "P2",
+          "summary": "Split fetchAdminHydrationBundle into core boot (6 core keys + active tab slice, cutting boot queries by 50%) and lazy per-tab hydration via fetchAdminHydrationSlice, ADMIN_TAB_HYDRATION_KEYS, ensureTabHydrated (60s TTL + in-flight dedupe + cashier RBAC filter), switchAdminTab, and 3-query Realtime refresh"
+        },
+        "V7-4.3": {
+          "status": "completed",
+          "severity": "P2",
+          "summary": "Add explicit width, height, loading=\"lazy\", and decoding=\"async\" to all 7 flagged <img> elements across index.html (#s3Img), js/orders-returns-engine.js (A4 invoice logo 54x54), js/storefront-app.js (cart thumb 44x44), and js/admin-app.js (.cat-prod-thumb 56x56, #activeProdImgPreview 64x64, data-swatch-preview 44x44, .phone-preview-logo 34x34); preserve LCP fetchpriority=\"high\" on #vaImg"
+        }
+      }
+    }
+  },
+  "v7_1_phases": {
+    "P1": {
+      "title": "P0 Production Blockers (Checkout, Coupons, Fiscal Close, Deposit Replay)",
+      "branch": "fix/v71-phase1-p0-blockers",
+      "status": "completed",
+      "stop_gate_tag": "v7.1.0-P1-p0-blockers",
+      "tasks": {
+        "V7.1-1.1": {
+          "status": "completed",
+          "severity": "P0",
+          "summary": "Remove anon-denied reserved_qty from fetchLiveVariantStock and align available_qty with migration 013 net stock_qty invariant"
+        },
+        "V7.1-1.2": {
+          "status": "completed",
+          "severity": "P0",
+          "summary": "Fix validateCouponAsync in js/boutique-core.js to check res.ok || res.valid and return res.error || res.reason"
+        },
+        "V7.1-1.3": {
+          "status": "completed",
+          "severity": "P0",
+          "summary": "Fix closeFiscalPeriod parameter name in js/supabase-client.js from p_fiscal_period_id to p_period_id"
+        },
+        "V7.1-1.4": {
+          "status": "completed",
+          "severity": "P0",
+          "summary": "Migration 026 (Part A): Guard idempotent_replay in record_customer_deposit_accounting & refund_customer_deposit_accounting"
+        }
+      }
+    },
+    "P2": {
+      "title": "P1 Accounting Integrity, Security & Concurrency",
+      "branch": "fix/v71-phase2-accounting-security",
+      "status": "completed",
+      "stop_gate_tag": "v7.1.0-P2-accounting-security",
+      "tasks": {
+        "V7.1-2.1": {
+          "status": "completed",
+          "severity": "P1",
+          "summary": "Fix record_failed_delivery_accounting (non-COD reversal, unposted store fee, customer_deposit bearer)"
+        },
+        "V7.1-2.2": {
+          "status": "completed",
+          "severity": "P1",
+          "summary": "Guard is_dynamic variants in post_order_sale_accounting COGS/INVENTORY"
+        },
+        "V7.1-2.3": {
+          "status": "completed",
+          "severity": "P1",
+          "summary": "Add _extract_trusted_client_ip() helper to prevent CF-Connecting-IP rate-limit bypass"
+        },
+        "V7.1-2.4": {
+          "status": "completed",
+          "severity": "P1",
+          "summary": "Lock down cashier direct writes on delivery_assignments, restaurant_daily_counters, cashier_shifts"
+        },
+        "V7.1-2.5": {
+          "status": "completed",
+          "severity": "P1",
+          "summary": "Added OrbitUiGuard.withButtonLock and stable getActionIdempotencyKey/clearActionIdempotencyKey on [data-inc-st], [data-dec-st], [data-arc-var], and [data-settle-c]; added fetchCourierUnsettledOrders for full paginated COD settlement and explicit whole-order Cash/Bank split settlement without silent coercion"
+        }
+      }
+    },
+    "P3": {
+      "title": "P2 Polish, Deadlock/CSP Hardening & Automated Contract CI",
+      "branch": "fix/v71-phase3-ci-polish",
+      "status": "completed",
+      "stop_gate_tag": "v7.1.0-hardened-release",
+      "tasks": {
+        "V7.1-3.1": {
+          "status": "completed",
+          "severity": "P2",
+          "summary": "Replaced fixed 45m setInterval in subscribeNewOrders with dynamic expiry-aware setTimeout (scheduleTokenRefresh: Math.max(60000, expiresAtMs - Date.now() - 5*60*1000)), unified Unix-seconds expires_at normalization in getSession(), and ensured clean timer teardown on close/reconnect"
+        },
+        "V7.1-3.2": {
+          "status": "completed",
+          "severity": "P2",
+          "summary": "Migration 026 (Part F & Part D.1): Revoked PUBLIC execute on track_order_public(UUID, TEXT) (granted only to anon, authenticated); refactored create_odoo_store_order to two-phase variant resolution + deterministic pv.id ASC batch FOR UPDATE lock before stock decrements; tightened _headers CSP script-src to 'self'"
+        },
+        "V7.1-3.3": {
+          "status": "completed",
+          "severity": "P2",
+          "summary": "Extended tests/test_pg15_full_erp.sh through 026 (28/28 SQL files + 026 idempotency + all 7 V7.0/V7.1 adversarial regression tests), added tests/test_contract_drift.py CI verifying 35/35 JS rpc() signatures/privileges and 30/30 select() column projections against live PostgreSQL 15, and synced PROGRESS.json & HANDOFF.md for v7.1.0-hardened-release"
+        }
+      }
+    }
+  },
+  "v72_phases": {
+    "PHASE_0": {
+      "title": "Baseline Tag, Plan & Red-Team Regression Suite",
+      "status": "completed",
+      "branch": "fix/v7.2.0-redteam-remediation",
+      "baseline_tag": "v7.1.0-pre-audit-fix",
+      "deliverables": [
+        "REMEDIATION_PLAN_v7_2.md",
+        "tests/test_v72_redteam_regression.sh"
+      ],
+      "verification": "Baseline suite passes; test_v72_redteam_regression.sh 0 reproduces 9/9 findings (PASS=0, FAIL=9)."
+    },
+    "PHASE_1": {
+      "title": "P0 Critical DB Blockers (AUD-01, AUD-02, AUD-03)",
+      "status": "completed",
+      "branch": "fix/v7.2.0-redteam-remediation",
+      "targets": [
+        "supabase/migrations/027_v72_redteam_hardening.sql"
+      ],
+      "tasks": {
+        "AUD-01": {
+          "status": "completed",
+          "severity": "P0",
+          "summary": "Added staff_read_own_membership SELECT RLS policy on public.restaurant_staff so manager and cashier can read their own membership in verifyStaffRole()"
+        },
+        "AUD-02": {
+          "status": "completed",
+          "severity": "P0",
+          "summary": "Blocked returns/exchanges on cancelled/delivery_failed/failed_delivery orders in post_return_or_exchange_accounting and synced order_items.returned_qty = quantity on restocked lines in record_failed_delivery_accounting"
+        },
+        "AUD-03": {
+          "status": "completed",
+          "severity": "P0",
+          "summary": "Allowed refund_customer_deposit_accounting to refund remaining GL 2120 balance on delivery_failed/failed_delivery orders even when sales_journal_entry_id IS NOT NULL"
+        }
+      },
+      "verification": "test_v72_redteam_regression.sh 0 (AUD-01..03 PASS; PASS=3, FAIL=6), test_pg15_full_erp.sh (100% PASS), test_contract_drift.py (35/35 RPCs, 30/30 selects), audit_static_and_syntax.sh (5/5 PASS)"
+    },
+    "PHASE_2": {
+      "title": "P1 Accounting & Security Lockdown (AUD-04, AUD-05, AUD-06)",
+      "status": "completed",
+      "branch": "fix/v7.2.0-redteam-remediation",
+      "targets": [
+        "supabase/migrations/027_v72_redteam_hardening.sql",
+        "js/supabase-client.js"
+      ],
+      "tasks": {
+        "AUD-04": {
+          "status": "completed",
+          "severity": "P1",
+          "summary": "Hardened settle_courier_cod_accounting to require orders.payment_method = 'cod' AND an actual COD_RECEIVABLE debit on sales_journal_entry_id, preventing cash-posted orders from double-counting GL 1110 Cash"
+        },
+        "AUD-05": {
+          "status": "completed",
+          "severity": "P1",
+          "summary": "Revoked SELECT on order_items.unit_cost_snapshot from PUBLIC/anon/authenticated, restricted stock_movements and inventory_adjustments SELECT RLS to owner/manager, removed unit_cost_snapshot from fetchAdminOrders, and added stockMovements/expenses to CASHIER_RESTRICTED_HYDRATION_KEYS"
+        },
+        "AUD-06": {
+          "status": "completed",
+          "severity": "P1",
+          "summary": "Revoked direct UPDATE on product_variants (stock_qty, reserved_qty, moving_avg_cost, cost_price) from PUBLIC/anon/authenticated, enforced stock_qty=0/reserved_qty=0 on managers_insert_variants, and replaced opex_staff_all with read-only opex_staff_select on operating_expenses"
+        }
+      },
+      "verification": "test_v72_redteam_regression.sh 0 (AUD-01..06 PASS; PASS=6, FAIL=3), test_pg15_full_erp.sh (100% PASS), test_contract_drift.py (35/35 RPCs, 30/30 selects), audit_static_and_syntax.sh (5/5 PASS)"
+    },
+    "PHASE_3": {
+      "title": "P1 Client Auth & Realtime Resilience (AUD-07, AUD-08)",
+      "status": "completed",
+      "branch": "fix/v7.2.0-redteam-remediation",
+      "targets": [
+        "js/supabase-client.js"
+      ],
+      "tasks": {
+        "AUD-07": {
+          "status": "completed",
+          "severity": "P1",
+          "summary": "Added single-flight refreshInFlight promise lock to refreshSession() in js/supabase-client.js so concurrent expired-JWT requests share one refresh call without racing single-use refresh tokens"
+        },
+        "AUD-08": {
+          "status": "completed",
+          "severity": "P1",
+          "summary": "Removed anonKey fallback in subscribeNewOrders() resolveAccessToken(), skipped WebSocket join when no valid staff access_token exists, closed socket if refresh fails mid-session, and handled phx_error/phx_close/phx_reply error frames with clean close + backoff reconnect"
+        }
+      },
+      "verification": "Node.js AUD-07=PASS (refreshCount=1, 3/3 fulfilled), AUD-08=PASS (0 anonKey joins, phx_reply error closes socket), audit_static_and_syntax.sh (5/5 PASS, 11/11 JS valid)"
+    },
+    "PHASE_4": {
+      "title": "P2 Z-Report Consistency & Release Hardening (AUD-09)",
+      "status": "completed",
+      "branch": "fix/v7.2.0-redteam-remediation",
+      "stop_gate_tag": "v7.2.0-hardened-release",
+      "targets": [
+        "supabase/migrations/027_v72_redteam_hardening.sql",
+        "tests/test_pg15_full_erp.sh",
+        "DEPLOY_GUIDE.md",
+        "PROGRESS.json",
+        "HANDOFF.md"
+      ],
+      "tasks": {
+        "AUD-09": {
+          "status": "completed",
+          "severity": "P2",
+          "summary": "Updated get_daily_executive_summary (027 Part G) to attribute returns (today_returns_total, today_returned_qty) and RETURN_RESTOCK/EXCHANGE_IN COGS reversals to returns.created_at / stock_movements.created_at within sargable Africa/Tripoli day boundaries without retroactively mutating prior-day sales or COGS"
+        }
+      },
+      "verification": "test_v72_redteam_regression.sh (9/9 PASS, FAIL=0), test_pg15_full_erp.sh (100% PASS, 29/29 SQL files + 026/027 idempotent + P2.3), test_contract_drift.py (0 drifts across 35 RPCs & 30 selects), audit_static_and_syntax.sh (5/5 PASS), compound COD+Deposit+FailedDelivery+Refund+NextDayReturn Trial Balance (TB_diff=0.000, GL2120=0.000)"
+    }
+  },
+  "v7_6_phases": {
+    "P0": {
+      "title": "Baseline, Remediation Plan & TDD Regression Harness",
+      "status": "completed",
+      "stop_gate_tag": "v7.6.0-P0-baseline",
+      "files": [
+        "REMEDIATION_PLAN_v7_6.md",
+        "tests/test_v76_redteam_regression.sh"
+      ]
+    },
+    "P1": {
+      "title": "P0 Lockdown — Ownership, Legacy/Internal RPCs & assign_courier",
+      "status": "completed",
+      "stop_gate_tag": "v7.6.0-P1-p0-lockdown",
+      "migration": "supabase/migrations/033_v76_p0_ownership_and_rpc_lockdown.sql",
+      "findings": [
+        "AUD-01",
+        "AUD-02",
+        "AUD-03",
+        "AUD-04"
+      ]
+    },
+    "P2": {
+      "title": "P1 Database Integrity, Rate Limiting & Returns",
+      "status": "completed",
+      "stop_gate_tag": "v7.6.0-P2-db-integrity",
+      "migration": "supabase/migrations/034_v76_p1_orders_ratelimit_and_returns.sql",
+      "findings": [
+        "AUD-05",
+        "AUD-06",
+        "AUD-07",
+        "AUD-08",
+        "AUD-10"
+      ]
+    },
+    "P3": {
+      "title": "P1/P2 Frontend Idempotency & Auth Resilience",
+      "status": "completed",
+      "stop_gate_tag": "v7.6.0-P3-frontend-resilience",
+      "files": [
+        "js/admin-app.js",
+        "js/supabase-client.js"
+      ],
+      "findings": [
+        "AUD-09 (frontend)",
+        "AUD-13"
+      ],
+      "verification": "audit_static_and_syntax.sh (5/5 PASS, 11/11 JS valid), test_contract_drift.py (0 drifts, 38/38 RPCs, 29/29 selects, 36 migrations), test_v76_redteam_regression.sh (100% PASS: PG 15 AUD-01..08, AUD-10 + Node.js AUD-09 frontend & AUD-13), test_v72_redteam_regression.sh (9/9 PASS)"
+    },
+    "P4": {
+      "title": "P2 Performance, Accounting Precision & Final Release",
+      "status": "completed",
+      "stop_gate_tag": "v7.6.0-hardened-release",
+      "migration": "supabase/migrations/035_v76_p2_fk_indexes_and_precision.sql",
+      "findings": [
+        "AUD-09 (DB)",
+        "AUD-11",
+        "AUD-12",
+        "AUD-14",
+        "AUD-15"
+      ],
+      "verification": "test_v76_redteam_regression.sh (100% PASS: 033..035 idempotent + AUD-01..15 DB & Frontend), test_pg15_full_erp.sh (100% PASS: 37/37 SQL files + 028..035 idempotent + full IFRS/IAS 2 E2E & adversarial suite), test_contract_drift.py (0 drifts: 38/38 RPCs, 29/29 selects, 37 migrations), audit_static_and_syntax.sh (5/5 PASS, 11/11 JS valid), test_v75_redteam_regression.sh (ALL PASS)"
+    }
+  }
+}

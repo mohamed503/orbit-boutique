@@ -1,0 +1,33 @@
+# AUDIT REPORT — Orbit Boutique Women ERP (`v4.0.0-hardened-production`)
+
+- **Audit Date:** 2026-12-07
+- **Baseline Tag:** `v4.0.0-hardened-production` (`16336f9`)
+- **Audit Scope:** Full SQL chain (`core.sql`, `store.sql`, `001`–`012`), Edge Function (`telegram-notify`), Storefront (`index.html`, `js/storefront-app.js`), Admin ERP (`admin.html`, 11 tabs, 8 IFRS reports), Core JS engines, CSS (`assets/admin-styles.css`), CSP (`_headers`), and live Playwright visual/DOM captures at `390×844` and `1280×800`.
+
+---
+
+## 1. Kill-List (Confirmed Defects — P0 / P1 / P2)
+
+| ID | Severity | File:Line | Real-World Impact | Verification Evidence |
+| :--- | :---: | :--- | :--- | :--- |
+| **KL-01** | **P0** | `supabase/migrations/010_accounting_deposits_cod_fiscal.sql:500-504, 721-733` + `012_performance_indexes_and_bundle_rpc.sql:153` | **Double stock deduction & permanent `reserved_qty` leak:** `create_odoo_store_order` decrements `stock_qty` immediately; `record_customer_deposit_accounting` then increments `reserved_qty` for the same order; `get_storefront_bundle` exposes `stock_qty - reserved_qty` (phantom out-of-stock). Worse, `reserved_qty` is NEVER decremented on sale posting/delivery, leaking permanently forever. | Direct code inspection + `grep reserved_qty` across all 14 SQL files (only 4 sites: ADD COLUMN, deposit `+`, deposit refund `-`, cancel `-`). |
+| **KL-02** | **P0** | `supabase/core.sql:959-971, 986-988` + `supabase/store.sql:48-50` + `009_security_and_cancel_hardening.sql:145-172` | **Cashier RLS privilege escalation & cost-price leak:** `cashier` has direct `FOR ALL` on `orders`, `promo_codes`, `delivery_zones`, `couriers`, `courier_settlements` (can tamper/delete orders or mint 100% coupons via PostgREST), plus `SELECT *` on `product_variants` exposing `cost_price` and `moving_avg_cost`. | Direct RLS policy verification (`staff_manage_orders` and `promo_staff_all` never dropped in `004`/`009`). |
+| **KL-03** | **P0** | `supabase/migrations/007_sales_returns_posting.sql:301-386` + `006_purchases_opening_ias2.sql:299-1086` + `008_financial_reports.sql:275-278` | **Broken LYD 3dp (`0.001`) precision & `UNBALANCED_JOURNAL_ENTRY` crash:** Migration `010` upgraded `journal_lines` and deposits to 3dp, but left `post_sale_order_accounting` (`007`), all purchase/opening RPCs (`006`), stocktake (`007:1191`), and `get_income_statement` (`008`) on `ROUND(..., 2)`. Orders with 3dp discount (`12.345`) + deposit (`20.125`) fail balance checks or leave permanent `0.005` drift in `2120`. | Direct code inspection of `006`, `007`, `008`. |
+| **KL-04** | **P0** | `supabase/migrations/010_accounting_deposits_cod_fiscal.sql:1006-1010, 1083, 1119` | **Size-exchange overcharge with coupon + `0.001` rounding drift:** Swapping a discounted item (300 LYD with 10% off → `v_ret_price=270`) for an identical-price size (`v_exc_price=300`) charges the customer `+30.000` LYD extra. Returning 3×100 LYD items with 10 LYD discount one-by-one refunds `96.667×3 = 290.001` LYD (`+0.001` overpayment). | Mathematical proof from `010:1006-1010, 1083, 1119`. |
+| **KL-05** | **P0** | `supabase/migrations/010_accounting_deposits_cod_fiscal.sql:985-990, 1132-1149, 1201` | **Broken COD (`1130`) 3-way reconciliation:** `post_return_or_exchange_accounting` never checks `v_ord.cod_settled`. Processing a `cod` return/exchange after courier settlement orphans a balance in GL `1130` forever. | Direct inspection of `010:985-995, 1201`. |
+| **KL-06** | **P1** | `assets/admin-styles.css:64-69` | **Destroyed table alignment across Catalog, Inventory & all 8 Financial Reports:** `.mono { display: inline-block; }` overrides `display: table-cell` on every `<td class="mono">`, collapsing numeric columns into a single column. | Confirmed visually in Playwright captures (`admin_reports_desktop.png`, `admin_inventory_desktop.png`, `admin_catalog_desktop.png`). |
+| **KL-07** | **P1** | `js/supabase-client.js:620-648` + `js/admin-app.js:638-655, 1292-1294` | **Silent data truncation at scale + misleading UTC Z-Report:** `fetchAdminOrders` caps at 50 orders with in-memory-only pagination (order #51 unreachable); products capped at 200, variants at 500; Z-Report shows all-time cumulative totals under "Today" using UTC date instead of `Africa/Tripoli`. | Direct inspection of `supabase-client.js:620-648` and `admin-app.js:638, 647-655`. |
+| **KL-08** | **P1** | `supabase/migrations/012_performance_indexes_and_bundle_rpc.sql:196-200` | **Ineffective brute-force rate limit on `track_order_public`:** Rate-limit key hashes `v_code` (the guessed code itself), granting 15 attempts per distinct guessed code. | Direct inspection of `012:196-200`. |
+| **KL-09** | **P1** | `assets/admin-styles.css` + `js/admin-app.js:2125-2126` + `js/admin-reports.js:1238-1239` | **Broken thermal 80mm & financial report printing:** Zero `@media print` rules exist in `assets/`; clicking print prints the entire dark-mode admin dashboard. | `grep -rn "media print" assets/` = 0 matches. |
+| **KL-10** | **P2** | `index.html:263` + `js/boutique-core.js:635-665` + `js/storefront-app.js:431-434` | **Mobile hero CTA obscured + dead WebP uploader + storefront coupon mismatch:** `.net-banner` covers half the mobile hero CTA button on `390×844`; `compressImageToWebP` is dead code with zero Storage upload UI; storefront rounds percentage coupons via `Math.round` (0dp) and keeps stale discount amounts when cart qty changes. | Playwright `storefront_mobile_top.png` + `grep compressImageToWebP` (0 callers) + `storefront-app.js:431-434`. |
+
+## 2. Additional Confirmed Secondary Defects
+- `js/admin-app.js:44` vs `686-731`: Missing WhatsApp confirmation button on Orders cards.
+- `js/admin-app.js:1733`: Courier handover voucher includes unassigned orders (`!o.courier_id`) on every courier's A4 sheet.
+- `js/admin-app.js:992`: Returns item selector omits order number and customer name.
+- `js/admin-app.js:1122, 1174`: Raw developer/legacy copy (`index.html`, `Restaurant UUID`) exposed in Admin UI.
+- `js/admin-app.js:1467, 1586, 1737`: `URL.createObjectURL` called without `URL.revokeObjectURL` (Blob memory leak).
+- `js/admin-erp-ops.js:460-461`: Inventory card displays 2 decimal places (`fmt(..., 2)`) instead of 3 (`0.001`).
+- `js/orders-returns-engine.js:245-372`: 80mm & A4 invoices lack store logo, tracking QR code, visual order barcode, and exchange policy footer.
+- `supabase/migrations/006_purchases_opening_ias2.sql`: Zero foreign currency (`USD/EUR/TRY`) import support; Admin UI only allows single-line purchase invoices.
+- Mobile `390×844` UX: Admin `topbar-actions` stacks vertically (~130px wasted), courier name input crushed to ~45px in `shipping`, 16 desktop / 6 mobile touch targets `< 36px` on storefront.

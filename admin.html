@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>لوحة تحكم أوربت بوتيك — إدارة المتجر النسائي</title>
+  <link rel="stylesheet" href="assets/fonts/fonts.css" />
+  <link rel="stylesheet" href="assets/admin-styles.css" />
+</head>
+<body data-store="women" data-mode="dark">
+  <div id="adminNetBanner" class="net-banner hidden" role="status" aria-live="polite"></div>
+
+  <!-- Dual Security Gate (Supabase Auth + RBAC in Cloud Mode | Salted SHA-256 PIN in Local Preview Only) -->
+  <div id="authGate" class="modal-backdrop">
+    <div class="card modal-card stack">
+      <div class="row-between">
+        <h2 id="authTitle" style="margin:0; font-size:17px;">تسجيل الدخول</h2>
+        <span id="authModeBadge" class="pill pill-accent">وضع محلي</span>
+      </div>
+      <p id="authSub" style="margin:0; font-size:12.5px; color:var(--muted); line-height:1.6;"></p>
+
+      <!-- Cloud Mode: Supabase Auth + RBAC -->
+      <div id="cloudAuthBox" class="stack hidden">
+        <div>
+          <label class="field-label" for="authEmailInput">البريد الإلكتروني</label>
+          <input id="authEmailInput" type="email" autocomplete="username" dir="ltr" class="inp mono" placeholder="owner@orbitboutique.ly" />
+        </div>
+        <div>
+          <label class="field-label" for="authPassInput">كلمة المرور</label>
+          <input id="authPassInput" type="password" autocomplete="current-password" dir="ltr" class="inp mono" placeholder="••••••••" />
+        </div>
+        <button type="button" id="authCloudBtn" class="btn-accent" style="width:100%;">تسجيل الدخول السحابي</button>
+      </div>
+
+      <!-- Local Preview Mode Only: Salted SHA-256 PIN -->
+      <div id="pinAuthBox" class="stack">
+        <input id="authPinInput" type="password" inputmode="numeric" maxlength="8" class="inp mono" style="text-align:center; font-size:18px; letter-spacing:4px;" placeholder="••••" />
+        <button type="button" id="authSubmitBtn" class="btn-accent" style="width:100%;">دخول</button>
+      </div>
+
+      <div id="authErrMsg" class="hidden" style="font-size:12px; color:var(--danger); background:rgba(239,68,68,0.12); padding:8px 10px; border-radius:10px; line-height:1.5;"></div>
+    </div>
+  </div>
+
+  <div id="adminShell" class="shell hidden">
+    <aside id="sidebar" class="sidebar">
+      <div class="brand-row">
+        <div class="brand-box">
+          <div id="brandMonogram" class="monogram">OW</div>
+          <div class="brand-sub">
+            <div id="brandTitle" class="brand-title">أوربت بوتيك النسائي</div>
+            <div id="brandSub" class="brand-sub-text">إدارة البوتيك والأزياء النسائية</div>
+          </div>
+        </div>
+        <button type="button" id="collapseBtn" class="btn-ghost btn-icon" title="طي القائمة">
+          <i data-lucide="panel-right-close" style="width:16px;height:16px"></i>
+        </button>
+      </div>
+      <nav id="sidebarNav" class="nav-list"></nav>
+      <a href="index.html" class="btn-ghost btn-sm brand-sub" style="text-decoration:none;">فتح واجهة المتجر</a>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div>
+          <h1 id="pageTitle" class="topbar-title">الملخص والأرباح</h1>
+          <p id="pageDesc" class="topbar-desc"></p>
+        </div>
+        <div class="topbar-actions">
+          <span id="authRoleBadge" class="pill pill-accent hidden"></span>
+          <button type="button" id="aiCopilotToggleBtn" class="btn-accent btn-sm ai-copilot-trigger" hidden style="display:none;"><i data-lucide="sparkles" style="width:15px;height:15px;"></i><span>المساعد الذكي</span></button>
+          <button type="button" id="modeBtn" class="btn-ghost btn-sm">وضع فاتح</button>
+          <button type="button" id="logoutBtn" class="btn-ghost btn-sm hidden">تسجيل خروج</button>
+        </div>
+      </header>
+      <main id="mainRoot" class="main-wrap"></main>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Tab Bar (390x844 Mobile-First) -->
+  <nav id="adminMobBar" class="mob-bar hidden">
+    <button type="button" data-mob="overview" class="mob-btn active"><i data-lucide="bar-chart-3" style="width:18px;height:18px"></i><span>الملخص</span></button>
+    <button type="button" data-mob="orders" class="mob-btn"><i data-lucide="shopping-bag" style="width:18px;height:18px"></i><span>الطلبات</span></button>
+    <button type="button" data-mob="catalog" class="mob-btn"><i data-lucide="package" style="width:18px;height:18px"></i><span>الكتالوج</span></button>
+    <button type="button" data-mob="shipping" class="mob-btn"><i data-lucide="truck" style="width:18px;height:18px"></i><span>الشحن</span></button>
+    <button type="button" id="moreBtn" class="mob-btn"><i data-lucide="grid-2x2" style="width:18px;height:18px"></i><span>المزيد</span></button>
+  </nav>
+
+  <!-- Mobile More Drawer -->
+  <div id="moreModal" class="modal-backdrop hidden">
+    <div class="card modal-card stack">
+      <div class="row-between">
+        <strong>بقية الوحدات</strong>
+        <button type="button" id="closeMoreBtn" class="btn-ghost btn-sm">إغلاق</button>
+      </div>
+      <div class="grid-2">
+        <button type="button" data-drawer-nav="purchases" class="btn-ghost">المشتريات والموردون</button>
+        <button type="button" data-drawer-nav="inventory" class="btn-ghost">المخزون وكرت الصنف</button>
+        <button type="button" data-drawer-nav="reports" class="btn-ghost">التقارير المالية (IFRS)</button>
+        <button type="button" data-drawer-nav="returns" class="btn-ghost">المرتجعات والاستبدال</button>
+        <button type="button" data-drawer-nav="campaigns" class="btn-ghost">الكوبونات</button>
+        <button type="button" data-drawer-nav="appearance" class="btn-ghost">مظهر الواجهة</button>
+        <button type="button" data-drawer-nav="system" class="btn-ghost">الربط السحابي</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 80mm Thermal Receipt Modal -->
+  <div id="receiptModal" class="modal-backdrop hidden">
+    <div class="card modal-card stack">
+      <div class="row-between">
+        <strong>فاتورة حرارية 80mm</strong>
+        <button type="button" id="closeReceiptBtn" class="btn-ghost btn-sm">إغلاق</button>
+      </div>
+      <pre id="receiptText" class="thermal-box"></pre>
+      <button type="button" id="printThermalBtn" class="btn-accent" style="width:100%;">طباعة الآن</button>
+    </div>
+  </div>
+
+  <!-- AI Copilot Slide-Over Drawer (Owner & Manager Only — Strictly Hidden from Cashier) -->
+  <div id="aiCopilotDrawer" class="ai-drawer" hidden role="dialog" aria-modal="true" aria-label="مساعد المتجر الذكي">
+    <div id="aiCopilotBackdrop" class="ai-drawer-backdrop"></div>
+    <section class="ai-drawer-panel">
+      <header class="ai-drawer-header">
+        <div class="ai-drawer-title-wrap">
+          <strong class="ai-drawer-title">مساعد المتجر الذكي (AI Copilot)</strong>
+          <span id="aiCopilotModelBadge" class="ai-model-badge">Google Gemini • gemini-2.5-flash</span>
+        </div>
+        <div class="ai-drawer-header-actions">
+          <button type="button" id="aiCopilotClearBtn" class="btn-ghost btn-sm" title="محادثة جديدة">مسح</button>
+          <button type="button" id="aiCopilotCloseBtn" class="btn-ghost btn-sm" aria-label="إغلاق">إغلاق</button>
+        </div>
+      </header>
+
+      <div id="aiCopilotMessages" class="ai-drawer-messages"></div>
+
+      <div id="aiCopilotTyping" class="ai-typing-indicator" hidden>جاري التحليل وتجهيز الرد...</div>
+      <div id="aiCopilotVoiceStatus" class="ai-voice-status" hidden></div>
+
+      <footer class="ai-drawer-composer">
+        <button type="button" id="aiCopilotMicBtn" class="btn-ghost ai-mic-btn" aria-pressed="false" title="تحدث بالصوت (عربي/ليبي)">
+          <i data-lucide="mic" style="width:18px;height:18px;"></i>
+        </button>
+        <textarea id="aiCopilotInput" class="ai-composer-input" rows="1" placeholder="اسأل عن مبيعات المتجر، المخزون، أو اطلب قيداً أو فاتورة..."></textarea>
+        <button type="button" id="aiCopilotSendBtn" class="btn-accent btn-sm ai-send-btn">إرسال</button>
+      </footer>
+    </section>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="assets/vendor/lucide.min.js"></script>
+  <script src="js/store-profile.js"></script>
+  <script src="js/variants-engine.js"></script>
+  <script src="js/variants-admin-ui.js"></script>
+  <script src="js/variants-configurator.js"></script>
+  <script src="js/orders-returns-engine.js"></script>
+  <script src="js/supabase-client.js"></script>
+  <script src="js/boutique-core.js"></script>
+  <script src="js/admin-erp-ops.js"></script>
+  <script src="js/admin-reports.js"></script>
+  <script src="js/admin-ai-copilot.js"></script>
+  <script src="js/admin-app.js"></script>
+</body>
+</html>

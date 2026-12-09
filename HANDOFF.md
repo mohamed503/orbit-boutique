@@ -1,0 +1,531 @@
+# Orbit Boutique Women ERP — Final Hardened Release Handoff (`v7.6.0-hardened-release`)
+
+- **Project:** `orbit_boutique_women`
+- **Branch:** `main` (merged from `fix/v7.6.0-redteam-remediation`)
+- **Current Release Tag:** `v7.6.0-hardened-release`
+- **Baseline Tag:** `v7.5.0-hardened-release`
+- **Track:** `v7.6.0-redteam-remediation` (**COMPLETE — Phases 0–4, 15/15 Audit Findings `AUD-01..15` Resolved**)
+- **Reference Plan:** `REMEDIATION_PLAN_v7_6.md` & `PROGRESS.json`
+- **Regression Suite:** `tests/test_v76_redteam_regression.sh`
+- **Currency & Timezone:** `LYD 3dp` (`0.001` dirham, `NUMERIC(15,3)`) · `Africa/Tripoli` (`UTC+2`)
+
+## Completed in Phase 4 (`supabase/migrations/035_v76_p2_fk_indexes_and_precision.sql`)
+1. **`AUD-09` (DB part — `set_order_status`):** Extended `delivery_assignments_status_check` to include `'cancelled'`, and updated `public.set_order_status` on `'cancelled'` to sync `order_items.returned_qty = quantity` and `delivery_assignments.status = 'cancelled'` for active (`assigned`, `out_for_delivery`) assignments.
+2. **`AUD-11` (`P2` — FK Indexes):** Added btree indexes covering all remaining unindexed foreign keys across `public` (`0` unindexed FKs remaining).
+3. **`AUD-12` (`P2` — Multi-Line COGS Stamping):** Fixed `public.post_order_sale_accounting` to stamp each `SALE` row in `stock_movements` with `-(ROUND(ABS(qty_delta) * v_item_cost, 3))` instead of overwriting all rows for the same variant with a single line's total.
+4. **`AUD-14` (`P2` — Role Enumeration & `reserved_qty` Lockdown):** Restricted `public.resolve_my_restaurant_role` to restaurant owners or active `restaurant_staff` members (returning `ok: false` to unrelated authenticated callers), and revoked `SELECT (reserved_qty)` on `public.product_variants` from `authenticated`.
+5. **`AUD-15` (`P2` — Purchase Precision Alignment):** Rounded `(elem->>'unit_cost')::NUMERIC` to 4dp (`ROUND(..., 4)`) inside `public.post_purchase_invoice` pre-subtotal query so invoice headers and GL 1200 match `SUM(purchase_invoice_lines.line_total)` exactly.
+6. Registered `035` in `PROGRESS.json` (`sql_migration_order`, 37 files) and `tests/test_pg15_full_erp.sh`, and extended `tests/test_v76_redteam_regression.sh` with `AUD-09` (DB), `AUD-11`, `AUD-12`, `AUD-14`, `AUD-15` + `035` idempotency.
+
+## Final Release Verification Evidence (`v7.6.0-hardened-release`)
+- `tests/test_v76_redteam_regression.sh`: **100% PASS** (`033..035` idempotent re-runs + PG 15 `AUD-01..15` + Node.js `AUD-09` frontend & `AUD-13`).
+- `tests/test_pg15_full_erp.sh`: **100% PASS** (`37/37` SQL files `core.sql` → `store.sql` → `001..035` + `028..035` idempotent re-runs + full IFRS/IAS 2 E2E & adversarial suite).
+- `tests/test_contract_drift.py`: **0 contract drifts** (`38/38` RPCs, `29/29` selects, `76` anon columns, `132` staff columns, `37` SQL migrations).
+- `tests/audit_static_and_syntax.sh`: **5/5 PASS** (`11/11` JS files valid, `0` external CDN, `0` inline scripts/handlers, `0` cost leak, `0` Telegram client traces).
+- `tests/test_v75_redteam_regression.sh`: **ALL PASS** (`030..032` idempotent + PG 15 `AUD-01..14` + static checks).
+
+## Production Deployment Order
+1. Apply all **37 SQL files** in the exact order listed in `PROGRESS.json` (`sql_migration_order`: `supabase/core.sql` → `supabase/store.sql` → `001..035`).
+2. Deploy `supabase/functions/telegram-notify/index.ts` to Supabase Edge Functions.
+3. Publish static root to Cloudflare Pages with `_headers` (`script-src 'self'`).
+
+---
+
+# Orbit Boutique Women ERP — `v7.6.0-redteam-remediation` Handoff (Phase 3 Complete — STOP GATE)
+
+- **Project:** `orbit_boutique_women`
+- **Active Branch:** `fix/v7.6.0-redteam-remediation`
+- **Baseline Tag:** `v7.5.0-hardened-release`
+- **Current Phase:** `PHASE_3_COMPLETED` (`v7.6.0-P3-frontend-resilience`)
+- **Next Phase (Start Here in New Session):** `PHASE_4` — P2 Performance, Accounting Precision & Final Release (`AUD-09` DB part, `AUD-11`, `AUD-12`, `AUD-14`, `AUD-15`, migration `035_v76_p2_fk_indexes_and_precision.sql`)
+- **Reference Plan:** `REMEDIATION_PLAN_v7_6.md` & `PROGRESS.json`
+- **Regression Suite:** `tests/test_v76_redteam_regression.sh`
+- **Currency & Timezone:** `LYD 3dp` (`0.001` dirham, `NUMERIC(15,3)`) · `Africa/Tripoli` (`UTC+2`)
+
+## Completed in Phase 3 (`js/admin-app.js`, `js/supabase-client.js`, `tests/test_v76_redteam_regression.sh`)
+1. **`AUD-09` (`P1` frontend part — `js/admin-app.js`):**
+   - Added stable action-scoped `idempotency_key` (`_guard().getActionIdempotencyKey(ordScope, 'pos-ord')`) to manual POS order submission in `Supabase.createOdooStoreOrder(...)`, clearing the key via `_guard().clearActionIdempotencyKey(ordScope)` only after success so retries reuse the same key without creating duplicate orders.
+   - Replaced hardcoded `'cod'` with `ord.payment_method || null` in `Supabase.postOrderSaleAccounting(ord.id, null, ord.payment_method || null)` so non-COD orders preserve their actual payment channel.
+2. **`AUD-13` (`P2` — `js/supabase-client.js`):**
+   - Updated `refreshSession()` catch block to inspect `Number(err && err.status)` and call `clearSession()` **only** on explicit auth errors (`400`, `401`, `403`), preserving `refresh_token` across transient `NETWORK_TIMEOUT`, `OFFLINE`, and `5xx` errors so staff sessions recover automatically when connectivity returns.
+3. **Regression Suite (`tests/test_v76_redteam_regression.sh`):**
+   - Added Node.js structural and live runtime unit/regression assertions covering `AUD-09` (frontend idempotency retry/clear & dynamic `payment_method`) and `AUD-13` (`NETWORK_TIMEOUT`, `OFFLINE`, `503` preservation + recovery + `400/401/403` `clearSession()`).
+
+## Verification Evidence (Phase 3 Gate)
+- `tests/audit_static_and_syntax.sh`: **5/5 PASS** (`11/11` JS files valid, `0` external CDN, `0` inline scripts/handlers, `0` cost leak, `0` Telegram traces).
+- `tests/test_contract_drift.py`: **0 contract drifts** (`38/38` RPCs, `29/29` selects, `76` anon columns, `132` staff columns, `36` SQL migrations).
+- `tests/test_v76_redteam_regression.sh`: **100% PASS** (`033` + `034` idempotent re-runs + PG 15 `AUD-01..08, AUD-10` + Node.js `AUD-09` frontend & `AUD-13`).
+- `tests/test_v72_redteam_regression.sh`: **9/9 PASS** (confirming zero regression on single-flight `refreshSession` lock & Realtime auth).
+
+## Exact Instructions for Next Session (Phase 4 — Final Release)
+1. Confirm branch `fix/v7.6.0-redteam-remediation` and tag `v7.6.0-P3-frontend-resilience`.
+2. Create `supabase/migrations/035_v76_p2_fk_indexes_and_precision.sql`:
+   - `AUD-09` (DB part): Sync `delivery_assignments.status = 'cancelled'` and `order_items.returned_qty = quantity` on cancellation in `set_order_status`.
+   - `AUD-11` (`P2`): Add indexes for all 23 unindexed foreign keys.
+   - `AUD-12` (`P2`): Fix multi-line same-variant `stock_movements.total_cost` stamping in `post_order_sale_accounting` (`-(ROUND(ABS(qty_delta) * v_item_cost, 3))`).
+   - `AUD-14` (`P2`): Restrict `resolve_my_restaurant_role` to owner/active staff and revoke `SELECT (reserved_qty)` on `product_variants` from `authenticated`.
+   - `AUD-15` (`P2`): Round `unit_cost` to 4dp in `post_purchase_invoice` pre-subtotal query to match loop calculation.
+3. Register `035` in `PROGRESS.json` (`sql_migration_order`) and `tests/test_pg15_full_erp.sh`, extend `tests/test_v76_redteam_regression.sh` with `AUD-09` (DB), `AUD-11`, `AUD-12`, `AUD-14`, `AUD-15`.
+4. Run full verification (`test_v76_redteam_regression.sh`, `test_pg15_full_erp.sh`, `test_contract_drift.py`, `audit_static_and_syntax.sh`, `test_v75_redteam_regression.sh`), update `PROGRESS.json` & `HANDOFF.md`, merge to `main`, tag `v7.6.0-hardened-release`, and package final `.zip` (including `.git`).
+
+---
+
+# Orbit Boutique Women ERP — `v7.6.0-redteam-remediation` Handoff (Phase 2 Complete — STOP GATE)
+
+- **Project:** `orbit_boutique_women`
+- **Active Branch:** `fix/v7.6.0-redteam-remediation`
+- **Baseline Tag:** `v7.5.0-hardened-release`
+- **Current Phase:** `PHASE_2_COMPLETED` (`v7.6.0-P2-db-integrity`)
+- **Next Phase (Start Here in New Session):** `PHASE_3` — P1/P2 Frontend Idempotency & Auth Resilience (`AUD-09` frontend part, `AUD-13` in `js/admin-app.js` & `js/supabase-client.js`)
+- **Reference Plan:** `REMEDIATION_PLAN_v7_6.md` & `PROGRESS.json`
+- **Regression Suite:** `tests/test_v76_redteam_regression.sh`
+- **Currency & Timezone:** `LYD 3dp` (`0.001` dirham, `NUMERIC(15,3)`) · `Africa/Tripoli` (`UTC+2`)
+
+## Completed in Phase 2 (`supabase/migrations/034_v76_p1_orders_ratelimit_and_returns.sql`)
+1. **`AUD-05` (`P1`):** Extended `trg_orders_posted_invoice_guard` to `BEFORE INSERT OR UPDATE OR DELETE`, blocking direct `INSERT` on `public.orders` by `anon`/`authenticated` (`DIRECT_ORDER_INSERT_FORBIDDEN`) and guarding `payment_status`, `payment_method`, `cod_settlement_id`, `deposit_journal_entry_id`, and `deposit_stock_reserved` against direct `UPDATE`.
+2. **`AUD-06` (`P1`):** Removed guessed `v_code` from `_rate_limit_client_fp('')` in `track_order_public` and `validate_promo_code`, added per-store NULL-IP caps (`60/60s` and `40/60s`), and enforced `_rate_limit_client_fp('')` + NULL-IP store cap unconditionally in `create_odoo_store_order`.
+3. **`AUD-07` (`P1`):** Hardened `record_failed_delivery_accounting` to reject orders with `returned_amount > 0` or any `order_items.returned_qty > 0` (`PARTIAL_RETURN_EXISTS`).
+4. **`AUD-08` (`P1`):** Restricted `public.create_courier` to `ARRAY['owner','manager']` (blocking `cashier`) and revoked `anon`.
+5. **`AUD-10` (`P1`):** Revoked legacy unused `public.get_executive_analytics(UUID, INT)` from `PUBLIC, anon, authenticated`.
+6. Registered `034` in `PROGRESS.json` (`sql_migration_order`, 36 files) and `tests/test_pg15_full_erp.sh`.
+
+## Verification Evidence (Phase 2 Gate)
+- `tests/test_v76_redteam_regression.sh`: **100% PASS** (`033` + `034` idempotent re-runs + `AUD-01..08`, `AUD-10` PASS under Supabase default privileges on PG 15).
+- `tests/test_contract_drift.py`: **0 contract drifts** (`38/38` RPCs, `29/29` selects, `36` SQL migrations).
+- `tests/test_v75_redteam_regression.sh`: **ALL PASS** (`030..032` idempotent + PG 15 `AUD-01..14` + static checks).
+- `tests/test_pg15_full_erp.sh`: **100% PASS** (`36/36` SQL files + `028..034` idempotent re-runs + full IFRS/IAS 2 E2E & adversarial suite).
+
+## Exact Instructions for Next Session (Phase 3 — `AUD-09` frontend & `AUD-13`)
+1. Confirm branch `fix/v7.6.0-redteam-remediation` and tag `v7.6.0-P2-db-integrity`.
+2. Update `js/admin-app.js`:
+   - `AUD-09` (frontend part): Pass `idempotency_key` in manual order `createOdooStoreOrder` (`js/admin-app.js:2288`) and pass `ord.payment_method || null` instead of hardcoded `'cod'` in `postOrderSaleAccounting` (`js/admin-app.js:2427`).
+3. Update `js/supabase-client.js`:
+   - `AUD-13` (`P2`): In `refreshSession()` (`js/supabase-client.js:319`), only call `clearSession()` on auth errors (`400/401/403`), preserving `refresh_token` on `NETWORK_TIMEOUT`/`OFFLINE`/`5xx`.
+4. Add Node.js unit/regression assertions for `AUD-09` (frontend) & `AUD-13`, run `tests/audit_static_and_syntax.sh`, `tests/test_contract_drift.py`, and `tests/test_v76_redteam_regression.sh`.
+5. Update `PROGRESS.json` & `HANDOFF.md`, commit + tag `v7.6.0-P3-frontend-resilience`, and package full `.zip` (including `.git`).
+
+---
+
+# Orbit Boutique Women ERP — `v7.6.0-redteam-remediation` Handoff (Phase 1 Complete — STOP GATE)
+
+- **Project:** `orbit_boutique_women`
+- **Active Branch:** `fix/v7.6.0-redteam-remediation`
+- **Baseline Tag:** `v7.5.0-hardened-release`
+- **Current Phase:** `PHASE_1_COMPLETED` (`v7.6.0-P1-p0-lockdown`)
+- **Next Phase (Start Here in New Session):** `PHASE_2` — P1 DB RLS, Accounting Integrity & Inventory Safety (`AUD-05`, `AUD-06`, `AUD-07`, `AUD-08`, `AUD-10`, migration `034`)
+- **Reference Plan:** `REMEDIATION_PLAN_v7_6.md` & `PROGRESS.json`
+- **Regression Suite:** `tests/test_v76_redteam_regression.sh`
+- **Currency & Timezone:** `LYD 3dp` (`0.001` dirham, `NUMERIC(15,3)`) · `Africa/Tripoli` (`UTC+2`)
+
+## Completed in Phase 0 & Phase 1 (`AUD-01..04`)
+1. **Phase 0 (`v7.6.0-P0-baseline`):**
+   - Created `REMEDIATION_PLAN_v7_6.md` (Phases 0–4 covering `AUD-01..15`, migrations `033..035`, per-phase STOP gates).
+   - Created `tests/test_v76_redteam_regression.sh` simulating exact Supabase production `ALTER DEFAULT PRIVILEGES` on live PostgreSQL 15 and verified TDD red baseline prior to `033`.
+2. **Phase 1 (`v7.6.0-P1-p0-lockdown` — `supabase/migrations/033_v76_p0_ownership_and_rpc_lockdown.sql`):**
+   - **`AUD-01` (`P0`):** Revoked table-level `UPDATE` on `public.restaurants` from `PUBLIC, anon, authenticated`, re-granted column-level `UPDATE` excluding `id`, `owner_id`, `created_at` to `authenticated`, and added `BEFORE UPDATE` trigger `trg_guard_restaurant_ownership_mutation` (`public.guard_restaurant_ownership_mutation()`).
+   - **`AUD-02` (`P0`):** Revoked unused legacy `SECURITY DEFINER` function `public.update_shipment_status(UUID, TEXT, UUID, TEXT, TEXT)` from `PUBLIC, anon, authenticated`.
+   - **`AUD-03` (`P0`):** Hardened `public.assign_courier(UUID, UUID)` to block `delivery_failed`/`failed_delivery` and posted orders (`sales_journal_entry_id IS NOT NULL`), and compute 3dp net COD (`GREATEST(0, ROUND(COALESCE(total_amount,0) - COALESCE(deposit_paid,0), 3))`).
+   - **`AUD-04` (`P0`):** Explicitly revoked internal helpers (`next_queue_number`, `auto_archive_stale_ready_orders`, `_rate_limit_client_fp`) from `PUBLIC, anon, authenticated` and staff-only RPCs (`assign_courier`, `create_courier`, `get_period_analytics`, `has_restaurant_role`, `safe_delete_or_archive_variant`, `sync_product_variants`) from `PUBLIC, anon`.
+   - Registered `033` in `PROGRESS.json` (`sql_migration_order`, 35 files) and `tests/test_pg15_full_erp.sh`.
+
+## Verification Evidence (Phase 1 Gate)
+- `tests/test_v76_redteam_regression.sh`: **100% PASS** (`033` idempotent re-run + `AUD-01`, `AUD-02`, `AUD-03`, `AUD-04` PASS under Supabase default privileges on PG 15).
+- `tests/test_contract_drift.py`: **0 contract drifts** (`38/38` RPCs, `29/29` selects, `35` SQL migrations).
+- `tests/test_v75_redteam_regression.sh`: **ALL PASS** (`030..032` idempotent + PG 15 `AUD-01..14` + static checks).
+- `tests/test_pg15_full_erp.sh`: **100% PASS** (`35/35` SQL files + `028..033` idempotent re-runs + full IFRS/IAS 2 E2E & adversarial suite).
+
+## Exact Instructions for Next Session (Phase 2 — `AUD-05..08, AUD-10`)
+1. Confirm branch `fix/v7.6.0-redteam-remediation` and tag `v7.6.0-P1-p0-lockdown`.
+2. Extend `tests/test_v76_redteam_regression.sh` with TDD assertions for `AUD-05`, `AUD-06`, `AUD-07`, `AUD-08`, and `AUD-10` (verify failure before `034`).
+3. Create `supabase/migrations/034_v76_p1_rls_accounting_and_inventory.sql`:
+   - `AUD-05`: Fix `storage.objects` `product_images_manager_*` RLS policies using exact `storage.foldername(name)[1]` + `has_restaurant_role` UUID check.
+   - `AUD-06`: Lock `public.operating_expenses` (`REVOKE INSERT, UPDATE, DELETE` / guard) and `public.purchase_invoices` / `public.purchase_invoice_lines` / `public.supplier_payments` against direct PostgREST financial mutations outside accounting RPCs.
+   - `AUD-07`: Enforce strict FIFO / moving-average & return quantity / stock-guard consistency on `process_return` / `cancel_order` / `create_odoo_store_order` (as specified in `REMEDIATION_PLAN_v7_6.md`).
+   - `AUD-08`: Lock `public.restaurant_staff` and `public.couriers` sensitive columns (`pin_hash`) and prevent manager self-escalation to `owner`.
+   - `AUD-10`: Fix `get_executive_analytics` / reporting RPCs RBAC & tenant isolation (per `REMEDIATION_PLAN_v7_6.md`).
+4. Register `034` in `PROGRESS.json` and `tests/test_pg15_full_erp.sh`, pass all 4 test suites, update `PROGRESS.json` & `HANDOFF.md`, commit + tag `v7.6.0-P2-db-rls-accounting`, and package full `.zip` (including `.git`).
+
+---
+
+# Orbit Boutique Women ERP — Final Hardened Release Handoff (`v7.2.0-hardened-release`)
+
+- **Project:** `orbit_boutique_women`
+- **Branch:** `main` (merged from `fix/v7.2.0-redteam-remediation`)
+- **Current Release Tag:** `v7.2.0-hardened-release`
+- **Baseline Tag:** `v7.1.0-pre-audit-fix` (`main` at `4f6760b`)
+- **Track:** `v7.2.0-redteam-remediation` (**COMPLETE — 5/5 Phases, 9/9 Audit Findings Resolved**)
+- **Reference Plan:** `REMEDIATION_PLAN_v7_2.md` & `PROGRESS.json`
+- **Currency & Timezone:** `LYD 3dp` (`0.001` dirham, `NUMERIC(15,3)`) · `Africa/Tripoli` (`UTC+2`)
+
+## Completed in Phase 4 (Final)
+1. **`AUD-09` (`P2`) — Non-Retroactive Z-Report Returns Attribution (`027_v72_redteam_hardening.sql` Part G):**
+   - Updated `public.get_daily_executive_summary(UUID, DATE)` so `today_gross_sales`, `today_returns_total`, `today_returned_qty`, `today_net_sales`, `today_cogs` (and `yesterday.*`) attribute returns (`returns.created_at`) and `RETURN_RESTOCK`/`EXCHANGE_IN` COGS reversals (`stock_movements.created_at` with `ref_table = 'returns'`) to the actual return date within sargable `Africa/Tripoli` boundaries—never retroactively mutating prior-day sales or COGS.
+   - Preserved all existing response keys and `cashier` COGS/net_profit hiding.
+2. **Migration `027` Registration & CI Integration:**
+   - Registered `supabase/migrations/027_v72_redteam_hardening.sql` in `PROGRESS.json` (`sql_migration_order`, 29 files total), `tests/test_pg15_full_erp.sh` (full chain + idempotent re-run + R1.2 privilege check update), and `DEPLOY_GUIDE.md`.
+
+## Final Release Verification Evidence (`v7.2.0-hardened-release`)
+- `tests/test_v72_redteam_regression.sh`: **9/9 PASS** (`PASS=9, FAIL=0`, `AUD-01`..`AUD-09`).
+- `tests/test_pg15_full_erp.sh`: **100% PASS** on PostgreSQL 15.20 (`29/29` SQL files `core.sql` → `store.sql` → `001`..`027` + `026`/`027` idempotent re-runs + `[P2.3]` + all legacy & V7.1 adversarial tests).
+- `tests/test_contract_drift.py`: **0 contract drifts detected** (`35/35` RPC signatures & privileges, `30/30` table selects, `76` anon columns, `137` staff columns).
+- `tests/audit_static_and_syntax.sh`: **5/5 PASS** (`11/11` JS files valid, `0` external CDN, `0` inline scripts/handlers, `0` cost leak, `0` Telegram client traces).
+- **Compound Accounting Scenario (PG 15):** COD + Deposit (`30.000`) + Failed Delivery (`customer_deposit`) + Deposit Refund (`20.000`) + Next-Day Return (`100.000`) -> `TB_diff = 0.000`, `GL 2120 = 0.000`, `D1_net_sales = 110.000` (unchanged), `D2_returns_total = 100.000`.
+
+## Production Deployment Order
+1. Apply all **29 SQL files** in the exact order listed in `PROGRESS.json` (`sql_migration_order`: `supabase/core.sql` → `supabase/store.sql` → `001`..`027`).
+2. Deploy `supabase/functions/telegram-notify/index.ts` to Supabase Edge Functions.
+3. Publish static root to Cloudflare Pages with `_headers` (`script-src 'self'`).
+
+---
+
+# Orbit Boutique Women ERP — `v7.2.0-redteam-remediation` Handoff (Phase 3 Complete)
+
+- **Project:** `orbit_boutique_women`
+- **Active Branch:** `fix/v7.2.0-redteam-remediation`
+- **Baseline Tag:** `v7.1.0-pre-audit-fix` (`main` at `4f6760b`)
+- **Current Phase:** `PHASE_3_COMPLETED`
+- **Next Phase (Start Here in New Session):** `PHASE_4` — P2 Z-Report Consistency & Final Release Hardening (`AUD-09`)
+- **Reference Plan:** `REMEDIATION_PLAN_v7_2.md` & `PROGRESS.json`
+- **Regression Suite:** `tests/test_v72_redteam_regression.sh`
+
+## Completed in Phase 3 (`js/supabase-client.js`)
+1. **`AUD-07` (`P1`) — Single-Flight `refreshSession()` Lock:**
+   - Added module-scoped `refreshInFlight` promise deduplication to `refreshSession()` (`js/supabase-client.js`) so concurrent requests hitting an expired JWT share a single `grant_type=refresh_token` call instead of racing single-use refresh tokens and wiping the session.
+2. **`AUD-08` (`P1`) — Realtime Auth & Error Resilience (`subscribeNewOrders`):**
+   - Removed `cfg.anonKey` fallback in `resolveAccessToken()` (returns `null` when no authenticated `access_token` is available).
+   - Updated `connect()` and `pushFreshAccessToken()` to skip/close the WebSocket cleanly when `!accessToken` instead of joining with `anonKey`.
+   - Added handling in `ws.addEventListener('message')` for `phx_error`, `phx_close`, and `phx_reply` (`status === 'error'`) frames to close the socket and trigger backoff reconnect cleanly.
+3. **Verification Gate (Phase 3):**
+   - Node.js `AUD-07` = **PASS** (`refreshCount=1`, 3/3 concurrent requests fulfilled, session preserved).
+   - Node.js `AUD-08` = **PASS** (0 `anonKey` joins on expired/failing refresh, `phx_reply` error closes socket cleanly).
+   - `tests/audit_static_and_syntax.sh`: **5/5 PASS** (`11/11` JS files valid).
+
+## Exact Instructions for Next Session (Phase 4 — Final)
+1. Ensure you are on branch `fix/v7.2.0-redteam-remediation`.
+2. Append **Part G (`AUD-09`)** to `supabase/migrations/027_v72_redteam_hardening.sql`:
+   - Fix `public.get_daily_executive_summary` so `today_net_sales`, `today_returns_total`, `today_returned_qty`, and `yesterday_*` attribute returns to `returns.created_at` (Africa/Tripoli date range) rather than subtracting `o.returned_amount` / `oi.returned_qty` retroactively from `o.created_at`.
+3. Register `supabase/migrations/027_v72_redteam_hardening.sql` in:
+   - `PROGRESS.json` (`sql_migration_order`)
+   - `tests/test_pg15_full_erp.sh` (add `027` to migration list + idempotency check)
+   - `DEPLOY_GUIDE.md` (if migration list is documented there)
+4. Run full verification (`test_v72_redteam_regression.sh` -> **9/9 PASS**, `test_pg15_full_erp.sh` -> **100% PASS**, `test_contract_drift.py` -> **0 drifts**, `audit_static_and_syntax.sh` -> **5/5 PASS**).
+5. Update `PROGRESS.json` & `HANDOFF.md`, commit Phase 4, merge to `main`, tag `v7.2.0-hardened-release`, and package final `.zip` (including `.git`).
+
+---
+
+# Orbit Boutique Women ERP — `v7.2.0-redteam-remediation` Handoff (Phase 2 Complete)
+
+- **Project:** `orbit_boutique_women`
+- **Active Branch:** `fix/v7.2.0-redteam-remediation`
+- **Baseline Tag:** `v7.1.0-pre-audit-fix` (`main` at `4f6760b`)
+- **Current Phase:** `PHASE_2_COMPLETED`
+- **Next Phase (Start Here in New Session):** `PHASE_3` — P1 Client Auth & Realtime Resilience (`AUD-07`, `AUD-08`)
+- **Reference Plan:** `REMEDIATION_PLAN_v7_2.md` & `PROGRESS.json`
+- **Regression Suite:** `tests/test_v72_redteam_regression.sh`
+
+## Completed in Phase 2 (`supabase/migrations/027_v72_redteam_hardening.sql` Parts D–F & `js/supabase-client.js`)
+1. **`AUD-04` (`P1`) — COD Settlement Guard (Part D):**
+   - Updated `public.settle_courier_cod_accounting` to enforce `LOWER(orders.payment_method) = 'cod'` AND verify a `COD_RECEIVABLE` debit (`jl.debit > 0`) on `orders.sales_journal_entry_id`, blocking cash-posted or bank-posted orders from being settled as COD.
+2. **`AUD-05` (`P1`) — Cashier Cost Leak Lockdown (Part E & `js/supabase-client.js`):**
+   - Revoked table-level `SELECT` on `public.order_items` from `PUBLIC, anon, authenticated` and granted `SELECT` only on non-cost columns (excluding `unit_cost_snapshot`).
+   - Restricted `stock_movements_staff_read` and `inv_adj_staff_select` RLS policies to `ARRAY['owner', 'manager']`.
+   - Removed `unit_cost_snapshot` from `fetchAdminOrders()` (`js/supabase-client.js:734`) and added `'stockMovements'` and `'expenses'` to `CASHIER_RESTRICTED_HYDRATION_KEYS` (`js/supabase-client.js:816`).
+3. **`AUD-06` (`P1`) — Direct Inventory & Expense Mutation Lockdown (Part F):**
+   - Revoked table-level `UPDATE` on `public.product_variants` from `PUBLIC, anon, authenticated` and granted `UPDATE` only on non-stock/non-cost columns (excluding `stock_qty`, `reserved_qty`, `moving_avg_cost`, `cost_price`).
+   - Tightened `managers_insert_variants` `WITH CHECK` to require `COALESCE(stock_qty, 0) = 0 AND COALESCE(reserved_qty, 0) = 0` (preserving `admin-app.js:2823` new-product creation).
+   - Replaced `opex_staff_all` (`FOR ALL`) on `public.operating_expenses` with `opex_staff_select` (`FOR SELECT` for `owner/manager`), forcing all expense inserts through `post_operating_expense`.
+4. **Verification Gate (Phase 2):**
+   - `tests/test_v72_redteam_regression.sh 0`: `AUD-01..06` = **PASS** (`PASS=6, FAIL=3`; remaining 3 are Phases 3–4).
+   - `tests/test_pg15_full_erp.sh`: **100% PASS**.
+   - `tests/test_contract_drift.py`: **PASS** (`35/35` RPCs, `30/30` selects).
+   - `tests/audit_static_and_syntax.sh`: **5/5 PASS**.
+
+## Exact Instructions for Next Session (Phase 3)
+1. Ensure you are on branch `fix/v7.2.0-redteam-remediation`.
+2. Update `js/supabase-client.js`:
+   - `AUD-07`: Add single-flight promise lock (`refreshInFlight`) to `refreshSession()` so concurrent expired-token requests share one refresh call instead of racing single-use refresh tokens.
+   - `AUD-08`: In `subscribeNewOrders()`, require a valid authenticated `access_token` (never fall back to `anonKey` on `phx_join` or token refresh), handle `phx_error`/`phx_close`/auth-reply failures cleanly, and trigger reconnect/backoff.
+3. Verify:
+   - `tests/test_v72_redteam_regression.sh 0` (`AUD-01..08` must flip to `PASS`, `PASS=8, FAIL=1`).
+   - `tests/audit_static_and_syntax.sh` (`5/5 PASS`).
+   - `tests/test_contract_drift.py` (`0` drifts).
+4. Update `PROGRESS.json` & `HANDOFF.md`, commit Phase 3, and package full `.zip` (including `.git`).
+
+---
+
+# Orbit Boutique Women ERP — `v7.2.0-redteam-remediation` Handoff (Phase 1 Complete)
+
+- **Project:** `orbit_boutique_women`
+- **Active Branch:** `fix/v7.2.0-redteam-remediation`
+- **Baseline Tag:** `v7.1.0-pre-audit-fix` (`main` at `4f6760b`)
+- **Current Phase:** `PHASE_1_COMPLETED`
+- **Next Phase (Start Here in New Session):** `PHASE_2` — P1 Accounting & Security Lockdown (`AUD-04`, `AUD-05`, `AUD-06`)
+- **Reference Plan:** `REMEDIATION_PLAN_v7_2.md` & `PROGRESS.json`
+- **Regression Suite:** `tests/test_v72_redteam_regression.sh`
+
+## Completed in Phase 1 (`supabase/migrations/027_v72_redteam_hardening.sql`)
+1. **`AUD-01` (`P0`) — Staff RLS Lockout Fix (Part A):**
+   - Added `staff_read_own_membership` (`FOR SELECT TO authenticated USING (user_id = (select auth.uid()))`) on `public.restaurant_staff` so `manager` and `cashier` roles can read their own active membership in `verifyStaffRole()` (`js/supabase-client.js:433`) without opening cross-staff or cross-tenant visibility.
+2. **`AUD-03` (`P0`) — GL 2120 Deposit Trap Fix (Part B):**
+   - Updated `public.refund_customer_deposit_accounting` to allow refunding remaining `GL 2120` deposit balances when `orders.status IN ('delivery_failed', 'failed_delivery')`, even if `sales_journal_entry_id IS NOT NULL` (from the failed delivery journal entry).
+3. **`AUD-02` (`P0`) — Failed-Delivery Return/Exchange Loop Fix (Part C):**
+   - Updated `public.record_failed_delivery_accounting` to mark `order_items.returned_qty = quantity` on restocked lines.
+   - Updated `public.post_return_or_exchange_accounting` to reject orders with `status IN ('cancelled', 'delivery_failed', 'failed_delivery')`, preventing phantom double-restocking, negative COGS, and bogus cash refunds.
+4. **Verification Gate (Phase 1):**
+   - `tests/test_v72_redteam_regression.sh 0`: `AUD-01`, `AUD-02`, `AUD-03` = **PASS** (`PASS=3, FAIL=6`; remaining 6 are Phases 2–4).
+   - `tests/test_pg15_full_erp.sh`: **100% PASS**.
+   - `tests/test_contract_drift.py`: **PASS** (`35/35` RPCs, `30/30` selects).
+   - `tests/audit_static_and_syntax.sh`: **5/5 PASS**.
+
+## Exact Instructions for Next Session (Phase 2)
+1. Ensure you are on branch `fix/v7.2.0-redteam-remediation`.
+2. Append **Parts D, E, F** (`AUD-04`, `AUD-05`, `AUD-06`) to `supabase/migrations/027_v72_redteam_hardening.sql` (idempotent):
+   - `AUD-04`: Block `settle_courier_cod_accounting` on non-COD orders (`payment_method <> 'cod'` or unposted COD).
+   - `AUD-05`: Revoke `SELECT (unit_cost_snapshot)` on `order_items`, `*cost*` on `stock_movements`, and `unit_cost` on `inventory_adjustments` from `cashier` (or restrict to `owner, manager`).
+   - `AUD-06`: Restrict direct `product_variants` `UPDATE` (block `stock_qty`/`moving_avg_cost`/`cost_price` direct mutation) and restrict `operating_expenses` direct `INSERT` to force RPC accounting.
+3. Update `js/supabase-client.js` synchronously:
+   - Remove `unit_cost_snapshot` from `fetchAdminOrders` (`order_items` select).
+   - Add `'stockMovements'` (and `'expenses'` if restricted) to `CASHIER_RESTRICTED_HYDRATION_KEYS`.
+4. Run full verification (`test_v72_redteam_regression.sh`, `test_contract_drift.py`, `audit_static_and_syntax.sh`, `test_pg15_full_erp.sh`), update `PROGRESS.json` & `HANDOFF.md`, commit Phase 2, and package full `.zip` (including `.git`).
+
+---
+
+# Orbit Boutique Women ERP — `v7.2.0-redteam-remediation` Handoff (Phase 0 Complete)
+
+- **Project:** `orbit_boutique_women`
+- **Active Branch:** `fix/v7.2.0-redteam-remediation`
+- **Baseline Tag:** `v7.1.0-pre-audit-fix` (`main` at `4f6760b`)
+- **Current Phase:** `PHASE_0_COMPLETED`
+- **Next Phase (Start Here in New Session):** `PHASE_1` — P0 Critical DB Blockers (`AUD-01`, `AUD-02`, `AUD-03`)
+- **Reference Plan:** `REMEDIATION_PLAN_v7_2.md` & `PROGRESS.json`
+- **Regression Suite:** `tests/test_v72_redteam_regression.sh`
+
+## Completed in Phase 0
+1. Tagged baseline `v7.1.0-pre-audit-fix` on `main` and created branch `fix/v7.2.0-redteam-remediation`.
+2. Added `REMEDIATION_PLAN_v7_2.md` detailing Phases 0–4 with exact file:line targets, non-breaking guards, and STOP gates.
+3. Added `tests/test_v72_redteam_regression.sh` reproducing all 9 audit findings (`AUD-01`..`AUD-09`) deterministically on PostgreSQL 15 + Node.js (`PASS=0, FAIL=9` in Phase 0 baseline).
+4. Verified baseline tests pass: `tests/audit_static_and_syntax.sh` (5/5), `tests/test_contract_drift.py` (35/35 RPCs, 30/30 selects), `tests/test_pg15_full_erp.sh` (100% PASS).
+
+## Exact Instructions for Next Session (Phase 1)
+1. Ensure you are on branch `fix/v7.2.0-redteam-remediation`.
+2. Create `supabase/migrations/027_v72_redteam_hardening.sql` implementing **Phase 1 only** (`AUD-01`, `AUD-02`, `AUD-03` — see `REMEDIATION_PLAN_v7_2.md`).
+3. Verify:
+   - `bash tests/test_pg15_full_erp.sh` (must remain 100% PASS)
+   - `bash tests/test_v72_redteam_regression.sh` (`AUD-01`, `AUD-02`, `AUD-03` must flip to `PASS`, `027` re-run idempotent)
+4. Update `PROGRESS.json` & `HANDOFF.md`, commit Phase 1, and package the full repository `.zip` (including `.git`).
+
+---
+
+# Orbit Boutique Women ERP — Final Hardened Release Handoff (`v7.1.0-hardened-release`)
+
+- **Project:** `orbit_boutique_women` (Orbit Boutique Women ERP)
+- **Branch:** `main`
+- **Track:** `v7.1.0-hotfix` (**COMPLETE — 3/3 Phases, 12/12 Tasks**)
+- **Current Release Tag:** `v7.1.0-hardened-release`
+- **Baseline Tag:** `v7.0.0-hardened-release`
+- **Reference Plan:** `REMEDIATION_PLAN_v7_1.md` & `PROGRESS.json`
+- **Currency & Timezone:** Libyan Dinar `LYD 3dp` (`0.001` dirham, `NUMERIC(15,3)`) · `Africa/Tripoli` (`UTC+2`)
+- **Architecture:** Zero External CDN · Strict CSP (`script-src 'self'`) · Mobile-First RTL (`390×844` & `1280×800`) · Cloudflare Pages + Supabase Free Tier (`Tier S`)
+
+## Completed: Phase 3 — P2 Polish, Deadlock/CSP Hardening & Automated Contract CI (`v7.1.0-hardened-release`)
+1. **`V7.1-3.1` (`P2-1`)** — `js/supabase-client.js`:
+   - Replaced fixed 45-minute `setInterval` in `subscribeNewOrders` with dynamic expiry-aware `scheduleTokenRefresh()` (`setTimeout` computing `Math.max(60000, expiresAtMs - Date.now() - 5 * 60 * 1000)`), re-scheduling on every refresh and cleaning up via `clearTimeout` on close/reconnect.
+   - Unified Unix-seconds (`< 1e12`) `expires_at` normalization in `getSession()`.
+   - Verified: `7/7` Node.js dynamic JWT refresh tests PASS.
+2. **`V7.1-3.2` (`P2-2`)** — `supabase/migrations/026_v71_accounting_security_hotfix.sql` (Part F & D.1), `_headers`:
+   - Revoked `PUBLIC` execute on `public.track_order_public(UUID, TEXT)` (`GRANT EXECUTE` to `anon, authenticated` only).
+   - Refactored `public.create_odoo_store_order` into 3 phases: resolve all explicit + dynamic `variant_id`s first, acquire batch row locks in deterministic `pv.id ASC FOR UPDATE` order, then process and decrement stock in `variant_id ASC` order (eliminating mixed-variant deadlocks).
+   - Tightened `_headers` CSP `script-src` from `'self' https://*.supabase.co` to `'self'`.
+   - Verified: PG 15 `has_function_privilege('public', 'public.track_order_public(uuid,text)', 'EXECUTE') = false`, mixed-variant order + Trial Balance `diff = 0.000` PASS.
+3. **`V7.1-3.3`** — `tests/test_pg15_full_erp.sh`, `tests/test_contract_drift.py`, `PROGRESS.json`, `HANDOFF.md`:
+   - Extended `tests/test_pg15_full_erp.sh` through `026_v71_accounting_security_hotfix.sql` (`28/28` SQL files + `026` idempotency) and embedded all 7 V7.0/V7.1 adversarial regression tests (`V7.1-ADV-1..7`).
+   - Added `tests/test_contract_drift.py` automated CI verifying all `35/35` JS `rpc(...)` signatures/privileges and all `30/30` `select(...)` column projections (`76` anon columns + `137` staff columns) directly against live PostgreSQL 15 `pg_proc` and `information_schema`.
+   - Synced `PROGRESS.json` (`sql_migration_order` through `026`) and cleaned up `HANDOFF.md` header drift.
+
+## Final Release Verification Evidence (`v7.1.0-hardened-release`)
+- `tests/audit_static_and_syntax.sh`: **5/5 PASS** (`11/11` JS files valid via `node --check`, `0` external CDN, `0` inline scripts/handlers, `0` cost leak, `0` Telegram client traces, `_headers` Strict CSP `script-src 'self'`).
+- `tests/test_pg15_full_erp.sh`: **100% PASS** on live PostgreSQL 15.20 (`Africa/Tripoli` · `LYD 3dp`) across all **28/28 SQL files** (`core.sql` → `store.sql` → `001`..`026`) + `026` idempotent re-run + all legacy IFRS/IAS 2/RLS/FX/bundle suites + all **7/7 V7.1 adversarial regression tests**.
+- `tests/test_contract_drift.py`: **100% PASS** (`0` drifts across `35/35` RPCs, `30/30` table selects, `76` anon columns, `137` staff columns).
+
+## Production Deployment Checklist (Supabase + Cloudflare Pages)
+1. Apply all **28 SQL files** in the exact order listed in `PROGRESS.json` (`sql_migration_order`: `supabase/core.sql` → `supabase/store.sql` → `001`..`026`).
+2. Deploy `supabase/functions/telegram-notify/index.ts` to Supabase Edge Functions.
+3. Publish static root to Cloudflare Pages with `_headers` (`script-src 'self'`, zero external CDN).
+
+---
+
+## Historical Archive — `v6.0.0-hardened-release`
+
+- **Project:** `orbit_boutique_women` (Orbit Boutique Women ERP)
+- **Branch:** `main`
+- **Track:** `v6.0.0-redteam-hardening` (**COMPLETE — 4/4 Phases, 11/11 Tasks**)
+- **Current Release Tag:** `v6.0.0-hardened-release`
+- **Reference Plan:** `REMEDIATION_PLAN_v6.md` & `PROGRESS.json`
+- **Currency & Timezone:** Libyan Dinar `LYD 3dp` (`0.001` dirham, `NUMERIC(15,3)`) · `Africa/Tripoli` (`UTC+2`)
+- **Architecture:** Zero External CDN · Strict CSP (`default-src 'self'`) · Mobile-First RTL (`390×844` & `1280×800`) · Free-Tier Cloudflare Pages + Supabase Free (`Tier S`)
+
+## Completed Phases (`v6.0.0-redteam-hardening`)
+1. **Phase 1 (`v6.0.0-P1-p0-lockdown`):**
+   - `V6-1.1`: Migration `020` revoking legacy anon RPCs, locking `PUBLIC` execute, adding `restaurant_staff.email`.
+   - `V6-1.2`: Staff RBAC fixed from nonexistent `staff_users` to `restaurant_staff`.
+   - `V6-1.3`: Brand logo upload signature & `up.publicUrl` fixed.
+   - `V6-1.4`: Shared `OrbitUiGuard` (`withButtonLock` + action-scoped idempotency keys) applied to all financial/order/purchase RPC buttons.
+2. **Phase 2 (`v6.0.0-P2-db-pagination`):**
+   - `V6-2.1` (`supabase/migrations/021_fk_indexes_and_ratelimit_pruning.sql`): Added 10 missing FK indexes across accounting, purchase, inventory, and loyalty tables, plus composite index `orders(restaurant_id, created_at DESC, id DESC)`, `rpc_rate_limits(window_start)`, and bounded probabilistic pruning inside `enforce_rpc_rate_limit()`.
+   - `V6-2.2` (`js/supabase-client.js`, `js/admin-app.js`): Moved cloud order search and status filtering to the server with PostgREST filter sanitization, stable tie-breaker sort (`created_at.desc,id.desc`), server-capped `limit <= 100`, `Prefer: count=estimated`, and 300ms debounced search.
+3. **Phase 3 (`v6.0.0-P3-cache-payloads`):**
+   - `V6-3.1` (`js/supabase-client.js`, `js/admin-app.js`): Replaced all 8 `select: '*'` queries (`products`, `delivery_zones`, `couriers` [also removing `pin_hash`], `promo_codes`, `operating_expenses`, `suppliers`, `purchase_invoices`, `stock_movements`) with explicit UI-required column projections; bounded `fetchSuppliers` with `limit: 200`; folded `fetchStaffMembers` into `Promise.allSettled` inside `fetchAdminHydrationBundle`; returned structured `errors[]` and surfaced a retryable warning banner + toast in Admin UI.
+   - `V6-3.2` (`supabase/migrations/022_storefront_bundle_limits.sql`, `js/supabase-client.js`, `js/admin-app.js`, `tests/test_pg15_full_erp.sh`): Added safe `LIMIT` caps inside `get_storefront_bundle` (`products: 200`, `variants: 1000`, `zones: 100`, `attributes: 50`, `values: 500`, `lines: 1000`, `ptavs: 2000`, `exclusions: 500`) preserving all JSONB keys, net `stock_qty`, and zero `cost_price` leakage; added 90-second Client TTL Cache (`fetchStorefrontBundle`) with `invalidateStorefrontCache()` on Admin product/variant/appearance/zone edits.
+4. **Phase 4 (`v6.0.0-hardened-release`):**
+   - `V6-4.1` (`index.html`): Preloaded hero LCP image (`assets/images/abaya.webp`) via `<link rel="preload" as="image" ... fetchpriority="high">` and set `src="assets/images/abaya.webp"` + `fetchpriority="high"` on `#vaImg`.
+   - `V6-4.2` (`js/supabase-client.js`, `js/admin-app.js`, `js/storefront-app.js`): Added exponential backoff reconnect (`1s..30s`) with fresh JWT refresh (`getSession() || refreshSession()`) in `subscribeNewOrders`; revoked logo preview `ObjectURL` on replacement, cloud upload, and `beforeunload` in `js/admin-app.js`; guarded hero carousel timer with `if (document.hidden) return;` in `js/storefront-app.js`.
+   - `V6-4.3` (`js/admin-app.js`, `js/boutique-core.js`, `js/storefront-app.js`, `js/supabase-client.js`): Added 3-card loading skeleton and error/retry banner (`#ordErrorBanner` / `#retryOrdersBtn`) for Admin orders pagination; replaced all empty `catch (_) {}` blocks across the frontend with clean `console.debug` diagnostic logging.
+
+## Final Verification Evidence (`v6.0.0-hardened-release`)
+- `tests/audit_static_and_syntax.sh`: **5/5 PASS** (11/11 JS files valid, 0 external CDN, 0 inline scripts/handlers, 0 cost leak, 0 Telegram client traces).
+- `tests/test_pg15_full_erp.sh`: **100% PASS** on live PostgreSQL 15 through `022_storefront_bundle_limits.sql` (all IFRS/IAS 2, RBAC, rate-limit, FK indexes, and storefront bundle limit checks passing).
+- `tests/test_playwright_v5_e2e.py`: **100% PASS** across all 12 screens at `1280×800` & `390×844` (`0px` overflow, `0` console/page errors).
+
+## Production Deployment Checklist (Supabase + Cloudflare Pages)
+1. Apply SQL migrations in the exact order listed in `PROGRESS.json` (`supabase/core.sql` -> `supabase/store.sql` -> `001`..`022`).
+2. Deploy static root to Cloudflare Pages (with `_headers` strict CSP intact and zero external CDN dependencies).
+3. Verify live storefront hydration, Admin staff login (`restaurant_staff`), and Realtime order notifications.
+
+---
+
+# V7 Adversarial Hardening Track (`v7.0.0-adversarial-hardening`)
+
+- **Current Release Tag:** `v7.0.0-hardened-release` (Merged to `main` — **COMPLETE — 4/4 Phases, 13/13 Tasks**)
+- **Reference Plan:** `REMEDIATION_PLAN_v7.md` & `PROGRESS.json`
+- **Execution Mode:** Step-by-step (one task per turn, verified on PostgreSQL 15 + Node.js, STOP-Gate after each task, full `.zip` with `.git` delivered at end of each phase).
+
+## Completed: Phase 1 — Security, RLS & Manual POS (`v7.0.0-P1-security-rls-pos`)
+1. **`V7-1.1` (`P0-1`, `P0-2`, `P0-9`)** — `supabase/migrations/023_harden_store_order_pricing_ratelimit_and_rls.sql` (Part A):
+   - Enforced authoritative `product_variants.price` when `variant_id` is provided; strictly scoped `no_variant_ptav_ids` (`product_id`, `restaurant_id`, `create_variant='no_variant'`, `price_extra >= 0`).
+   - Added per-item quantity bounds (`1..100`), mandatory `p_delivery_zone_id` for `anon` when active zones exist, IP-based `enforce_rpc_rate_limit` (`10/min` anon, `60/min` staff), and forced `v_deposit_paid := 0` on order creation for GL 2120 integrity.
+   - Verified on PG 15 (25 SQL migrations applied cleanly + 5/5 adversarial SQL tests PASS).
+2. **`V7-1.2` (`P0-4`, `P0-5`)** — `supabase/migrations/023_harden_store_order_pricing_ratelimit_and_rls.sql` (Part B):
+   - Added `'manager'` role to `order_items`, `order_status_events`, `order_item_addons`, `daily_sales_summary` SELECT RLS.
+   - Restricted `purchase_invoices`, `purchase_invoice_lines`, `supplier_payments` SELECT to `owner/manager` only.
+   - Replaced `staff_manage_returns` & `staff_manage_shipments` with read-only for `cashier` and write-only for `owner/manager`.
+   - Revoked `SELECT (pin_hash)` on `public.couriers` from `authenticated` while retaining safe columns (`courier_login` unaffected).
+   - Verified on PG 15 under `SET LOCAL ROLE authenticated` (6/6 RLS & column-security tests PASS).
+3. **`V7-1.3` (`P0-7`)** — `js/supabase-client.js`, `js/admin-app.js`:
+   - Updated `createOdooStoreOrder(payload, opts)` to support `{ auth: 'staff' | 'anon' }`, normalize `qty ?? quantity`, and keep `p_deposit_paid: 0`.
+   - Fixed Manual POS Order in `js/admin-app.js`: wrapped in `_guard().withButtonLock`, added `max="100"` on `#manOrdQty`, fixed payload keys (`qty`, `delivery_address`, `delivery_zone_id`, `{ auth: 'staff' }`), validated `deposit_paid <= total`, and posted deposits via `recordCustomerDepositAccounting` (GL 1110 DR / GL 2120 CR).
+   - Verified: 11/11 `js/*.js` `node --check` PASS, 11/11 Node.js unit assertions PASS, PG 15 E2E POS Order + GL 2120 Deposit PASS.
+
+## Completed: Phase 2 — P0 IFRS Accounting Integrity, Courier Sync & Z-Report Audit (`v7.0.0-P2-accounting-integrity`)
+1. **`V7-2.1` (`P0-8`, `P0-9`)** — `supabase/migrations/024_accounting_and_inventory_integrity.sql` (Part A):
+   - Added `'delivery_failed'` and `'failed_delivery'` to `set_order_status` terminal-state guard (preventing double-restock) and blocked direct `set_order_status` bypasses to failed-delivery states.
+   - Hardened `post_order_sale_accounting` to reject `'delivery_failed'`/`'failed_delivery'` orders (`CANNOT_POST_FAILED_DELIVERY_ORDER`) and require a valid `posted` `deposit_journal_entry_id` before debiting GL `2120` (`CUSTOMER_DEPOSITS`), without burning `INV` sequence numbers on rejection.
+   - Verified on PG 15 (26/26 SQL migrations applied cleanly + 7/7 adversarial & Trial Balance tests PASS).
+2. **`V7-2.2` (`P0-3`)** — `supabase/migrations/024_accounting_and_inventory_integrity.sql` (Part B):
+   - Wired `courier_update_status` atomically to `post_order_sale_accounting` on `'delivered'` and `record_failed_delivery_accounting` on `'delivery_failed'` via scoped transaction-local GUC `app.courier_rpc_order_id` while keeping accounting RPCs revoked from `anon`.
+   - Verified on PG 15 under `SET LOCAL ROLE anon` (6/6 courier accounting, idempotency, atomicity & Trial Balance tests PASS).
+3. **`V7-2.3` (`P0-10`, `P1-7`)** — `supabase/migrations/024_accounting_and_inventory_integrity.sql` (Part C):
+   - Guarded `NOT COALESCE(v_ret_var.is_dynamic, false)` and `v_exc_var.is_dynamic` in `post_return_or_exchange_accounting` so dynamic/made-to-order variants never corrupt `stock_qty` or GL `1200`.
+   - Fixed `get_daily_executive_summary`: added positive exchange upgrade revenue (`price_diff > 0`), added replacement `EXCHANGE_OUT` COGS, restricted `open_cod_custody` to posted unsettled non-paid COD orders (`sales_journal_entry_id IS NOT NULL AND payment_status <> 'paid'`), and converted `Africa/Tripoli` date filters to sargable `TIMESTAMPTZ` ranges.
+   - Verified on PG 15 (5/5 dynamic return, exchange upgrade/COGS, COD custody, Tripoli boundary & Trial Balance tests PASS).
+4. **`V7-2.4` (`P0-6`)** — `supabase/migrations/024_accounting_and_inventory_integrity.sql` (Part D), `js/supabase-client.js`, `js/admin-app.js`:
+   - Added `SECURITY DEFINER` `public.record_zreport_close` RPC persisting authoritative server-side `Z_REPORT_CLOSE` snapshots into immutable `public.audit_logs` (role-aware for `owner/manager/cashier`, revoked from `anon`).
+   - Added `OrbitSupabaseClient.recordZReportClose`, wired `#closeDayBtn` with `withButtonLock` and explicit cloud error handling, and eliminated all remaining empty `catch {}` blocks in `js/admin-app.js`.
+   - Verified on PG 15 (4/4 RLS/immutability/RBAC tests PASS), 11/11 `js/*.js` `node --check` PASS, 8/8 Node.js unit assertions PASS.
+
+## Completed: Phase 3 — P1 Concurrency Guards, Rate-Limits, DB Performance & Cache Safety (`v7.0.0-P3-perf-concurrency`)
+1. **`V7-3.1` (`P1-3`, `P1-4`, `P2-4`)** — `supabase/migrations/025_ratelimits_indexes_and_theme_guard.sql`:
+   - Added IP-based `enforce_rpc_rate_limit` guards (`cf-connecting-ip` -> `x-forwarded-for` -> `x-real-ip`) to `validate_promo_code` (`20/60s`), `get_loyalty_status` (`20/60s`, converted from `STABLE` to `VOLATILE`), and `courier_login` (`15/60s`).
+   - Added all 10 remaining unindexed FK indexes (`0` unindexed FKs left in `public`), composite `idx_stock_movements_rest_type_created`, `pg_trgm` extension + 4 GIN trigram indexes on `orders` search columns, and `p_limit` cap (`1..500`, default `200`) on `get_dead_stock_variants`.
+   - Added `chk_restaurants_theme_config_no_base64` CHECK constraint rejecting `data:image/` and `;base64,` in `restaurants.theme_config`.
+   - Verified on PG 15 (27/27 SQL migrations + idempotency + 8/8 adversarial/perf tests PASS).
+2. **`V7-3.2` (`P1-1`, `P1-6`)** — `js/boutique-core.js`, `js/admin-reports.js`, `js/admin-erp-ops.js`, `js/admin-app.js`:
+   - Locked all 6 remaining financial buttons (`[data-rev-je]`, `[data-close-fp]`, `#closeYearBtn`, `#postEquityBtn`, `[data-settle-inv]`, `[data-pay-sup]`, plus `#seedLibyanBanksBtn`) with `OrbitUiGuard.withButtonLock`; replaced volatile `Date.now()` key on `#postEquityBtn` with stable `getActionIdempotencyKey` + `clearActionIdempotencyKey` on success.
+   - Added `OrbitUiGuard.sanitizeCsvCell` neutralizing CSV formula injection (`=`, `+`, `@`, `	`, `
+`, non-numeric `-`) while preserving pure negative financial numbers (`-120.500`), and added UTF-8 BOM (`﻿`) across all CSV exports.
+   - Verified: 11/11 `node --check` PASS + 4/4 Node.js unit suites PASS.
+3. **`V7-3.3` (`P1-2`, `P1-5`, `P2-4`)** — `js/supabase-client.js`, `js/boutique-core.js`:
+   - Added `OrbitSupabaseClient.fetchLiveVariantStock` & `BoutiqueDB.verifyCartStockLive` querying live `stock_qty`/`reserved_qty` directly (bypassing 90s + SWR catalog caches) before `createOdooStoreOrder`, with automatic cache invalidation on shortage or order commit.
+   - Added 45-minute periodic JWT `access_token` refresh and Phoenix `access_token` push (plus near-expiry check and timer cleanup) inside `subscribeNewOrders`.
+   - Removed the dead `processItemReturnOrExchange` wrapper from `js/supabase-client.js`.
+   - Verified: 11/11 `node --check` PASS + 4/4 Node.js unit suites PASS.
+
+## Completed: Phase 4 — P2 Edge Function Hardening, Lazy Admin Hydration & Image CLS (`v7.0.0-hardened-release`)
+1. **`V7-4.1` (`P2-1`)** — `supabase/functions/telegram-notify/index.ts`:
+   - Added HTML-safe `truncateTelegramHtml` + item-level smart truncation guaranteeing `<= 3900` characters (`MAX_TELEGRAM_MESSAGE_LENGTH`) with balanced HTML tags, intact entities, and intact UTF-16 surrogate pairs.
+   - Added `8s` `AbortController` timeout (`TELEGRAM_FETCH_TIMEOUT_MS = 8000`) on both Telegram `sendMessage` and `fetchOrderItemsFallback`, returning HTTP `504` (`TELEGRAM_TIMEOUT`) on timeout.
+   - Added structured `try/catch` JSON error logging (`logStructuredError`) with bot-token redaction (`bot[REDACTED]`), eliminating all silent catch blocks.
+   - Unified all monetary figures (item line totals, order total, deposit paid, WhatsApp confirm text) to `LYD 3dp` via `formatLyd3dp`.
+   - Verified: Strict TypeScript type-check (`0` errors) + `6/6` Node.js unit & integration tests PASS.
+2. **`V7-4.2` (`P2-2`)** — `js/supabase-client.js`, `js/admin-app.js`:
+   - Split `fetchAdminHydrationBundle` into `ADMIN_CORE_HYDRATION_KEYS` (`6` core queries) + lazy per-tab `fetchAdminHydrationSlice` via `ADMIN_TAB_HYDRATION_KEYS`, cutting Admin boot queries by `50%` (`14 -> 7` on `overview`), adding `cashier` RBAC slice filtering, `60s` tab TTL + in-flight deduplication (`ensureTabHydrated` / `switchAdminTab`), and reducing Realtime order refresh from `14` to `3` targeted queries (`orders`, `dailySummary`, `variants`).
+   - Verified: `8/8` Node.js unit tests PASS + backward compatibility (`scope: 'full'`).
+3. **`V7-4.3` (`P2-3`)** — `index.html`, `js/orders-returns-engine.js`, `js/storefront-app.js`, `js/admin-app.js`:
+   - Added explicit numeric `width`, `height`, `loading="lazy"`, and `decoding="async"` to all 7 flagged `<img>` elements while preserving `fetchpriority="high"` (non-lazy) on LCP hero `#vaImg`.
+   - Verified: `11/11` `<img>` elements across HTML/JS audited and PASS.
+
+## Final Release Verification Evidence (`v7.0.0-hardened-release`)
+- `tests/audit_static_and_syntax.sh`: **5/5 PASS** (`11/11` JS files valid via `node --check`, `0` External CDN, `0` inline scripts/handlers, `0` cost leak, `0` Telegram client traces, `SHA-256` webhook secret verified).
+- **PostgreSQL 15.20 (`Africa/Tripoli`) Full Chain:** **27/27 SQL migrations** (`core.sql` -> `store.sql` -> `001`..`025`) applied cleanly with `0` errors; migrations `023`–`025` re-applied idempotently; `0` unindexed FKs in `public`; `pg_trgm`, `record_zreport_close`, and `chk_restaurants_theme_config_no_base64` verified.
+- **Production Deployment Order:** Apply all 27 SQL files in the exact order listed in `PROGRESS.json` (`sql_migration_order`), deploy `supabase/functions/telegram-notify/index.ts`, and publish static root with `_headers` Strict CSP to Cloudflare Pages.
+---
+
+# V7.1 Hotfix Track (`v7.1.0-hotfix`) — Phase 1 Handoff (`v7.1.0-P1-p0-blockers`)
+
+- **Current Release Tag:** `v7.1.0-P1-p0-blockers` (Merged to `main`)
+- **Active Track:** `v7.1.0-hotfix` — **Phase 1 COMPLETE (4/4 P0 Blockers Fixed)**
+- **Next Task:** `V7.1-2.1` (Start Phase 2 on new branch `fix/v71-phase2-accounting-security`)
+- **Reference Plan:** `REMEDIATION_PLAN_v7_1.md` & `PROGRESS.json`
+- **Execution Protocol:** Single-step with STOP-Gate, zero-regression live verification (PostgreSQL 15 + Node.js + `tests/audit_static_and_syntax.sh`) before every atomic commit, and full `.zip` handoff (with `.git`) at the end of every phase.
+
+## Completed: Phase 1 — P0 Production Blockers (`v7.1.0-P1-p0-blockers`)
+1. **`V7.1-1.1` (`P0-1`)** — `js/supabase-client.js`:
+   - Removed anon-denied `reserved_qty` from `fetchLiveVariantStock` `select` (`id,stock_qty,is_active,is_dynamic`) and aligned `available_qty: Math.max(0, stockQty)` with Migration `013`'s net `stock_qty` invariant.
+   - Verified: `audit_static_and_syntax.sh` 5/5 PASS, Node.js 6/6 PASS, PG 15 `SET LOCAL ROLE anon` SELECT PASS (`cost_price`/`moving_avg_cost`/`reserved_qty` remain denied).
+2. **`V7.1-1.2` (`P0-3`)** — `js/boutique-core.js`, `js/storefront-app.js`:
+   - Updated `validateCouponAsync` to accept `res.ok === true || res.valid === true`, map `discount_value` accurately to `value` (preventing percent double-calculation in `calcTotals()`), and propagate `res.error` Arabic server messages to `#couponNote` while keeping local non-cloud mode intact.
+   - Verified: `audit_static_and_syntax.sh` 5/5 PASS, PG 15 `validate_promo_code` (`SET LOCAL ROLE anon`) + Node.js 7/7 E2E PASS.
+3. **`V7.1-1.3` (`P0-4`)** — `js/supabase-client.js`:
+   - Fixed `closeFiscalPeriod` parameter name from `p_fiscal_period_id` to `p_period_id` matching `public.close_fiscal_period(UUID, BOOLEAN)` in Migration `005`.
+   - Verified: `audit_static_and_syntax.sh` 5/5 PASS, Node.js 2/2 contract PASS, PG 15 3/3 RBAC/close/lock PASS.
+4. **`V7.1-1.4` (`P0-2`)** — `supabase/migrations/026_v71_accounting_security_hotfix.sql` (Part A):
+   - Added early + post-JE `idempotent_replay` guards in `record_customer_deposit_accounting` and `refund_customer_deposit_accounting`, preventing double-increment of `orders.deposit_paid`, false `DEPOSIT_EXCEEDS_TOTAL` on retry, and GL `2120` (`CUSTOMER_DEPOSITS`) imbalance.
+   - Verified: Migration `026` applied twice idempotently on PG 15.20 (28/28 SQL files clean) + 5/5 adversarial replay & Trial Balance tests PASS (`GL 2120 = 0.000`, `TB_diff = 0.000`).
+
+## Next Steps for Resuming Conversation (Phase 2 & Phase 3)
+Read `REMEDIATION_PLAN_v7_1.md` and `PROGRESS.json`, then create branch `fix/v71-phase2-accounting-security` from `main` (`v7.1.0-P1-p0-blockers`) and execute one step at a time with STOP-Gates:
+- **Phase 2 (`fix/v71-phase2-accounting-security` -> `v7.1.0-P2-accounting-security`):** `V7.1-2.1` (failed delivery accounting), `V7.1-2.2` (`is_dynamic` guard in `post_order_sale_accounting`), `V7.1-2.3` (`_extract_trusted_client_ip`), `V7.1-2.4` (cashier RLS lockdown), `V7.1-2.5` (`withButtonLock` + stable idempotency keys + paginated/split COD settlement).
+- **Phase 3 (`fix/v71-phase3-ci-polish` -> `v7.1.0-hardened-release`):** `V7.1-3.1` (dynamic JWT refresh in `subscribeNewOrders`), `V7.1-3.2` (revoke `PUBLIC` on `track_order_public`, deterministic lock order, tighten CSP `script-src`), `V7.1-3.3` (extend `test_pg15_full_erp.sh` through `026`, add `test_contract_drift.py` CI, sync docs).
+
+---
+
+# V7.1 Hotfix Track (`v7.1.0-hotfix`) — Phase 2 Handoff (`v7.1.0-P2-accounting-security`)
+
+- **Current Release Tag:** `v7.1.0-P2-accounting-security` (Merged to `main`)
+- **Active Track:** `v7.1.0-hotfix` — **Phase 2 COMPLETE (5/5 P1 Accounting, Security & Concurrency Fixes)**
+- **Next Task:** `V7.1-3.1` (Start Phase 3 on new branch `fix/v71-phase3-ci-polish`)
+- **Reference Plan:** `REMEDIATION_PLAN_v7_1.md` & `PROGRESS.json`
+- **Execution Protocol:** Single-step with STOP-Gate, zero-regression live verification (PostgreSQL 15 + Node.js + `tests/audit_static_and_syntax.sh`) before every atomic commit, and full `.zip` handoff (with `.git`) at the end of every phase.
+
+## Completed: Phase 2 — P1 Accounting Integrity, Security & Concurrency (`v7.1.0-P2-accounting-security`)
+1. **`V7.1-2.1` (`P1-2`)** — `supabase/migrations/026_v71_accounting_security_hotfix.sql` (Part B):
+   - Hardened `public.record_failed_delivery_accounting`: moved `'store'` and `'customer_deposit'` delivery fee handling outside `sales_journal_entry_id IS NOT NULL`, resolved the actual collection account (`CASH`/`BANK`/`AR_CUSTOMERS`/`COD_RECEIVABLE`) from original `journal_lines`, restored cleared `GL 2120` deposits on posted reversals, and implemented `customer_deposit` (plus UI alias `'customer'`) forfeiting `LEAST(deposit_paid, delivery_fee)` to `DELIVERY_REVENUE` while absorbing any remainder in `OPEX_DELIVERY/CASH`.
+   - Verified: 28/28 SQL migrations + `026` idempotency + 6/6 PG 15 tests (`TB_diff = 0.000`, `all_reconciled = true`) + 2/2 Node.js + 5/5 static audit.
+2. **`V7.1-2.2` (`P1-3`)** — `supabase/migrations/026_v71_accounting_security_hotfix.sql` (Part C):
+   - Guarded `NOT v_oi.is_dynamic` in `public.post_order_sale_accounting` so dynamic/made-to-order variants skip COGS, `unit_cost_snapshot`, and `stock_movements` cost-stamping.
+   - Verified: 28/28 SQL migrations + `026` idempotency + 3/3 PG 15 tests (`dynamic_cogs = 0.000`, `mixed_cogs = 100.000`, `TB_diff = 0.000`, `all_reconciled = true`) + 4/4 Node.js + 5/5 static audit.
+3. **`V7.1-2.3` (`P1-1`)** — `supabase/migrations/026_v71_accounting_security_hotfix.sql` (Part D):
+   - Added `SECURITY DEFINER` `public._extract_trusted_client_ip()` (revoked from `PUBLIC, anon, authenticated`; ignores spoofable `cf-connecting-ip`; extracts `x-real-ip` or rightmost `x-forwarded-for`) and wired `create_odoo_store_order`, `validate_promo_code`, `get_loyalty_status` (`VOLATILE`), and `courier_login`.
+   - Verified: 28/28 SQL migrations + `026` idempotency + 6/6 PG 15 tests under `SET LOCAL ROLE anon` + 4/4 Node.js + 5/5 static audit.
+4. **`V7.1-2.4` (`P1-5`)** — `supabase/migrations/026_v71_accounting_security_hotfix.sql` (Part E):
+   - Replaced `FOR ALL` policies (`staff_manage_assignments`, `staff_manage_daily_counters`, `shifts_staff_all`) with least-privilege per-command policies; added `opened_by UUID DEFAULT auth.uid()` on `cashier_shifts` scoping cashier INSERT/UPDATE strictly to own open shift and blocking DELETE.
+   - Verified: 28/28 SQL migrations + `026` idempotency + 10/10 PG 15 RLS tests under `SET LOCAL ROLE authenticated` (`cashier` + `manager`) + 4/4 Node.js + 5/5 static audit.
+5. **`V7.1-2.5` (`P1-4`)** — `js/supabase-client.js`, `js/admin-app.js`:
+   - Added `OrbitSupabaseClient.fetchCourierUnsettledOrders(restaurantId, courierId)` fetching all unsettled delivered posted COD orders (`limit: 500`, `order: 'created_at.asc,id.asc'`) independent of paginated UI state.
+   - Wrapped `[data-inc-st]`, `[data-dec-st]`, `[data-arc-var]`, and `[data-settle-c]` in `OrbitUiGuard.withButtonLock`; replaced volatile `Date.now()` keys with stable `getActionIdempotencyKey` + `clearActionIdempotencyKey` on success; implemented explicit whole-order Cash/Bank split settlement without silent coercion to `'cash'`.
+   - Verified: `audit_static_and_syntax.sh` 5/5 PASS + Node.js 10/10 PASS + PG 15 28/28 migrations + `026` idempotency + Split Cash/Bank COD E2E PASS (`COD = 0.000`, `CASH = 250.000`, `BANK = 200.000`, `TB_DIFF = 0.000`, `REPLAY = true`).
+
+## Next Steps for Resuming Conversation (Phase 3 — Final Hotfix Polish & CI)
+Read `REMEDIATION_PLAN_v7_1.md` and `PROGRESS.json`, verify `git log` and tag `v7.1.0-P2-accounting-security`, then create branch `fix/v71-phase3-ci-polish` from `main` and execute one step at a time with STOP-Gates:
+- **`V7.1-3.1`:** Dynamic expiry-aware JWT refresh timer in `subscribeNewOrders`.
+- **`V7.1-3.2`:** Revoke `PUBLIC` execute on `track_order_public`, deterministic mixed-variant lock order, tighten CSP `script-src`.
+- **`V7.1-3.3`:** Extend `tests/test_pg15_full_erp.sh` through `026`, add `tests/test_contract_drift.py` CI, sync docs, merge to `main`, and tag `v7.1.0-hardened-release`.

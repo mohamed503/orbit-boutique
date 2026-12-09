@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>أوربت بوتيك — متجر الأزياء النسائية</title>
+  <link rel="stylesheet" href="assets/fonts/fonts.css" />
+  <link rel="preload" as="image" href="assets/images/abaya.webp" type="image/webp" fetchpriority="high" />
+  <style>
+    :root {
+      --canvas: #F7F4EF;
+      --surface: #FFFFFF;
+      --surface-soft: #EFECE6;
+      --ink: #221B17;
+      --ink-soft: #6C5F57;
+      --ink-muted: #9D9087;
+      --accent: #C7A77E;
+      --hero-bg: #1B1613;
+      --paper: #FDFCF7;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body.theme-velvet {
+      --canvas: #161210;
+      --surface: #211B18;
+      --surface-soft: #2B231F;
+      --ink: #F6EFE7;
+      --ink-soft: #BFB2A6;
+      --ink-muted: #8E8075;
+      --accent: #D7B88E;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; background: var(--hero-bg); color: var(--ink);
+      font-family: 'Readex Pro', system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased; overflow: hidden;
+    }
+    button, input, select { font-family: inherit; color: inherit; }
+    button { cursor: pointer; background: none; border: none; }
+    .mono { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; direction: ltr; display: inline-block; }
+
+    /* ULTRA-MINIMAL TOP BAR (BRAND + CART ONLY) */
+    .minimal-header {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 45;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 20px clamp(18px, 4vw, 48px);
+      color: #fff; pointer-events: none; transition: color 0.35s;
+    }
+    .minimal-header > * { pointer-events: auto; }
+    .minimal-header.on-catalog { color: var(--ink); }
+    .brand-mark { display: inline-flex; align-items: center; gap: 10px; font-size: 16.5px; font-weight: 700; min-height: 44px; min-width: 44px; padding: 0 4px; }
+    .brand-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+    .cart-btn-min {
+      width: 44px; height: 44px; min-width: 44px; min-height: 44px; border-radius: 50%;
+      background: rgba(255,255,255,0.12); backdrop-filter: blur(12px);
+      border: 1px solid rgba(255,255,255,0.18);
+      display: grid; place-items: center; position: relative; transition: transform 0.2s;
+    }
+    .cart-btn-min:hover { transform: scale(1.06); }
+    .minimal-header.on-catalog .cart-btn-min {
+      background: var(--surface); border-color: rgba(128,128,128,0.16);
+      box-shadow: 0 6px 18px rgba(0,0,0,0.06);
+    }
+    .mini-count {
+      position: absolute; top: -3px; left: -3px;
+      min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px;
+      background: var(--accent); color: #1b1613; font-size: 10px; font-weight: 700;
+      display: grid; place-items: center;
+    }
+
+    /* SCREENS */
+    .screen {
+      position: fixed; inset: 0; width: 100vw; height: 100dvh;
+      opacity: 0; pointer-events: none; transform: scale(0.985);
+      transition: opacity 0.42s var(--ease), transform 0.45s var(--ease);
+      overflow-y: auto; overflow-x: hidden;
+    }
+    .screen.active { opacity: 1; pointer-events: auto; transform: scale(1); z-index: 10; }
+    .screen::-webkit-scrollbar { width: 5px; }
+    .screen::-webkit-scrollbar-thumb { background: rgba(128,128,128,0.24); border-radius: 99px; }
+
+    /* ==================== SCREEN 1: 1-CTA CINEMATIC HERO ==================== */
+    .s1-hero { background: #1B1613; color: #fff; overflow: hidden; }
+    .hero-mode { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity 0.45s var(--ease); }
+    .hero-mode.active { opacity: 1; pointer-events: auto; z-index: 10; }
+
+    .hero-single-cta {
+      height: 54px; padding: 0 34px; border-radius: 999px;
+      background: #F7F4EF; color: #1B1613;
+      font-size: 15px; font-weight: 700;
+      display: inline-flex; align-items: center; justify-content: center; gap: 12px;
+      box-shadow: 0 16px 38px rgba(0,0,0,0.36); transition: transform 0.25s var(--ease);
+      width: fit-content;
+    }
+    .hero-single-cta:hover { transform: translateY(-2px); }
+
+    /* Mode 1: Runway Lookbook */
+    .va-stage { position: relative; width: 100%; height: 100%; display: grid; grid-template-columns: 1fr 1.05fr; align-items: center; background: #1B1613; }
+    .va-copy { position: relative; z-index: 6; padding: 80px clamp(24px, 6vw, 88px) 60px; display: flex; flex-direction: column; gap: 18px; max-width: 600px; }
+    .va-kicker { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: #DFC39E; letter-spacing: 0.05em; }
+    .va-dot { width: 7px; height: 7px; border-radius: 50%; background: #DFC39E; box-shadow: 0 0 12px #DFC39E; }
+    .va-title { font-size: clamp(38px, 5vw, 66px); font-weight: 700; line-height: 1.08; white-space: pre-line; letter-spacing: -0.02em; }
+    .va-sub { font-size: clamp(14px, 1.2vw, 16px); line-height: 1.75; color: rgba(255,255,255,0.74); max-width: 430px; }
+    .va-bar { width: 140px; height: 2px; background: rgba(255,255,255,0.18); border-radius: 99px; overflow: hidden; }
+    .va-bar-fill { height: 100%; width: 33%; background: #DFC39E; transition: width 0.6s var(--ease); }
+    .va-media { position: relative; width: 100%; height: 100%; overflow: hidden; }
+    .va-img { width: 100%; height: 100%; object-fit: cover; object-position: center 14%; animation: kenBurns 14s ease-in-out infinite alternate; }
+    @keyframes kenBurns { 0% { transform: scale(1.03); } 100% { transform: scale(1.1); } }
+    .va-fade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(27,22,19,0.05) 0%, rgba(27,22,19,0.92) 98%); }
+    .va-num { position: absolute; bottom: 28px; left: 28px; z-index: 4; font-size: clamp(72px, 10vw, 128px); font-weight: 700; color: rgba(255,255,255,0.08); pointer-events: none; }
+    @media (max-width: 900px) {
+      .va-stage { display: block; }
+      .va-media { position: absolute; inset: 0; }
+      .va-fade { background: linear-gradient(180deg, rgba(27,22,19,0.4) 0%, rgba(27,22,19,0.08) 40%, rgba(27,22,19,0.74) 72%, rgba(27,22,19,0.96) 100%); }
+      .va-copy { position: absolute; bottom: 24px; left: 0; right: 0; max-width: 100%; padding: 20px 22px; gap: 12px; }
+      .va-num { top: 80px; bottom: auto; left: 18px; font-size: 68px; }
+      .hero-single-cta { width: 100%; }
+    }
+
+    /* Mode 2: Kinetic Arch Poster */
+    .vc-stage { position: relative; width: 100%; height: 100%; overflow: hidden; background: #1B1613; display: flex; align-items: center; justify-content: center; padding: 80px 24px 40px; }
+    .vc-marquee { position: absolute; top: 24%; left: -10%; right: -10%; z-index: 1; display: flex; flex-direction: column; gap: 14px; transform: rotate(-6deg); opacity: 0.11; pointer-events: none; }
+    .vc-track { display: flex; gap: 28px; white-space: nowrap; font-size: clamp(36px, 5vw, 70px); font-weight: 700; letter-spacing: 0.08em; color: #fff; animation: marL 20s linear infinite; }
+    .vc-track.rev { animation: marR 24s linear infinite; color: #DFC39E; }
+    @keyframes marL { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+    @keyframes marR { from { transform: translateX(-50%); } to { transform: translateX(0); } }
+    .vc-grid { position: relative; z-index: 6; width: min(1020px, 100%); display: grid; grid-template-columns: auto 1fr; align-items: center; gap: clamp(28px, 5vw, 76px); }
+    .vc-arch { width: clamp(260px, 32vw, 390px); height: clamp(360px, 64vh, 535px); border-radius: 200px 200px 30px 30px; overflow: hidden; border: 1px solid rgba(223,195,158,0.28); box-shadow: 0 32px 70px rgba(0,0,0,0.62); }
+    .vc-arch img { width: 100%; height: 100%; object-fit: cover; object-position: center 12%; }
+    .vc-copy { display: flex; flex-direction: column; gap: 16px; align-items: flex-start; }
+    @media (max-width: 820px) {
+      .vc-stage { padding: 76px 20px 28px; align-items: flex-end; }
+      .vc-grid { grid-template-columns: 1fr; justify-items: center; gap: 18px; text-align: center; }
+      .vc-arch { width: 250px; height: 345px; }
+      .vc-copy { align-items: center; width: 100%; }
+      .vc-desc { display: none; }
+    }
+
+    /* Mode 3: 3D Spotlight Dive */
+    .vb-scroll { position: relative; width: 100%; height: 100%; overflow-y: auto; background: radial-gradient(circle at 50% 38%, #3c2f26 0%, #1d1612 58%, #110d0b 100%); }
+    .vb-scroll::-webkit-scrollbar { width: 0; }
+    .vb-sticky { position: sticky; top: 0; height: 100dvh; max-width: 1200px; margin: 0 auto; display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: 86px 24px 36px; overflow: hidden; }
+    .vb-ring { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: clamp(270px, 34vw, 420px); height: clamp(270px, 34vw, 420px); border-radius: 50%; border: 1px solid rgba(223,195,158,0.24); box-shadow: 0 0 110px rgba(199,167,126,0.2); pointer-events: none; }
+    .vb-item { width: clamp(230px, 30vw, 350px); height: clamp(230px, 30vw, 350px); object-fit: contain; filter: drop-shadow(0 36px 40px rgba(0,0,0,0.55)); animation: floatG 4.2s ease-in-out infinite; z-index: 4; }
+    @keyframes floatG { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-12px); } }
+    .vb-spacer { height: 130%; pointer-events: none; }
+
+    /* ==================== SCREEN 2: WOMEN'S CATALOG ==================== */
+    .s2-catalog { background: var(--canvas); color: var(--ink); padding: 84px 20px 104px; }
+    .s2-wrap { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+    .s2-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; }
+    .s2-title { font-size: clamp(26px, 3vw, 36px); font-weight: 700; }
+    .search-pill { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 18px; border-radius: 999px; background: var(--surface); box-shadow: 0 4px 16px rgba(0,0,0,0.04); width: min(380px, 100%); }
+    .search-pill input { flex: 1; border: none; outline: none; font-size: 13.5px; background: transparent; min-height: 44px; height: 100%; }
+    .cat-pills { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+    .cat-pills::-webkit-scrollbar { height: 0; }
+    .cat-pill { height: 38px; padding: 0 18px; border-radius: 999px; white-space: nowrap; background: var(--surface); color: var(--ink-soft); font-size: 13px; font-weight: 600; transition: all 0.2s; }
+    .cat-pill.active { background: var(--ink); color: var(--canvas); }
+
+    .cat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px 20px; padding-top: 12px; }
+    @media (max-width: 1024px) { .cat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (max-width: 680px) { .cat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 14px; } }
+
+    .b-card {
+      position: relative; background: var(--surface); border-radius: 26px;
+      padding: 12px 12px 24px; text-align: center;
+      box-shadow: 0 12px 30px rgba(34,27,23,0.05);
+      cursor: pointer; transition: transform 0.28s var(--ease);
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .b-card:hover { transform: translateY(-4px); }
+    .b-media {
+      position: relative; width: 100%; aspect-ratio: 3 / 4; border-radius: 20px;
+      overflow: hidden; background: var(--surface-soft);
+      display: grid; place-items: center;
+    }
+    .b-media.portrait img { width: 100%; height: 100%; object-fit: cover; object-position: center 14%; transition: transform 0.5s var(--ease); }
+    .b-card:hover .b-media.portrait img { transform: scale(1.04); }
+    .b-media.cutout img { width: 82%; height: 82%; object-fit: contain; filter: drop-shadow(0 18px 20px rgba(0,0,0,0.16)); transition: transform 0.4s var(--ease); }
+    .b-card:hover .b-media.cutout img { transform: translateY(-6px) scale(1.04); }
+    .discount-chip { position: absolute; top: 10px; left: 10px; z-index: 3; background: #221B17; color: #fff; padding: 4px 9px; border-radius: 999px; font-size: 10.5px; font-weight: 700; }
+    .b-name { font-size: 14px; font-weight: 600; color: var(--ink-soft); }
+    .b-price { font-size: 17.5px; font-weight: 700; color: var(--ink); }
+    .b-heart {
+      position: absolute; bottom: -16px; left: 50%; transform: translateX(-50%);
+      width: 34px; height: 34px; border-radius: 50%;
+      background: var(--surface); border: 1px solid rgba(128,128,128,0.14);
+      box-shadow: 0 6px 14px rgba(0,0,0,0.08);
+      display: grid; place-items: center; font-size: 13px; color: var(--ink);
+    }
+    .b-heart.liked { background: var(--ink); color: var(--canvas); }
+
+    .bottom-dock { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 10px; }
+    .dock-home { width: 48px; height: 48px; border-radius: 50%; background: var(--ink); color: var(--canvas); display: grid; place-items: center; box-shadow: 0 12px 24px rgba(0,0,0,0.2); }
+    .dock-pill { height: 48px; padding: 0 20px; border-radius: 999px; background: var(--surface); box-shadow: 0 12px 28px rgba(0,0,0,0.12); display: flex; align-items: center; gap: 22px; }
+    .dock-icon { position: relative; color: var(--ink); display: grid; place-items: center; }
+
+    /* ==================== SCREEN 3: INNER PRODUCT DETAIL ==================== */
+    .s3-detail { background: var(--canvas); color: var(--ink); padding: 82px 20px 32px; }
+    .s3-layout { max-width: 1120px; min-height: calc(100dvh - 114px); margin: 0 auto; display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 36px; align-items: center; }
+    .s3-visual { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+    .s3-bar { width: 100%; display: flex; justify-content: space-between; align-items: center; }
+    .circle-btn { width: 42px; height: 42px; border-radius: 50%; background: var(--surface); display: grid; place-items: center; color: var(--ink); box-shadow: 0 6px 16px rgba(0,0,0,0.06); }
+    .circle-btn.dark { background: var(--ink); color: var(--canvas); }
+    .s3-swatches { display: flex; gap: 10px; }
+    .s3-dot { width: 24px; height: 24px; border-radius: 50%; padding: 2px; border: 2px solid transparent; }
+    .s3-dot.active { border-color: var(--ink); transform: scale(1.14); }
+    .s3-dot span { display: block; width: 100%; height: 100%; border-radius: 50%; }
+
+    .s3-stage { position: relative; width: 100%; display: flex; flex-direction: column; align-items: center; perspective: 1000px; user-select: none; }
+    .s3-frame { position: relative; z-index: 3; width: min(360px, 86vw); aspect-ratio: 3 / 4; border-radius: 28px; overflow: hidden; cursor: grab; transform-style: preserve-3d; display: grid; place-items: center; }
+    .s3-frame.portrait { background: var(--surface-soft); box-shadow: 0 24px 48px rgba(34,27,23,0.14); }
+    .s3-frame.portrait img { width: 100%; height: 100%; object-fit: cover; object-position: center 14%; pointer-events: none; }
+    .s3-frame.cutout { aspect-ratio: 1 / 1; background: transparent; }
+    .s3-frame.cutout img { width: 90%; height: 90%; object-fit: contain; filter: drop-shadow(0 24px 28px rgba(0,0,0,0.22)); pointer-events: none; }
+    .orbit-ring { width: min(320px, 80%); height: 44px; margin-top: -12px; pointer-events: none; }
+    .rotate-handle { margin-top: -22px; z-index: 5; width: 40px; height: 40px; border-radius: 50%; background: var(--surface); box-shadow: 0 8px 20px rgba(0,0,0,0.12); display: grid; place-items: center; color: var(--ink); }
+
+    .s3-sheet { position: relative; background: var(--surface); border-radius: 32px; padding: 30px 26px; box-shadow: 0 20px 50px rgba(0,0,0,0.06); display: flex; flex-direction: column; gap: 14px; }
+    .s3-name { font-size: clamp(22px, 2.2vw, 28px); font-weight: 700; }
+    .s3-desc { font-size: 13.5px; line-height: 1.75; color: var(--ink-soft); }
+    .s3-sizes { display: flex; flex-wrap: wrap; gap: 8px; }
+    .s3-sz { min-width: 42px; height: 42px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(128,128,128,0.26); font-family: 'JetBrains Mono', 'Readex Pro', monospace; font-size: 12.5px; font-weight: 700; }
+    .s3-sz.active { background: var(--ink); color: var(--canvas); border-color: var(--ink); }
+    .s3-sz.excluded { opacity: 0.35; text-decoration: line-through; }
+    .s3-variant-meta { display: none; font-size: 12px; padding: 7px 12px; border-radius: 10px; font-weight: 600; }
+    .s3-variant-meta.ok { background: rgba(21,128,61,0.1); color: #15803d; }
+    .s3-variant-meta.warn { background: rgba(220,38,38,0.1); color: #b91c1c; }
+    .s3-extras-group { display: flex; flex-direction: column; gap: 8px; background: var(--surface-soft); padding: 10px 14px; border-radius: 14px; }
+    .s3-extras-title { font-size: 12px; font-weight: 700; color: var(--ink-soft); }
+    .s3-extra-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer; }
+    .size-guide-box { font-size: 12px; color: var(--ink-soft); background: var(--surface-soft); padding: 10px 14px; border-radius: 14px; line-height: 1.6; }
+    .s3-price-qty { display: flex; justify-content: space-between; align-items: center; }
+    .s3-price { font-size: 26px; font-weight: 700; }
+    .qty-row { display: inline-flex; align-items: center; gap: 12px; }
+    .qty-c { width: 34px; height: 34px; border-radius: 50%; background: var(--surface-soft); display: grid; place-items: center; font-size: 16px; font-weight: 600; }
+    .btn-buy { width: 100%; height: 52px; border-radius: 999px; background: var(--ink); color: var(--canvas); font-size: 14.5px; font-weight: 700; transition: transform 0.2s; }
+    .btn-buy:hover { transform: translateY(-1px); }
+    @media (max-width: 860px) {
+      .s3-detail { padding: 74px 0 0; }
+      .s3-layout { grid-template-columns: 1fr; gap: 12px; }
+      .s3-visual { padding: 0 18px; }
+      .s3-frame { width: min(300px, 78vw); }
+      .s3-sheet { border-radius: 30px 30px 0 0; padding: 26px 20px 24px; }
+    }
+
+    /* RECEIPT CHECKOUT MODAL */
+    .receipt-overlay { position: fixed; inset: 0; z-index: 80; background: rgba(20,16,14,0.62); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 14px; opacity: 0; pointer-events: none; transition: opacity 0.25s; }
+    .receipt-overlay.open { opacity: 1; pointer-events: auto; }
+    .receipt-card { width: min(410px, 100%); max-height: 90vh; display: flex; flex-direction: column; transform: translateY(28px); transition: transform 0.35s var(--ease); }
+    .receipt-overlay.open .receipt-card { transform: translateY(0); }
+    .receipt-paper { background: var(--paper); color: #221B17; border-radius: 18px 18px 0 0; padding: 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+    .receipt-serrated { height: 11px; width: 100%; flex-shrink: 0; background: linear-gradient(135deg, var(--paper) 50%, transparent 50%) 0 0 / 13px 11px repeat-x, linear-gradient(225deg, var(--paper) 50%, transparent 50%) 0 0 / 13px 11px repeat-x; }
+    .r-row { display: grid; grid-template-columns: 40px 1fr auto; align-items: center; gap: 10px; padding-bottom: 8px; border-bottom: 1px solid rgba(0,0,0,0.08); }
+    .r-row img { width: 40px; height: 48px; object-fit: cover; border-radius: 8px; background: #eee; }
+    .r-input { width: 100%; height: 36px; padding: 0 11px; border-radius: 9px; border: 1px solid rgba(0,0,0,0.16); background: #f6f3ee; font-size: 12.5px; color: #221B17; outline: none; }
+    .coupon-box { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+    .coupon-box button { height: 36px; padding: 0 14px; border-radius: 9px; background: #221B17; color: #fff; font-size: 12px; font-weight: 700; }
+    .barcode { height: 22px; background: repeating-linear-gradient(90deg, #221B17 0 2px, transparent 2px 4px, #221B17 4px 5px, transparent 5px 8px, #221B17 8px 11px, transparent 11px 13px); opacity: 0.75; }
+
+    .toast { position: fixed; top: 74px; left: 50%; transform: translate(-50%, -18px); background: #221B17; color: #fff; padding: 9px 18px; border-radius: 999px; font-size: 12.5px; font-weight: 600; opacity: 0; pointer-events: none; z-index: 95; transition: all 0.25s; white-space: nowrap; }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  
+    /* R4.3 Speed-Engineer: Skeleton Loaders & Offline/Paused Banner */
+    .net-banner{position:fixed;top:0;bottom:auto;left:0;right:0;inset-inline:0;z-index:9999;background:#7c2d12;color:#fff7ed;font-size:12.5px;padding:8px 14px;border-radius:0;display:flex;align-items:center;justify-content:space-between;gap:10px;box-shadow:0 4px 16px rgba(0,0,0,0.28)}
+    .net-banner.hidden{display:none!important}
+    .net-banner-actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
+    .net-banner button{background:rgba(255,255,255,0.18);color:#fff;border:1px solid rgba(255,255,255,0.35);border-radius:8px;padding:6px 12px;min-height:44px;min-width:44px;cursor:pointer;font-family:inherit;font-size:12px;display:inline-flex;align-items:center;justify-content:center}
+    @keyframes orbitShimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+    .skeleton{background:linear-gradient(90deg,rgba(150,150,150,0.12) 25%,rgba(150,150,150,0.24) 50%,rgba(150,150,150,0.12) 75%);background-size:200% 100%;animation:orbitShimmer 1.3s ease-in-out infinite;border-radius:12px}
+    .skeleton-card{display:flex;flex-direction:column;gap:8px;padding:8px}
+    .skeleton-img{width:100%;aspect-ratio:3/4}
+    .skeleton-line{height:14px;width:78%}
+    .skeleton-line.short{width:46%}
+    @media (prefers-reduced-motion:reduce){.skeleton{animation:none}}
+  
+    .stock-chip{position:absolute;bottom:8px;right:8px;padding:4px 8px;border-radius:999px;font-size:10.5px;font-weight:700;z-index:3}
+    .stock-chip.last{background:#b45309;color:#fff}
+    .stock-chip.out{background:#991b1b;color:#fff}
+    .cart-qty-ctrl{display:flex;align-items:center;gap:6px;margin-top:4px}
+    .cart-qty-btn{width:28px;height:28px;border-radius:50%;border:1px solid rgba(0,0,0,0.2);background:#fff;color:#221B17;font-weight:700;cursor:pointer;display:grid;place-items:center}
+    .cart-rm-btn{border:none;background:transparent;color:#b91c1c;font-size:11.5px;cursor:pointer;padding:2px 6px}
+    .dock-icon.active{background:rgba(255,255,255,0.22);border-radius:50%}
+    .s2-filters{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+    .s2-sort{padding:8px 12px;border-radius:999px;border:1px solid rgba(0,0,0,0.14);background:var(--card-bg,#fff);color:inherit;font-family:inherit;font-size:12.5px;min-height:40px}
+  
+    /* R4.5 Mobile Touch Targets (>=44px) & Zero Horizontal Overflow */
+    html, body { overflow-x: hidden; max-width: 100vw; }
+    @media (max-width: 768px) {
+      .brand-mark, .cart-btn-min, .b-heart, .dock-icon, .qty-c, .circle-btn, #closeReceipt, #closeTrackBtn, .cart-qty-btn, .net-banner button { min-width: 44px !important; min-height: 44px !important; }
+      #searchInput, .search-pill input, .cat-pill, .s2-sort, .r-input, #applyCoupon, #doTrackBtn, .cart-rm-btn { min-height: 44px; }
+    }
+    /* P4.1: Smart Abaya Size Guide & One-Sheet Checkout Touch Targets */
+    .smart-size-card { background: #F8F4EE; border: 1px solid rgba(34,27,23,0.12); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .smart-size-row { display: flex; gap: 8px; align-items: center; }
+    .smart-size-row .r-input { flex: 1; min-height: 44px; }
+    .smart-size-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+    .smart-sz-pill { min-width: 44px; min-height: 44px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(34,27,23,0.18); background: #fff; color: #221B17; font-size: 12px; font-weight: 700; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; }
+    .smart-sz-pill small { font-size: 9.5px; color: #6B5E55; font-weight: 400; }
+    .smart-sz-pill.recommended { background: #221B17; color: #FAF6F0; border-color: #221B17; }
+    .smart-sz-pill.recommended small { color: #DFC39E; }
+    .smart-apply-btn { min-height: 44px; padding: 0 14px; border-radius: 10px; background: #221B17; color: #FAF6F0; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .field-err { font-size: 11px; color: #b91c1c; min-height: 14px; }
+    .mem-hint { font-size: 11px; color: #15803d; display: none; }
+    #closeReceipt, #closeTrackBtn { min-width: 44px !important; min-height: 44px !important; }
+  </style>
+</head>
+<body>
+  <div id="netBanner" class="net-banner hidden" role="status" aria-live="polite"></div>
+  <div id="toast" class="toast"></div>
+
+  <header id="minimalHeader" class="minimal-header">
+    <button type="button" class="brand-mark" id="brandHomeBtn">
+      <span class="brand-dot"></span>
+      <span id="brandName">أوربت بوتيك</span>
+    </button>
+    <button type="button" class="cart-btn-min" id="openCartBtn" aria-label="حقيبة التسوق">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8h12l1 12H5L6 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>
+      <span class="mini-count mono" id="badgeNav">0</span>
+    </button>
+  </header>
+
+  <!-- SCREEN 1: 1-CTA CINEMATIC HERO -->
+  <section id="s1" class="screen s1-hero active">
+    <div id="modeRunway" class="hero-mode">
+      <div class="va-stage">
+        <div class="va-copy">
+          <div class="va-kicker"><span class="va-dot"></span><span id="vaKicker"></span></div>
+          <h1 id="vaTitle" class="va-title"></h1>
+          <p id="vaSub" class="va-sub"></p>
+          <div class="va-bar"><div id="vaProg" class="va-bar-fill"></div></div>
+          <button type="button" class="hero-single-cta js-enter-store" style="margin-top:8px;">
+            <span class="js-cta-label">استكشف التشكيلة</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
+          </button>
+        </div>
+        <div class="va-media">
+          <img id="vaImg" class="va-img" src="assets/images/abaya.webp" alt="عرض الأزياء" width="800" height="1066" fetchpriority="high" decoding="async" />
+          <div class="va-fade"></div>
+          <div id="vaNum" class="va-num mono">01</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="modeArch" class="hero-mode">
+      <div class="vc-stage">
+        <div class="vc-marquee">
+          <div class="vc-track mono">ORBIT BOUTIQUE · WOMEN ATELIER 26 · COUTURE EDITION · ORBIT BOUTIQUE · WOMEN ATELIER 26 ·</div>
+          <div class="vc-track rev mono">TIMELESS SILHOUETTE · SILK &amp; CASHMERE · TIMELESS SILHOUETTE · SILK &amp; CASHMERE ·</div>
+        </div>
+        <div class="vc-grid">
+          <div class="vc-arch"><img id="vcImg" src="" alt="التشكيلة المختارة" width="600" height="800" loading="lazy" decoding="async" /></div>
+          <div class="vc-copy">
+            <div id="vcKicker" class="va-kicker"></div>
+            <h1 id="vcTitle" class="va-title"></h1>
+            <p id="vcSub" class="va-sub vc-desc"></p>
+            <button type="button" class="hero-single-cta js-enter-store" style="margin-top:6px;">
+              <span class="js-cta-label">استكشف التشكيلة</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="modeDive" class="hero-mode">
+      <div id="vbScroll" class="vb-scroll">
+        <div class="vb-sticky">
+          <div id="vbRing" class="vb-ring"></div>
+          <div style="text-align:center; z-index:6;">
+            <div class="va-kicker" style="justify-content:center; margin-bottom:8px;">إصدار الحقائب الفاخرة · 2026</div>
+            <h1 id="vbTitle" class="va-title" style="font-size:clamp(30px, 4vw, 52px);">حقيبة الكشمير المنحوتة</h1>
+          </div>
+          <img id="vbImg" class="vb-item" src="assets/images/handbag.webp" alt="القطعة المميزة" width="600" height="600" loading="lazy" decoding="async" />
+          <div style="z-index:6; text-align:center;">
+            <button type="button" class="hero-single-cta js-enter-store">
+              <span class="js-cta-label">استكشف التشكيلة</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="vb-spacer"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SCREEN 2: WOMEN'S BOUTIQUE CATALOG -->
+  <section id="s2" class="screen s2-catalog">
+    <div class="s2-wrap">
+      <div class="s2-head">
+        <h2 class="s2-title">تشكيلة البوتيك</h2>
+        <div class="search-pill">
+          <span style="color:var(--ink-muted); display:grid; place-items:center;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+          <input id="searchInput" type="text" placeholder="ابحثي عن عباية، فستان، بدلة، حقيبة..." />
+        </div>
+      </div>
+      <div class="s2-filters">
+        <div id="catPills" class="cat-pills" style="flex:1; margin-bottom:0;"></div>
+        <select id="sortSelect" class="s2-sort" aria-label="ترتيب التشكيلة">
+          <option value="default">الترتيب الافتراضي</option>
+          <option value="price_asc">الأقل سعراً</option>
+          <option value="price_desc">الأعلى سعراً</option>
+          <option value="in_stock">المتوفر فقط</option>
+        </select>
+        <button type="button" id="openTrackBtn" class="s2-sort" style="cursor:pointer; font-weight:600;">تتبّع طلبي</button>
+      </div>
+      <div id="catGrid" class="cat-grid"></div>
+    </div>
+
+    <div class="bottom-dock">
+      <button type="button" class="dock-home" id="dockHome" aria-label="الرئيسية"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/></svg></button>
+      <div class="dock-pill">
+        <button type="button" class="dock-icon" id="dockFavs" aria-label="المفضلة">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5s-7.5-4.7-9.2-9C1.5 8 3.8 5 7 5c1.9 0 3.6 1 5 2.7C13.4 6 15.1 5 17 5c3.2 0 5.5 3 4.2 6.5-1.7 4.3-9.2 9-9.2 9Z"/></svg>
+          <span class="mini-count mono" id="favCount" style="top:-8px; left:-10px;">1</span>
+        </button>
+        <button type="button" class="dock-icon" id="dockCart" aria-label="الحقيبة"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8h12l1 12H5L6 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg></button>
+        <button type="button" class="dock-icon" id="dockDetail" aria-label="تفاصيل القطعة"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8"/></svg></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- SCREEN 3: INNER PRODUCT DETAIL -->
+  <section id="s3" class="screen s3-detail">
+    <div class="s3-layout">
+      <div class="s3-visual">
+        <div class="s3-bar">
+          <button type="button" class="circle-btn" id="s3Back" aria-label="رجوع"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+          <div id="s3Swatches" class="s3-swatches"></div>
+          <button type="button" class="circle-btn dark" id="s3LikeBtn" aria-label="المفضلة">♥</button>
+        </div>
+        <div class="s3-stage">
+          <div id="s3Frame" class="s3-frame portrait" title="اسحبي يميناً أو يساراً للمعاينة">
+            <img id="s3Img" src="" alt="صورة القطعة" width="600" height="800" loading="lazy" decoding="async" />
+          </div>
+          <svg class="orbit-ring" viewBox="0 0 270 44" fill="none">
+            <ellipse cx="135" cy="22" rx="126" ry="17" stroke="currentColor" stroke-opacity="0.22" stroke-width="1.2" />
+          </svg>
+          <button type="button" id="rotateHandle" class="rotate-handle" aria-label="تدوير"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M7 12h10M10 9l-3 3 3 3M14 9l3 3-3 3"/></svg></button>
+        </div>
+      </div>
+
+      <div class="s3-sheet">
+        <div>
+          <h3 id="s3Name" class="s3-name"></h3>
+          <p id="s3Desc" class="s3-desc" style="margin-top:6px;"></p>
+        </div>
+        <div id="s3Sizes" class="s3-sizes"></div>
+        <div id="s3VariantMeta" class="s3-variant-meta"></div>
+        <div id="s3Extras"></div>
+        <div id="s3SizeGuide" class="size-guide-box"></div>
+        <div id="smartSizeWidget" class="smart-size-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <strong style="font-size:12.5px;">دليل مقاسات العبايات الذكي</strong>
+            <span id="smartSizeRecText" style="font-size:11.5px; color:#6B5E55;">أدخلي طولكِ لاقتراح المقاس</span>
+          </div>
+          <div class="smart-size-row">
+            <input id="smartHeightInp" class="r-input mono" type="number" min="140" max="190" placeholder="الطول بالسنتيمتر (مثال: 162)" />
+            <button type="button" id="applySmartSizeBtn" class="smart-apply-btn">تطبيق المقاس</button>
+          </div>
+          <div id="smartSizePills" class="smart-size-pills">
+            <button type="button" class="smart-sz-pill mono" data-smart-sz="52">52<small>&lt;153</small></button>
+            <button type="button" class="smart-sz-pill mono" data-smart-sz="54">54<small>153-159</small></button>
+            <button type="button" class="smart-sz-pill mono" data-smart-sz="56">56<small>160-166</small></button>
+            <button type="button" class="smart-sz-pill mono" data-smart-sz="58">58<small>167-173</small></button>
+            <button type="button" class="smart-sz-pill mono" data-smart-sz="60">60<small>174+</small></button>
+          </div>
+        </div>
+        <div class="s3-price-qty">
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span class="s3-price mono"><span id="s3Price">390</span> <small style="font-family:inherit; font-size:13px;" id="s3Curr">د.ل</small></span>
+            <span id="s3Disc" class="discount-chip mono" style="position:static;">-10%</span>
+          </div>
+          <div class="qty-row">
+            <button type="button" class="qty-c" id="s3QtyInc">+</button>
+            <span id="s3QtyVal" class="mono" style="font-weight:700; min-width:18px; text-align:center;">1</span>
+            <button type="button" class="qty-c" id="s3QtyDec">−</button>
+          </div>
+        </div>
+        <button type="button" class="btn-buy" id="s3BuyBtn">أضيفي للحقيبة</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- THERMAL RECEIPT CHECKOUT MODAL -->
+  <div id="receiptOverlay" class="receipt-overlay">
+    <div class="receipt-card">
+      <div class="receipt-paper">
+        <div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:10px; border-bottom:1px dashed rgba(0,0,0,0.2);">
+          <div>
+            <div id="recStoreTitle" style="font-size:14px; font-weight:700;">أوربت بوتيك // إيصال الطلب</div>
+            <div class="mono" style="font-size:10px; color:#777;">فاتورة الطلب — الدفع عند الاستلام</div>
+          </div>
+          <button type="button" id="closeReceipt" style="font-size:18px; width:30px; height:30px; border-radius:50%; border:1px solid rgba(0,0,0,0.18);">×</button>
+        </div>
+        <div id="receiptList" style="display:flex; flex-direction:column; gap:8px;"></div>
+        <div class="coupon-box">
+          <input id="couponIn" class="r-input" type="text" placeholder="كود الخصم: WELCOME10 أو FREESHIP" />
+          <button type="button" id="applyCoupon">تطبيق</button>
+        </div>
+        <div id="couponNote" style="font-size:11px; color:#15803d; min-height:14px;"></div>
+
+        <div id="custMemHint" class="mem-hint">✓ تم استرجاع بياناتكِ المحفوظة لسرعة الطلب</div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <input id="custName" class="r-input" type="text" placeholder="الاسم الكامل *" style="min-height:44px;" />
+          <input id="custPhone" class="r-input" type="tel" placeholder="091 / 092 / 094 *" dir="ltr" style="min-height:44px;" />
+        </div>
+        <div id="phoneErrNote" class="field-err"></div>
+        <select id="custZone" class="r-input" aria-label="منطقة التوصيل"></select>
+        <input id="custCity" class="r-input" type="text" placeholder="تفاصيل العنوان (مثال: طرابلس — حي الأندلس)" />
+
+        <div style="border-top:1px dashed rgba(0,0,0,0.2); padding-top:8px; font-size:12.5px; display:flex; flex-direction:column; gap:5px;">
+          <div style="display:flex; justify-content:space-between;"><span>المجموع</span><span id="rSub" class="mono">0 د.ل</span></div>
+          <div style="display:flex; justify-content:space-between;"><span>التوصيل</span><span id="rShip" class="mono">15 د.ل</span></div>
+          <div style="display:flex; justify-content:space-between; font-weight:700; font-size:15px; padding-top:6px; border-top:1px solid #221B17;"><span>الإجمالي</span><span id="rTotal" class="mono">0 د.ل</span></div>
+        </div>
+        <button type="button" id="confirmOrderBtn" class="btn-buy" style="height:44px; font-size:13.5px; background:#221B17; color:#fff;">تأكيد الطلب (الدفع عند الاستلام)</button>
+        <div id="rStamp" style="display:none; text-align:center; padding:8px; border:1.5px solid #15803d; color:#15803d; border-radius:10px; font-size:12px; font-weight:700;"></div>
+        <div class="barcode"></div>
+      </div>
+      <div class="receipt-serrated"></div>
+    </div>
+  </div>
+
+  
+  <!-- CUSTOMER ORDER TRACKING MODAL (Safe Public RPC, Zero PII Leak) -->
+  <div id="trackOverlay" class="receipt-overlay">
+    <div class="receipt-card">
+      <div class="receipt-paper" style="gap:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:10px; border-bottom:1px dashed rgba(0,0,0,0.2);">
+          <div>
+            <div style="font-size:14.5px; font-weight:700;">تتبّع حالة طلبك</div>
+            <div style="font-size:11px; color:#666;">أدخلي كود التتبع الذي وصلك عند تأكيد الطلب</div>
+          </div>
+          <button type="button" id="closeTrackBtn" style="font-size:18px; width:36px; height:36px; border-radius:50%; border:1px solid rgba(0,0,0,0.18); cursor:pointer;">×</button>
+        </div>
+        <div class="coupon-box">
+          <input id="trackCodeInp" class="r-input mono" type="text" placeholder="مثال: OB-4821 أو TRK-..." />
+          <button type="button" id="doTrackBtn">تتبّع</button>
+        </div>
+        <div id="trackResult" style="font-size:12.5px; color:#333; min-height:48px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/store-profile.js"></script>
+  <script src="js/variants-engine.js"></script>
+  <script src="js/variants-admin-ui.js"></script>
+  <script src="js/variants-configurator.js"></script>
+  <script src="js/orders-returns-engine.js"></script>
+  <script src="js/supabase-client.js"></script>
+  <script src="js/boutique-core.js"></script>
+  <script src="js/storefront-app.js"></script>
+</body>
+</html>

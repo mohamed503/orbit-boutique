@@ -1,0 +1,1284 @@
+/* Orbit Suite — Stage S07: ERP Operations UI Module (CSP-Safe, Zero External CDN)
+ * Powers: Purchases & Suppliers, Opening Balances, Stock Card (IAS 2), Physical Inventory Count
+ * Works seamlessly in Cloud Mode (Supabase RPCs 006/007) and Local Preview Mode.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory();
+  } else {
+    root.OrbitAdminErpOps = factory();
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+  const _guard = () => (typeof globalThis !== 'undefined' && globalThis.OrbitUiGuard) || {
+    withButtonLock: async (_, fn) => fn(),
+    getActionIdempotencyKey: (k, p) => `${p || 'act'}_${k}_${Date.now()}`,
+    clearActionIdempotencyKey: () => {}
+  };
+
+
+  const MOVE_LABELS = {
+    OPENING_BALANCE: { text: 'بضاعة أول المدة', cls: 'pill-accent' },
+    PURCHASE_IN:     { text: 'فاتورة شراء', cls: 'pill-ok' },
+    PURCHASE_RETURN: { text: 'مردود مشتريات', cls: 'pill-warn' },
+    SALE:            { text: 'بيع للزبون', cls: 'pill-accent' },
+    RETURN_RESTOCK:  { text: 'مرتجع مبيعات', cls: 'pill-ok' },
+    EXCHANGE_IN:     { text: 'استبدال (وارد)', cls: 'pill-ok' },
+    EXCHANGE_OUT:    { text: 'استبدال (صادر)', cls: 'pill-warn' },
+    ADJUSTMENT:      { text: 'تسوية جرد فعلي', cls: 'pill-warn' },
+    WASTE:           { text: 'تالف / هالك', cls: 'pill-danger' }
+  };
+
+  const PAY_LABELS = {
+    credit: 'آجل (على الحساب)',
+    cash:   'كاش من الصندوق',
+    bank:   'تحويل مصرفي'
+  };
+
+  function esc(s) {
+    return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function fmt(n, dec) {
+    const d = dec == null ? 3 : dec;
+    return Number(n || 0).toFixed(d);
+  }
+
+  const FX_CURRENCIES = {
+    LYD: { label: 'دينار ليبي (LYD)', defaultRate: 1 },
+    USD: { label: 'دولار أمريكي (USD)', defaultRate: 6.150 },
+    EUR: { label: 'يورو (EUR)', defaultRate: 6.650 },
+    TRY: { label: 'ليرة تركية (TRY)', defaultRate: 0.180 }
+  };
+
+  function round3(n) {
+    return Math.round((Number(n) || 0) * 1000) / 1000;
+  }
+
+  function todayIso() {
+    try {
+      return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tripoli' }).format(new Date());
+    } catch {
+      return new Date().toISOString().slice(0, 10);
+    }
+  }
+
+  function ensureDraftLines(uiState, activeVars) {
+    if (!Array.isArray(uiState.purchaseDraftLines) || !uiState.purchaseDraftLines.length) {
+      const firstId = activeVars[0] ? activeVars[0].id : '';
+      uiState.purchaseDraftLines = [{ variant_id: firstId, qty: 10, unit_cost: 160 }];
+    }
+    if (!uiState.purchaseDraftCurrency) uiState.purchaseDraftCurrency = 'LYD';
+    if (!uiState.purchaseDraftFxRate || Number(uiState.purchaseDraftFxRate) <= 0) {
+      uiState.purchaseDraftFxRate = FX_CURRENCIES[uiState.purchaseDraftCurrency]
+        ? FX_CURRENCIES[uiState.purchaseDraftCurrency].defaultRate
+        : 1;
+    }
+    return uiState.purchaseDraftLines;
+  }
+
+  function computeLandedPreview(lines, currencyCode, fxRate, freightFx, discountFx, varMap) {
+    const curr = FX_CURRENCIES[currencyCode] ? currencyCode : 'LYD';
+    const rate = curr === 'LYD' ? 1 : Math.max(0.000001, Number(fxRate || 1));
+    const valid = (lines || []).filter((l) => l && l.variant_id && Number(l.qty) > 0 && Number(l.unit_cost) >= 0);
+    const foreignSub = round3(valid.reduce((s, l) => s + round3(Number(l.qty) * Number(l.unit_cost)), 0));
+    const fFreight = round3(Math.max(0, Number(freightFx || 0)));
+    const fDisc = round3(Math.max(0, Number(discountFx || 0)));
+    const foreignTotal = round3(foreignSub - fDisc + fFreight);
+
+    const lydSub = round3(valid.reduce((s, l) => s + round3(Number(l.qty) * Number(l.unit_cost) * rate), 0));
+    const lydFreight = round3(fFreight * rate);
+    const lydDisc = round3(fDisc * rate);
+    const lydTotal = round3(lydSub - lydDisc + lydFreight);
+    const netAdj = round3(lydFreight - lydDisc);
+
+    let allocRunning = 0;
+    const computed = valid.map((l, idx) => {
+      const qty = Math.max(1, parseInt(l.qty, 10) || 1);
+      const unitFx = Number(l.unit_cost || 0);
+      const unitLyd = Number((unitFx * rate).toFixed(4));
+      const baseLyd = round3(qty * unitFx * rate);
+      let adjLyd = 0;
+      if (lydSub > 0) {
+        if (idx === valid.length - 1) {
+          adjLyd = round3(netAdj - allocRunning);
+        } else {
+          adjLyd = round3(netAdj * (baseLyd / lydSub));
+          allocRunning = round3(allocRunning + adjLyd);
+        }
+      }
+      const capTotal = round3(baseLyd + adjLyd);
+      const effUnit = Number((capTotal / qty).toFixed(4));
+      const v = varMap[l.variant_id];
+      const oldQty = Number((v && v.stock_qty) || 0);
+      const oldAvg = Number((v && (v.moving_avg_cost != null ? v.moving_avg_cost : v.cost_price)) || 0);
+      const newQty = oldQty + qty;
+      const newAvg = Number((((oldQty * oldAvg) + capTotal) / newQty).toFixed(4));
+      return {
+        variant_id: l.variant_id,
+        sku: v ? v.sku : l.variant_id,
+        label: v ? (v.label || v.sku) : l.variant_id,
+        qty,
+        unitFx,
+        unitLyd,
+        baseLyd,
+        adjLyd,
+        capTotal,
+        effUnit,
+        newQty,
+        newAvg
+      };
+    });
+
+    return {
+      currency: curr,
+      rate,
+      foreignSub,
+      fFreight,
+      fDisc,
+      foreignTotal,
+      lydSub,
+      lydFreight,
+      lydDisc,
+      lydTotal,
+      lines: computed
+    };
+  }
+
+  function renderLandedPreviewHtml(preview) {
+    if (!preview || !preview.lines.length) {
+      return '<div style="font-size:12px; color:var(--muted)">أضف صنفاً واحداً على الأقل لمعاينة التكلفة الواصلة (IAS 2.11).</div>';
+    }
+    const isFx = preview.currency !== 'LYD';
+    return `
+      <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+        <strong style="font-size:12.5px">معاينة التكلفة الواصلة المرسملة (IAS 2.11)</strong>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          ${isFx ? `<span class="pill pill-accent mono">${esc(preview.currency)} ${fmt(preview.foreignTotal)} @ ${Number(preview.rate).toFixed(3)}</span>` : ''}
+          <span class="pill pill-ok mono" id="purLydTotalBadge">الإجمالي المرسمل: ${fmt(preview.lydTotal)} د.ل</span>
+        </div>
+      </div>
+      <div class="stack" style="gap:6px;">
+        ${preview.lines.map((ln) => `
+          <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; font-size:11.5px; padding:6px 8px; border-radius:8px; background:var(--surface); border:1px solid var(--border);">
+            <span><strong class="mono">${esc(ln.sku)}</strong> × <span class="mono">${ln.qty}</span></span>
+            <span class="mono">أساسي: ${fmt(ln.baseLyd)} د.ل | شحن/خصم: ${ln.adjLyd >= 0 ? '+' : ''}${fmt(ln.adjLyd)} د.ل</span>
+            <span class="mono" style="color:var(--accent); font-weight:700;">واصلة/قطعة: ${fmt(ln.effUnit, 3)} د.ل (متوسط جديد: ${fmt(ln.newAvg, 3)})</span>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  function computeDeadStock(storeState, daysThreshold) {
+    const days = Math.max(1, Number(daysThreshold || 30));
+    const nowMs = Date.now();
+    const dayMs = 86400000;
+    const lastSaleByVar = {};
+    for (const m of (storeState.stockMovements || [])) {
+      if (m && m.movement_type === 'SALE' && m.variant_id) {
+        const ts = Date.parse(m.created_at || '');
+        if (!Number.isNaN(ts) && (!lastSaleByVar[m.variant_id] || ts > lastSaleByVar[m.variant_id])) {
+          lastSaleByVar[m.variant_id] = ts;
+        }
+      }
+    }
+    const dead = [];
+    for (const v of (storeState.variants || [])) {
+      if (v.is_active === false || Number(v.stock_qty || 0) <= 0) continue;
+      const lastSale = lastSaleByVar[v.id];
+      const refTs = lastSale || Date.parse(v.created_at || '') || (nowMs - 45 * dayMs);
+      const daysUnsold = Math.max(0, Math.floor((nowMs - refTs) / dayMs));
+      if (daysUnsold >= days) {
+        const avg = Number(v.moving_avg_cost != null ? v.moving_avg_cost : (v.cost_price || 0));
+        dead.push({
+          id: v.id,
+          sku: v.sku,
+          label: v.label || v.sku,
+          stock_qty: Number(v.stock_qty || 0),
+          moving_avg_cost: avg,
+          locked_capital: round3(Number(v.stock_qty || 0) * avg),
+          days_unsold: daysUnsold,
+          never_sold: !lastSale
+        });
+      }
+    }
+    dead.sort((a, b) => b.locked_capital - a.locked_capital || b.days_unsold - a.days_unsold);
+    const totalLocked = round3(dead.reduce((s, x) => s + x.locked_capital, 0));
+    return { items: dead, totalLocked, days };
+  }
+
+  function ensureErpState(storeState) {
+    if (!Array.isArray(storeState.suppliers)) {
+      storeState.suppliers = [
+        { id: 'sup_1', code: 'SUP-001', name: 'مصنع النخبة للأزياء — طرابلس', phone: '091-8002211', city: 'طرابلس', payment_terms_days: 30, balance: 0, is_active: true }
+      ];
+    }
+    if (!Array.isArray(storeState.purchaseInvoices)) storeState.purchaseInvoices = [];
+    if (!Array.isArray(storeState.supplierPayments)) storeState.supplierPayments = [];
+    if (!Array.isArray(storeState.inventoryAdjustments)) storeState.inventoryAdjustments = [];
+    if (!Array.isArray(storeState.stockMovements)) storeState.stockMovements = [];
+    for (const v of (storeState.variants || [])) {
+      if (v.moving_avg_cost == null) v.moving_avg_cost = Number(v.cost_price || 0);
+    }
+  }
+
+  function nextLocalSeq(list, prefix) {
+    const yr = new Date().getFullYear();
+    const num = String((list ? list.length : 0) + 1).padStart(6, '0');
+    return `${prefix}-${yr}-${num}`;
+  }
+
+  // ==========================================================================
+  // 1. RENDER PURCHASES & SUPPLIERS TAB
+  // ==========================================================================
+  function renderPurchases(storeState, uiState) {
+    ensureErpState(storeState);
+    const sub = uiState.purchasesSub || 'invoices';
+    const activeVars = (storeState.variants || []).filter((v) => v.is_active !== false);
+    const suppliers = storeState.suppliers || [];
+    const totalPayables = suppliers.reduce((s, x) => s + Number(x.balance || 0), 0);
+    const totalPurchased = (storeState.purchaseInvoices || []).reduce((s, inv) => s + Number(inv.total_amount || 0), 0);
+
+    const subNav = `
+      <div class="grid-4">
+        <button type="button" data-psub="invoices" class="${sub === 'invoices' ? 'btn-accent' : 'btn-ghost'}">1. فواتير الشراء (IAS 2)</button>
+        <button type="button" data-psub="returns" class="${sub === 'returns' ? 'btn-accent' : 'btn-ghost'}">2. مردود مشتريات</button>
+        <button type="button" data-psub="suppliers" class="${sub === 'suppliers' ? 'btn-accent' : 'btn-ghost'}">3. الموردون وسداد الذمم</button>
+        <button type="button" data-psub="opening" class="${sub === 'opening' ? 'btn-accent' : 'btn-ghost'}">4. بضاعة أول المدة</button>
+      </div>
+      <div class="grid-3">
+        <div class="card kpi-card">
+          <div class="kpi-label">إجمالي المشتريات المرحّلة</div>
+          <div class="kpi-val mono">${fmt(totalPurchased)} <span style="font-size:12px">د.ل</span></div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">ذمم الموردين المستحقة</div>
+          <div class="kpi-val mono" style="color:${totalPayables > 0 ? 'var(--warn)' : 'var(--ok)'}">${fmt(totalPayables)} <span style="font-size:12px">د.ل</span></div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">عدد الموردين المسجلين</div>
+          <div class="kpi-val mono">${suppliers.length}</div>
+        </div>
+      </div>
+    `;
+
+    if (sub === 'returns') {
+      return subNav + `
+        <div class="card stack">
+          <strong>تسجيل وترحيل مردود مشتريات لمورد (IAS 2)</strong>
+          <p style="margin:0; font-size:12.5px; color:var(--muted)">يخصم الكمية المرتجعة من المخزون ويُنشئ قيداً عكسياً مقابل ذمم المورد أو الصندوق/المصرف.</p>
+          <div class="grid-3">
+            <div>
+              <label class="field-label">المورد</label>
+              <select id="prSupSel" class="inp">
+                ${suppliers.map((s) => `<option value="${s.id}">${esc(s.name)} (${esc(s.code)})</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="field-label">طريقة التسوية</label>
+              <select id="prMethodSel" class="inp">
+                <option value="credit">خصم من ذمم المورد (آجل)</option>
+                <option value="cash">استرداد نقدي للصندوق</option>
+                <option value="bank">استرداد للمصرف</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label">تاريخ المرتجع</label>
+              <input id="prDateInp" type="date" value="${todayIso()}" class="inp mono" />
+            </div>
+          </div>
+          <div class="grid-4">
+            <div>
+              <label class="field-label">الصنف المرتجع</label>
+              <select id="prVarSel" class="inp">
+                ${activeVars.map((v) => `<option value="${v.id}">${esc(v.sku)} — ${esc(v.label || v.sku)} (متاح: ${v.stock_qty})</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="field-label">الكمية المرتجعة</label>
+              <input id="prQtyInp" type="number" min="1" value="1" class="inp mono" />
+            </div>
+            <div>
+              <label class="field-label">تكلفة الوحدة (د.ل)</label>
+              <input id="prCostInp" type="number" min="0" step="0.001" value="150" class="inp mono" />
+            </div>
+            <div>
+              <label class="field-label">السبب</label>
+              <input id="prReasonInp" class="inp" placeholder="عيب تصنيع / غير مطابق" />
+            </div>
+          </div>
+          <div>
+            <button type="button" id="postPurRetBtn" class="btn-accent">ترحيل مردود المشتريات محاسبياً</button>
+          </div>
+        </div>
+      `;
+    }
+
+    if (sub === 'suppliers') {
+      return subNav + `
+        <div class="card stack">
+          <strong>إضافة مورد جديد</strong>
+          <div class="grid-4">
+            <input id="supNameInp" class="inp" placeholder="اسم المورد أو المصنع" />
+            <input id="supCodeInp" class="inp mono" placeholder="الكود (مثال: SUP-002)" />
+            <input id="supPhoneInp" class="inp mono" placeholder="رقم الهاتف" />
+            <input id="supCityInp" class="inp" placeholder="المدينة (طرابلس، مصراتة...)" />
+          </div>
+          <div class="row-wrap">
+            <input id="supTermsInp" type="number" min="0" value="30" class="inp mono" style="width:140px" placeholder="مهلة السداد (أيام)" />
+            <button type="button" id="addSupplierBtn" class="btn-accent">+ حفظ المورد</button>
+          </div>
+        </div>
+
+        <div class="card stack">
+          <strong>قائمة الموردين والأرصدة المستحقة</strong>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr><th>الكود</th><th>المورد</th><th>الهاتف والمدينة</th><th>المهلة</th><th>الرصيد المستحق</th><th>سداد</th></tr>
+              </thead>
+              <tbody>
+                ${suppliers.map((s) => `
+                  <tr>
+                    <td class="mono">${esc(s.code)}</td>
+                    <td><strong>${esc(s.name)}</strong></td>
+                    <td style="font-size:12px; color:var(--muted)"><span class="mono">${esc(s.phone || '—')}</span> · ${esc(s.city || '—')}</td>
+                    <td class="mono">${Number(s.payment_terms_days || 0)} يوم</td>
+                    <td class="mono" style="font-weight:700; color:${Number(s.balance || 0) > 0 ? 'var(--warn)' : 'var(--ok)'}">${fmt(s.balance)} د.ل</td>
+                    <td>
+                      ${Number(s.balance || 0) > 0
+                        ? `<button type="button" data-pay-sup="${s.id}" class="btn-accent btn-sm">سداد نقدي</button>`
+                        : '<span class="pill pill-ok">خالصة ✓</span>'}
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    if (sub === 'opening') {
+      return subNav + `
+        <div class="card stack">
+          <strong>ترحيل الأرصدة الافتتاحية وبضاعة أول المدة (IAS 2)</strong>
+          <p style="margin:0; font-size:12.5px; color:var(--muted)">يُنشئ قيداً افتتاحياً متوازناً (الصندوق + المصرف + المخزون مقابل رأس المال) ويحدّث المتوسط المرجح للتكلفة وكرت الصنف تلقائياً.</p>
+          <div class="grid-3">
+            <div>
+              <label class="field-label">رصيد الصندوق الافتتاحي (د.ل)</label>
+              <input id="openCashInp" type="number" min="0" step="0.001" value="0" class="inp mono" />
+            </div>
+            <div>
+              <label class="field-label">رصيد المصرف الافتتاحي (د.ل)</label>
+              <input id="openBankInp" type="number" min="0" step="0.001" value="0" class="inp mono" />
+            </div>
+            <div>
+              <label class="field-label">تاريخ القيد الافتتاحي</label>
+              <input id="openDateInp" type="date" value="${todayIso()}" class="inp mono" />
+            </div>
+          </div>
+          <div class="grid-3">
+            <div>
+              <label class="field-label">الصنف (بضاعة أول المدة)</label>
+              <select id="openVarSel" class="inp">
+                ${activeVars.map((v) => `<option value="${v.id}">${esc(v.sku)} — ${esc(v.label || v.sku)} (حالي: ${v.stock_qty})</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="field-label">الكمية الافتتاحية</label>
+              <input id="openQtyInp" type="number" min="0" value="10" class="inp mono" />
+            </div>
+            <div>
+              <label class="field-label">تكلفة القطعة (د.ل)</label>
+              <input id="openCostInp" type="number" min="0" step="0.001" value="150" class="inp mono" />
+            </div>
+          </div>
+          <div>
+            <button type="button" id="postOpeningBtn" class="btn-accent">ترحيل قيد أول المدة</button>
+          </div>
+        </div>
+      `;
+    }
+
+    // Default sub-tab: invoices (Multi-Line FX Purchase Builder)
+    const draftLines = ensureDraftLines(uiState, activeVars);
+    const currCode = uiState.purchaseDraftCurrency || 'LYD';
+    const fxRate = currCode === 'LYD' ? 1 : Number(uiState.purchaseDraftFxRate || 6.15);
+    const varMap = Object.fromEntries(activeVars.map((v) => [v.id, v]));
+    const initPreview = computeLandedPreview(
+      draftLines,
+      currCode,
+      fxRate,
+      uiState.purchaseDraftFreight || 0,
+      uiState.purchaseDraftDiscount || 0,
+      varMap
+    );
+
+    return subNav + `
+      <div class="card stack">
+        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+          <strong>منشئ فاتورة شراء متعددة البنود والعملات (FX → LYD · IAS 2.11)</strong>
+          <button type="button" id="addPurLineBtn" class="btn-ghost btn-sm" style="min-height:44px">+ إضافة صنف</button>
+        </div>
+
+        <div class="grid-4">
+          <div>
+            <label class="field-label">المورد</label>
+            <select id="purSupSel" class="inp">
+              ${suppliers.map((s) => `<option value="${s.id}">${esc(s.name)} (${esc(s.code)})</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="field-label">طريقة الدفع</label>
+            <select id="purPaySel" class="inp">
+              <option value="credit">آجل (على الحساب — ذمم موردين)</option>
+              <option value="cash">كاش من الصندوق</option>
+              <option value="bank">تحويل مصرفي</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label">عملة الفاتورة</label>
+            <select id="purCurrSel" class="inp mono">
+              ${Object.entries(FX_CURRENCIES).map(([k, info]) => `<option value="${k}"${currCode === k ? ' selected' : ''}>${esc(info.label)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="field-label">سعر الصرف (مقابل 1 د.ل)</label>
+            <input id="purFxRateInp" type="number" min="0.001" step="0.001" value="${currCode === 'LYD' ? '1.000' : Number(fxRate).toFixed(3)}" ${currCode === 'LYD' ? 'readonly' : ''} class="inp mono" />
+          </div>
+        </div>
+
+        <div class="stack" id="purLinesWrap" style="gap:8px;">
+          ${draftLines.map((ln, idx) => `
+            <div class="pur-line-row" data-pur-line-idx="${idx}">
+              <div class="pur-line-var">
+                <label class="field-label">الصنف / المتغير #${idx + 1}</label>
+                <select class="inp pur-line-var-sel" data-line-field="variant_id" data-idx="${idx}">
+                  ${activeVars.map((v) => `<option value="${v.id}"${ln.variant_id === v.id ? ' selected' : ''}>${esc(v.sku)} — ${esc(v.label || v.sku)} (متوسط: ${fmt(v.moving_avg_cost)} د.ل)</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="field-label">الكمية</label>
+                <input type="number" min="1" step="1" value="${Number(ln.qty || 1)}" class="inp mono" data-line-field="qty" data-idx="${idx}" />
+              </div>
+              <div>
+                <label class="field-label">تكلفة القطعة (${esc(currCode)})</label>
+                <input type="number" min="0" step="0.001" value="${Number(ln.unit_cost || 0)}" class="inp mono" data-line-field="unit_cost" data-idx="${idx}" />
+              </div>
+              <button type="button" data-rm-pur-line="${idx}" class="btn-ghost btn-sm pur-line-rm" style="min-height:44px; color:var(--danger, #f87171)" title="حذف البند" ${draftLines.length <= 1 ? 'disabled' : ''}>×</button>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="grid-4">
+          <div>
+            <label class="field-label">شحن جوي/نقل (${esc(currCode)} — يُرسمل IAS 2.11)</label>
+            <input id="purFreightInp" type="number" min="0" step="0.001" value="${Number(uiState.purchaseDraftFreight || 0)}" class="inp mono" />
+          </div>
+          <div>
+            <label class="field-label">خصم المورد (${esc(currCode)})</label>
+            <input id="purDiscInp" type="number" min="0" step="0.001" value="${Number(uiState.purchaseDraftDiscount || 0)}" class="inp mono" />
+          </div>
+          <div>
+            <label class="field-label">دفعة مقدمة (د.ل — للآجل)</label>
+            <input id="purPaidNowInp" type="number" min="0" step="0.001" value="0" class="inp mono" />
+          </div>
+          <div>
+            <label class="field-label">تاريخ الفاتورة / المرجع</label>
+            <div style="display:flex; gap:6px;">
+              <input id="purDateInp" type="date" value="${todayIso()}" class="inp mono" style="flex:1; min-width:0;" />
+              <input id="purRefInp" class="inp mono" placeholder="مرجع" style="width:92px;" />
+            </div>
+          </div>
+        </div>
+
+        <div id="purLandedPreview" class="pur-landed-box">
+          ${renderLandedPreviewHtml(initPreview)}
+        </div>
+
+        <div class="row-wrap">
+          <button type="button" id="postPurchaseBtn" class="btn-accent" style="min-height:44px">ترحيل فاتورة الشراء وتحديث المخزون</button>
+        </div>
+      </div>
+
+      <div class="card stack">
+        <strong>سجل فواتير المشتريات المرحّلة</strong>
+        ${storeState.purchaseInvoices.length ? `
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr><th>رقم الفاتورة</th><th>التاريخ</th><th>المورد</th><th>الدفع / العملة</th><th>الإجمالي (د.ل)</th><th>المتبقي</th><th>إجراء</th></tr>
+              </thead>
+              <tbody>
+                ${storeState.purchaseInvoices.map((inv) => {
+                  const fxTag = inv.currency_code && inv.currency_code !== 'LYD'
+                    ? `<div class="mono" style="font-size:10.5px; color:var(--accent)">${esc(inv.currency_code)} ${fmt(inv.foreign_total)} @ ${Number(inv.exchange_rate || 1).toFixed(3)}</div>`
+                    : '';
+                  return `
+                  <tr>
+                    <td class="mono" style="font-weight:700">${esc(inv.invoice_number)}</td>
+                    <td class="mono" style="font-size:12px">${esc(inv.invoice_date)}</td>
+                    <td>${esc(inv.supplier_name || '—')}</td>
+                    <td style="font-size:12px">${esc(PAY_LABELS[inv.payment_method] || inv.payment_method)}${fxTag}</td>
+                    <td class="mono" style="font-weight:700">${fmt(inv.total_amount)} د.ل</td>
+                    <td class="mono" style="color:${Number(inv.balance_due) > 0 ? 'var(--warn)' : 'var(--ok)'}">${fmt(inv.balance_due)} د.ل</td>
+                    <td>
+                      ${Number(inv.balance_due) > 0
+                        ? `<button type="button" data-settle-inv="${inv.id}" class="btn-ghost btn-sm" style="min-height:44px">سداد المتبقي</button>`
+                        : '<span class="pill pill-ok">مسددة ✓</span>'}
+                    </td>
+                  </tr>
+                `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : '<div style="font-size:12.5px; color:var(--muted)">لا توجد فواتير شراء مسجلة بعد.</div>'}
+      </div>
+    `;
+  }
+
+  // ==========================================================================
+  // 2. RENDER INVENTORY, STOCK CARD & PHYSICAL COUNT TAB
+  // ==========================================================================
+  function renderInventory(storeState, uiState) {
+    ensureErpState(storeState);
+    const sub = uiState.inventorySub || 'stockcard';
+    const activeVars = (storeState.variants || []).filter((v) => v.is_active !== false);
+    const filterVarId = uiState.stockCardVariantId || 'all';
+    const totalUnits = activeVars.reduce((s, v) => s + Number(v.stock_qty || 0), 0);
+    const totalVal = activeVars.reduce((s, v) => s + (Number(v.stock_qty || 0) * Number(v.moving_avg_cost || v.cost_price || 0)), 0);
+
+    const subNav = `
+      <div class="grid-2">
+        <button type="button" data-isub="stockcard" class="${sub === 'stockcard' ? 'btn-accent' : 'btn-ghost'}">1. كرت الصنف وحركة المخزون (IAS 2)</button>
+        <button type="button" data-isub="count" class="${sub === 'count' ? 'btn-accent' : 'btn-ghost'}">2. الجرد الفعلي وتسويات العجز والفائض</button>
+      </div>
+      <div class="grid-3">
+        <div class="card kpi-card">
+          <div class="kpi-label">إجمالي القطع في المخزن</div>
+          <div class="kpi-val mono">${totalUnits} <span style="font-size:12px">قطعة</span></div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">قيمة المخزون الدفترية (IAS 2)</div>
+          <div class="kpi-val mono" style="color:var(--accent)">${fmt(totalVal)} <span style="font-size:12px">د.ل</span></div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">حركات المخزون المسجلة</div>
+          <div class="kpi-val mono">${(storeState.stockMovements || []).length}</div>
+        </div>
+      </div>
+    `;
+
+    if (sub === 'count') {
+      const selectedId = uiState.countVariantId || (activeVars[0] ? activeVars[0].id : '');
+      const selVar = activeVars.find((v) => v.id === selectedId) || activeVars[0];
+      return subNav + `
+        <div class="card stack">
+          <strong>تسجيل جرد فعلي وتسوية الفروقات (عجز / فائض)</strong>
+          <div class="grid-3">
+            <div>
+              <label class="field-label">الصنف المجرود</label>
+              <select id="cntVarSel" class="inp">
+                ${activeVars.map((v) => `<option value="${v.id}" ${selVar && v.id === selVar.id ? 'selected' : ''}>${esc(v.sku)} — ${esc(v.label || v.sku)} (الرصيد الدفتري: ${v.stock_qty})</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="field-label">الكمية المجرودة فعلياً</label>
+              <input id="cntQtyInp" type="number" min="0" value="${selVar ? selVar.stock_qty : 0}" class="inp mono" />
+            </div>
+            <div>
+              <label class="field-label">سبب التسوية</label>
+              <input id="cntReasonInp" class="inp" placeholder="جرد نهاية الشهر / قطعة تالفة..." />
+            </div>
+          </div>
+          ${selVar ? `
+            <div class="s2 row-between" style="font-size:12.5px">
+              <span>الرصيد الدفتري الحالي: <strong class="mono">${selVar.stock_qty}</strong> قطعة</span>
+              <span>متوسط التكلفة (IAS 2): <strong class="mono">${fmt(selVar.moving_avg_cost, 4)} د.ل</strong></span>
+            </div>
+          ` : ''}
+          <div>
+            <button type="button" id="postAdjBtn" class="btn-accent">اعتماد وترحيل تسوية الجرد</button>
+          </div>
+        </div>
+
+        <div class="card stack">
+          <strong>سجل تسويات الجرد المرحّلة</strong>
+          ${storeState.inventoryAdjustments.length ? `
+            <div class="tbl-wrap">
+              <table>
+                <thead>
+                  <tr><th>رقم التسوية</th><th>التاريخ</th><th>الصنف</th><th>دفتري → فعلي</th><th>الفرق</th><th>الأثر المالي</th><th>السبب</th></tr>
+                </thead>
+                <tbody>
+                  ${storeState.inventoryAdjustments.map((a) => `
+                    <tr>
+                      <td class="mono" style="font-weight:700">${esc(a.adjustment_number)}</td>
+                      <td class="mono" style="font-size:12px">${esc(a.adjustment_date)}</td>
+                      <td class="mono">${esc(a.sku)}</td>
+                      <td class="mono">${a.system_qty} ← ${a.counted_qty}</td>
+                      <td class="mono" style="font-weight:700; color:${a.qty_delta < 0 ? 'var(--danger)' : 'var(--ok)'}">${a.qty_delta > 0 ? '+' : ''}${a.qty_delta}</td>
+                      <td class="mono">${fmt(a.total_cost)} د.ل</td>
+                      <td style="font-size:12px; color:var(--muted)">${esc(a.reason || '—')}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          ` : '<div style="font-size:12.5px; color:var(--muted)">لا توجد تسويات جرد مسجلة بعد.</div>'}
+        </div>
+      `;
+    }
+
+    // Default sub-tab: Stock Card (كرت الصنف) + Dead-Stock Widget + Mobile Movement Cards
+    const varMap = Object.fromEntries((storeState.variants || []).map((v) => [v.id, v]));
+    const moves = (storeState.stockMovements || []).filter((m) => filterVarId === 'all' || m.variant_id === filterVarId);
+    const deadStock = computeDeadStock(storeState, 30);
+
+    return subNav + `
+      <div class="card stack" id="deadStockWidget">
+        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+          <div>
+            <strong>تنبيه المخزون الراكد (+30 يوماً بدون بيع)</strong>
+            <div style="font-size:11.5px; color:var(--muted)">أصناف متوفرة في المخزن ولم تسجّل أي حركة بيع خلال آخر 30 يوماً</div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <span class="pill ${deadStock.items.length ? 'pill-warn' : 'pill-ok'} mono">${deadStock.items.length} صنف راكد</span>
+            <span class="pill pill-accent mono" id="deadStockCapBadge">رأس مال مجمد: ${fmt(deadStock.totalLocked)} د.ل</span>
+          </div>
+        </div>
+        ${deadStock.items.length ? `
+          <div class="stack" style="gap:6px;">
+            ${deadStock.items.slice(0, 6).map((d) => `
+              <div class="dead-stock-row">
+                <div>
+                  <strong class="mono">${esc(d.sku)}</strong> — ${esc(d.label)}
+                  <div style="font-size:11px; color:var(--muted)">${d.never_sold ? 'لم يُبع بعد' : 'آخر بيع قبل'} · <strong class="mono">${d.days_unsold}</strong> يوماً</div>
+                </div>
+                <div style="text-align:left;">
+                  <div class="mono" style="font-weight:700; color:var(--warn)">${fmt(d.locked_capital)} د.ل</div>
+                  <div style="font-size:11px; color:var(--muted)">الرصيد: <span class="mono">${d.stock_qty}</span> قطعة</div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        ` : '<div style="font-size:12.5px; color:var(--ok)">ممتاز — لا يوجد مخزون راكد لأكثر من 30 يوماً حالياً.</div>'}
+      </div>
+
+      <div class="card stack">
+        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+          <strong>كرت الصنف — حركات المخزون بالتكلفة المتوسطة</strong>
+          <select id="scFilterSel" class="inp" style="max-width:280px">
+            <option value="all" ${filterVarId === 'all' ? 'selected' : ''}>كل الأصناف (${activeVars.length})</option>
+            ${activeVars.map((v) => `<option value="${v.id}" ${filterVarId === v.id ? 'selected' : ''}>${esc(v.sku)} — ${esc(v.label || v.sku)}</option>`).join('')}
+          </select>
+        </div>
+        ${moves.length ? `
+          <div class="tbl-wrap inv-moves-desktop">
+            <table>
+              <thead>
+                <tr><th>التاريخ</th><th>الصنف</th><th>الحركة</th><th>التغير</th><th>الرصيد بعد</th><th>تكلفة الوحدة</th><th>متوسط بعد</th><th>ملاحظة</th></tr>
+              </thead>
+              <tbody>
+                ${moves.slice(0, 80).map((m) => {
+                  const v = varMap[m.variant_id];
+                  const meta = MOVE_LABELS[m.movement_type] || { text: m.movement_type, cls: 'pill-accent' };
+                  const delta = Number(m.qty_delta || 0);
+                  return `
+                    <tr>
+                      <td class="mono" style="font-size:11.5px">${esc(String(m.created_at || '').slice(0, 10) || todayIso())}</td>
+                      <td class="mono">${esc(v ? v.sku : m.variant_id)}</td>
+                      <td><span class="pill ${meta.cls}">${meta.text}</span></td>
+                      <td class="mono" style="font-weight:700; color:${delta >= 0 ? 'var(--ok)' : 'var(--danger)'}">${delta > 0 ? '+' : ''}${delta}</td>
+                      <td class="mono">${m.balance_after}</td>
+                      <td class="mono">${fmt(m.unit_cost || (v ? v.moving_avg_cost : 0), 3)} د.ل</td>
+                      <td class="mono">${fmt(m.avg_cost_after || (v ? v.moving_avg_cost : 0), 3)} د.ل</td>
+                      <td style="font-size:12px; color:var(--muted)">${esc(m.note || '—')}</td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+          <div class="inv-moves-mobile" id="invMovesMobileList">
+            ${moves.slice(0, 40).map((m) => {
+              const v = varMap[m.variant_id];
+              const meta = MOVE_LABELS[m.movement_type] || { text: m.movement_type, cls: 'pill-accent' };
+              const delta = Number(m.qty_delta || 0);
+              return `
+                <div class="inv-move-card">
+                  <div class="row-between">
+                    <strong class="mono">${esc(v ? v.sku : m.variant_id)}</strong>
+                    <span class="pill ${meta.cls}">${meta.text}</span>
+                  </div>
+                  <div class="row-between" style="font-size:12px;">
+                    <span>التغير: <strong class="mono" style="color:${delta >= 0 ? 'var(--ok)' : 'var(--danger)'}">${delta > 0 ? '+' : ''}${delta}</strong> (الرصيد: <span class="mono">${m.balance_after}</span>)</span>
+                    <span class="mono" style="color:var(--muted)">${esc(String(m.created_at || '').slice(0, 10) || todayIso())}</span>
+                  </div>
+                  <div class="row-between" style="font-size:11.5px; color:var(--muted);">
+                    <span>تكلفة: <strong class="mono">${fmt(m.unit_cost || (v ? v.moving_avg_cost : 0), 3)} د.ل</strong></span>
+                    <span>متوسط بعد: <strong class="mono">${fmt(m.avg_cost_after || (v ? v.moving_avg_cost : 0), 3)} د.ل</strong></span>
+                  </div>
+                  ${m.note ? `<div style="font-size:11.5px; color:var(--muted)">${esc(m.note)}</div>` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : '<div style="font-size:12.5px; color:var(--muted)">لا توجد حركات مخزون مسجلة بعد.</div>'}
+      </div>
+    `;
+  }
+
+  // ==========================================================================
+  // 3. BIND EVENTS FOR PURCHASES & INVENTORY TABS
+  // ==========================================================================
+  function bindEvents(ctx) {
+    const { storeState, uiState, Supabase, isUuid, persist, toast, renderAll } = ctx;
+    ensureErpState(storeState);
+
+    if (uiState.tab === 'purchases') {
+      document.querySelectorAll('[data-psub]').forEach((b) => {
+        b.addEventListener('click', () => { uiState.purchasesSub = b.dataset.psub; renderAll(); });
+      });
+
+      const addSupBtn = document.getElementById('addSupplierBtn');
+      if (addSupBtn) addSupBtn.addEventListener('click', () => _guard().withButtonLock(addSupBtn, async () => {
+        const name = (document.getElementById('supNameInp').value || '').trim();
+        const code = (document.getElementById('supCodeInp').value || '').trim().toUpperCase() || ('SUP-' + String(storeState.suppliers.length + 1).padStart(3, '0'));
+        const phone = (document.getElementById('supPhoneInp').value || '').trim();
+        const city = (document.getElementById('supCityInp').value || '').trim();
+        const terms = Math.max(0, Number(document.getElementById('supTermsInp').value || 0));
+        if (!name) return toast('أدخل اسم المورد');
+        if (storeState.suppliers.some((s) => s.code.toUpperCase() === code)) return toast('كود المورد مستخدم مسبقاً');
+
+        let newId = 'sup_' + Date.now();
+        if (uiState.authMode === 'cloud') {
+          if (!Supabase || !isUuid(uiState.restaurantId)) {
+            return toast('⚠ تعذر حفظ المورد سحابياً: معرف المتجر غير متزامن (UUID)');
+          }
+          try {
+            const res = await Supabase.createSupplier({
+              restaurant_id: uiState.restaurantId, code, name, phone, city, payment_terms_days: terms
+            });
+            if (Array.isArray(res) && res[0] && res[0].id) newId = res[0].id;
+          } catch (err) {
+            return toast('⚠ ' + (err.message || 'تعذر حفظ المورد سحابياً'));
+          }
+        }
+        storeState.suppliers.push({ id: newId, code, name, phone, city, payment_terms_days: terms, balance: 0, is_active: true });
+        persist();
+        toast(`✓ تمت إضافة المورد ${name}`);
+        renderAll();
+      }));
+
+      const activeVars = (storeState.variants || []).filter((v) => v.is_active !== false);
+      const varMap = Object.fromEntries(activeVars.map((v) => [v.id, v]));
+
+      const syncPurPreview = () => {
+        const box = document.getElementById('purLandedPreview');
+        if (!box) return;
+        const curr = (document.getElementById('purCurrSel') && document.getElementById('purCurrSel').value) || 'LYD';
+        const rate = curr === 'LYD' ? 1 : Number((document.getElementById('purFxRateInp') && document.getElementById('purFxRateInp').value) || 1);
+        const freight = Number((document.getElementById('purFreightInp') && document.getElementById('purFreightInp').value) || 0);
+        const disc = Number((document.getElementById('purDiscInp') && document.getElementById('purDiscInp').value) || 0);
+        uiState.purchaseDraftCurrency = curr;
+        uiState.purchaseDraftFxRate = rate;
+        uiState.purchaseDraftFreight = freight;
+        uiState.purchaseDraftDiscount = disc;
+        const prev = computeLandedPreview(uiState.purchaseDraftLines || [], curr, rate, freight, disc, varMap);
+        box.innerHTML = renderLandedPreviewHtml(prev);
+      };
+
+      const currSel = document.getElementById('purCurrSel');
+      if (currSel) currSel.addEventListener('change', () => {
+        const nextCurr = currSel.value || 'LYD';
+        uiState.purchaseDraftCurrency = nextCurr;
+        uiState.purchaseDraftFxRate = FX_CURRENCIES[nextCurr] ? FX_CURRENCIES[nextCurr].defaultRate : 1;
+        renderAll();
+      });
+
+      const addLineBtn = document.getElementById('addPurLineBtn');
+      if (addLineBtn) addLineBtn.addEventListener('click', () => {
+        const lines = ensureDraftLines(uiState, activeVars);
+        const usedIds = new Set(lines.map((x) => x.variant_id));
+        const nextVar = activeVars.find((v) => !usedIds.has(v.id)) || activeVars[0];
+        lines.push({ variant_id: nextVar ? nextVar.id : '', qty: 5, unit_cost: 25 });
+        renderAll();
+      });
+
+      document.querySelectorAll('[data-rm-pur-line]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = parseInt(btn.dataset.rmPurLine, 10);
+          if (Array.isArray(uiState.purchaseDraftLines) && uiState.purchaseDraftLines.length > 1) {
+            uiState.purchaseDraftLines.splice(idx, 1);
+            renderAll();
+          }
+        });
+      });
+
+      document.querySelectorAll('[data-line-field]').forEach((el) => {
+        const evName = el.tagName === 'SELECT' ? 'change' : 'input';
+        el.addEventListener(evName, () => {
+          const idx = parseInt(el.dataset.idx, 10);
+          const field = el.dataset.lineField;
+          const lines = ensureDraftLines(uiState, activeVars);
+          if (!lines[idx]) return;
+          lines[idx][field] = field === 'variant_id' ? el.value : Number(el.value || 0);
+          syncPurPreview();
+        });
+      });
+
+      ['purFxRateInp', 'purFreightInp', 'purDiscInp'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('input', syncPurPreview);
+      });
+
+      const postPurBtn = document.getElementById('postPurchaseBtn');
+      if (postPurBtn) postPurBtn.addEventListener('click', () => _guard().withButtonLock(postPurBtn, async () => {
+        const supplierId = document.getElementById('purSupSel').value;
+        const payMethod = document.getElementById('purPaySel').value;
+        const invDate = document.getElementById('purDateInp').value || todayIso();
+        const currCode = (document.getElementById('purCurrSel') && document.getElementById('purCurrSel').value) || 'LYD';
+        const fxRate = currCode === 'LYD' ? 1 : Number((document.getElementById('purFxRateInp') && document.getElementById('purFxRateInp').value) || 0);
+        const freightFx = Math.max(0, Number(document.getElementById('purFreightInp').value || 0));
+        const discountFx = Math.max(0, Number(document.getElementById('purDiscInp').value || 0));
+        const paidNow = Math.max(0, Number(document.getElementById('purPaidNowInp').value || 0));
+        const refNo = (document.getElementById('purRefInp').value || '').trim();
+        const lines = (uiState.purchaseDraftLines || []).filter((l) => l && l.variant_id && Number(l.qty) > 0 && Number(l.unit_cost) >= 0);
+
+        if (!supplierId || !lines.length) return toast('تحقق من بيانات المورد وأصناف الفاتورة');
+        if (currCode !== 'LYD' && fxRate <= 0) return toast('أدخل سعر صرف صحيح أكبر من صفر');
+
+        const preview = computeLandedPreview(lines, currCode, fxRate, freightFx, discountFx, varMap);
+        if (preview.fDisc > preview.foreignSub) return toast('الخصم أكبر من إجمالي الأصناف');
+        if (preview.lydTotal <= 0) return toast('إجمالي الفاتورة يجب أن يكون أكبر من صفر');
+
+        const sup = storeState.suppliers.find((s) => s.id === supplierId);
+        const total = preview.lydTotal;
+        const paidAmt = payMethod === 'credit' ? Math.min(total, paidNow) : total;
+        const balDue = round3(total - paidAmt);
+        let invNumber = nextLocalSeq(storeState.purchaseInvoices, 'PUR');
+        let invId = 'pur_' + Date.now();
+
+        const allCloudUuids = isUuid(uiState.restaurantId) && isUuid(supplierId) && lines.every((l) => isUuid(l.variant_id));
+        if (uiState.authMode === 'cloud') {
+          if (!Supabase || !allCloudUuids) {
+            return toast('⚠ تعذر ترحيل فاتورة الشراء سحابياً: تأكد من مزامنة المورد والأصناف السحابية (UUID)');
+          }
+          try {
+            const rpcRes = await Supabase.postPurchaseInvoice({
+              restaurant_id: uiState.restaurantId,
+              supplier_id: supplierId,
+              invoice_date: invDate,
+              payment_method: payMethod,
+              lines: lines.map((l) => ({ variant_id: l.variant_id, qty: parseInt(l.qty, 10), unit_cost: Number(l.unit_cost) })),
+              freight_cost: freightFx,
+              discount_amount: discountFx,
+              paid_now: paidNow,
+              supplier_invoice_no: refNo,
+              currency_code: currCode,
+              exchange_rate: fxRate,
+              idempotency_key: _guard().getActionIdempotencyKey('pur:' + supplierId + ':' + invDate + ':' + total, 'ui-pur')
+            });
+            if (rpcRes && rpcRes.invoice_number) invNumber = rpcRes.invoice_number;
+            if (rpcRes && rpcRes.purchase_invoice_id) invId = rpcRes.purchase_invoice_id;
+            _guard().clearActionIdempotencyKey('pur:' + supplierId + ':' + invDate + ':' + total);
+          } catch (err) {
+            return toast('⚠ ' + (err.message || 'تعذر ترحيل فاتورة الشراء سحابياً'));
+          }
+        }
+
+        // Update each variant's stock & IAS 2 moving weighted average locally
+        const fxTag = currCode !== 'LYD' ? ` [${currCode} @ ${Number(fxRate).toFixed(3)}]` : '';
+        preview.lines.forEach((ln, idx) => {
+          const v = storeState.variants.find((x) => x.id === ln.variant_id);
+          if (!v) return;
+          v.stock_qty = ln.newQty;
+          v.moving_avg_cost = ln.newAvg;
+          v.cost_price = round3(ln.newAvg);
+          storeState.stockMovements.unshift({
+            id: 'sm_' + Date.now() + '_' + idx,
+            variant_id: v.id,
+            movement_type: 'PURCHASE_IN',
+            qty_delta: ln.qty,
+            balance_after: ln.newQty,
+            unit_cost: ln.effUnit,
+            total_cost: ln.capTotal,
+            avg_cost_after: ln.newAvg,
+            note: `فاتورة شراء ${invNumber} — ${sup ? sup.name : ''}${fxTag}`,
+            created_at: new Date().toISOString()
+          });
+        });
+
+        if (sup && balDue > 0) sup.balance = round3(Number(sup.balance || 0) + balDue);
+
+        storeState.purchaseInvoices.unshift({
+          id: invId,
+          invoice_number: invNumber,
+          invoice_date: invDate,
+          supplier_id: supplierId,
+          supplier_name: sup ? sup.name : '—',
+          payment_method: payMethod,
+          currency_code: currCode,
+          exchange_rate: fxRate,
+          foreign_total: preview.foreignTotal,
+          subtotal: preview.lydSub,
+          freight_cost: preview.lydFreight,
+          discount_amount: preview.lydDisc,
+          total_amount: total,
+          paid_amount: paidAmt,
+          balance_due: balDue,
+          supplier_invoice_no: refNo,
+          lines_count: preview.lines.length
+        });
+
+        storeState.auditLogs.unshift({
+          action: 'PURCHASE_INVOICE',
+          entity_table: 'purchase_invoices',
+          reason: `فاتورة شراء ${invNumber} (${preview.lines.length} أصناف) بقيمة ${fmt(total)} د.ل${fxTag}`,
+          created_at: new Date().toISOString()
+        });
+
+        uiState.purchaseDraftLines = [{ variant_id: activeVars[0] ? activeVars[0].id : '', qty: 10, unit_cost: 160 }];
+        uiState.purchaseDraftCurrency = 'LYD';
+        uiState.purchaseDraftFxRate = 1;
+        uiState.purchaseDraftFreight = 0;
+        uiState.purchaseDraftDiscount = 0;
+
+        persist();
+        toast(`✓ تم ترحيل الفاتورة ${invNumber} (${preview.lines.length} أصناف · ${fmt(total)} د.ل)`);
+        renderAll();
+      }));
+
+      document.querySelectorAll('[data-settle-inv]').forEach((btn) => {
+        btn.addEventListener('click', () => _guard().withButtonLock(btn, async () => {
+          const inv = storeState.purchaseInvoices.find((x) => x.id === btn.dataset.settleInv);
+          if (!inv || Number(inv.balance_due) <= 0) return;
+          const amt = Number(inv.balance_due);
+          const scopeKey = 'spay-inv:' + inv.id + ':' + amt;
+          if (uiState.authMode === 'cloud') {
+            if (!Supabase || !isUuid(uiState.restaurantId) || !isUuid(inv.id) || !isUuid(inv.supplier_id)) {
+              return toast('⚠ تعذر سداد الفاتورة سحابياً: معرف الفاتورة أو المورد غير متزامن (UUID)');
+            }
+            try {
+              await Supabase.recordSupplierPayment({
+                restaurant_id: uiState.restaurantId,
+                supplier_id: inv.supplier_id,
+                payment_date: todayIso(),
+                payment_method: 'cash',
+                amount: amt,
+                purchase_invoice_id: inv.id,
+                idempotency_key: _guard().getActionIdempotencyKey(scopeKey, 'ui-spay')
+              });
+              _guard().clearActionIdempotencyKey(scopeKey);
+            } catch (err) {
+              return toast('⚠ ' + (err.message || 'تعذر تسجيل السداد سحابياً'));
+            }
+          }
+          inv.paid_amount = Number((Number(inv.paid_amount || 0) + amt).toFixed(3));
+          inv.balance_due = 0;
+          const sup = storeState.suppliers.find((s) => s.id === inv.supplier_id);
+          if (sup) sup.balance = Math.max(0, Number((Number(sup.balance || 0) - amt).toFixed(3)));
+          storeState.supplierPayments.unshift({
+            id: 'spay_' + Date.now(),
+            payment_number: nextLocalSeq(storeState.supplierPayments, 'SPAY'),
+            supplier_id: inv.supplier_id,
+            purchase_invoice_id: inv.id,
+            amount: amt,
+            payment_date: todayIso()
+          });
+          persist();
+          toast(`✓ تم سداد الفاتورة ${inv.invoice_number} (${fmt(amt)} د.ل)`);
+          renderAll();
+        }));
+      });
+
+      document.querySelectorAll('[data-pay-sup]').forEach((btn) => {
+        btn.addEventListener('click', () => _guard().withButtonLock(btn, async () => {
+          const sup = storeState.suppliers.find((s) => s.id === btn.dataset.paySup);
+          if (!sup || Number(sup.balance) <= 0) return;
+          const amt = Number(sup.balance);
+          const scopeKey = 'spay-sup:' + sup.id + ':' + amt;
+          if (uiState.authMode === 'cloud') {
+            if (!Supabase || !isUuid(uiState.restaurantId) || !isUuid(sup.id)) {
+              return toast('⚠ تعذر سداد رصيد المورد سحابياً: معرف المورد غير متزامن (UUID)');
+            }
+            try {
+              await Supabase.recordSupplierPayment({
+                restaurant_id: uiState.restaurantId,
+                supplier_id: sup.id,
+                payment_date: todayIso(),
+                payment_method: 'cash',
+                amount: amt,
+                idempotency_key: _guard().getActionIdempotencyKey(scopeKey, 'ui-spay-sup')
+              });
+              _guard().clearActionIdempotencyKey(scopeKey);
+            } catch (err) {
+              return toast('⚠ ' + (err.message || 'تعذر تسجيل السداد سحابياً'));
+            }
+          }
+          sup.balance = 0;
+          for (const inv of storeState.purchaseInvoices) {
+            if (inv.supplier_id === sup.id && Number(inv.balance_due) > 0) {
+              inv.paid_amount = inv.total_amount;
+              inv.balance_due = 0;
+            }
+          }
+          persist();
+          toast(`✓ تم سداد رصيد المورد ${sup.name} (${fmt(amt)} د.ل)`);
+          renderAll();
+        }));
+      });
+
+      const postOpenBtn = document.getElementById('postOpeningBtn');
+      if (postOpenBtn) postOpenBtn.addEventListener('click', () => _guard().withButtonLock(postOpenBtn, async () => {
+        const cash = Math.max(0, Number(document.getElementById('openCashInp').value || 0));
+        const bank = Math.max(0, Number(document.getElementById('openBankInp').value || 0));
+        const pDate = document.getElementById('openDateInp').value || todayIso();
+        const varId = document.getElementById('openVarSel').value;
+        const qty = Math.max(0, parseInt(document.getElementById('openQtyInp').value, 10) || 0);
+        const unitCost = Math.max(0, Number(document.getElementById('openCostInp').value || 0));
+
+        const invLines = qty > 0 && varId ? [{ variant_id: varId, qty, unit_cost: unitCost }] : [];
+        if (cash <= 0 && bank <= 0 && invLines.length === 0) {
+          return toast('أدخل رصيد صندوق أو مصرف أو كمية بضاعة أول المدة');
+        }
+
+        if (uiState.authMode === 'cloud') {
+          if (!Supabase || !isUuid(uiState.restaurantId)) {
+            return toast('⚠ تعذر ترحيل الأرصدة الافتتاحية سحابياً: معرف المتجر غير متزامن (UUID)');
+          }
+          if (invLines.some((l) => !isUuid(l.variant_id))) {
+            return toast('⚠ تعذر ترحيل بضاعة أول المدة سحابياً: الصنف المختار غير متزامن (UUID)');
+          }
+          const openScope = 'open:' + uiState.restaurantId + ':' + pDate;
+          try {
+            await Supabase.postOpeningBalances({
+              restaurant_id: uiState.restaurantId,
+              posting_date: pDate,
+              cash_amount: cash,
+              bank_amount: bank,
+              inventory_lines: invLines,
+              idempotency_key: _guard().getActionIdempotencyKey(openScope, 'ui-open')
+            });
+            _guard().clearActionIdempotencyKey(openScope);
+          } catch (err) {
+            return toast('⚠ ' + (err.message || 'تعذر ترحيل الأرصدة الافتتاحية سحابياً'));
+          }
+        }
+
+        if (invLines.length) {
+          const v = storeState.variants.find((x) => x.id === varId);
+          if (v) {
+            const oldQty = Number(v.stock_qty || 0);
+            const oldAvg = Number(v.moving_avg_cost != null ? v.moving_avg_cost : (v.cost_price || 0));
+            const addVal = Number((qty * unitCost).toFixed(3));
+            const newQty = oldQty + qty;
+            const newAvg = Number((((oldQty * oldAvg) + addVal) / newQty).toFixed(4));
+            v.stock_qty = newQty;
+            v.moving_avg_cost = newAvg;
+            v.cost_price = Number(newAvg.toFixed(3));
+            storeState.stockMovements.unshift({
+              id: 'sm_' + Date.now(),
+              variant_id: v.id,
+              movement_type: 'OPENING_BALANCE',
+              qty_delta: qty,
+              balance_after: newQty,
+              unit_cost: unitCost,
+              total_cost: addVal,
+              avg_cost_after: newAvg,
+              note: 'بضاعة أول المدة (IAS 2)',
+              created_at: new Date().toISOString()
+            });
+          }
+        }
+
+        storeState.auditLogs.unshift({
+          action: 'OPENING_BALANCE',
+          reason: `قيد أول المدة: صندوق ${fmt(cash)} + مصرف ${fmt(bank)} + مخزون ${qty} قطعة`,
+          created_at: new Date().toISOString()
+        });
+        persist();
+        toast('✓ تم ترحيل قيد الأرصدة الافتتاحية وبضاعة أول المدة');
+        renderAll();
+      }));
+    }
+
+    if (uiState.tab === 'inventory') {
+      document.querySelectorAll('[data-isub]').forEach((b) => {
+        b.addEventListener('click', () => { uiState.inventorySub = b.dataset.isub; renderAll(); });
+      });
+
+      const scFilter = document.getElementById('scFilterSel');
+      if (scFilter) scFilter.addEventListener('change', () => {
+        uiState.stockCardVariantId = scFilter.value;
+        renderAll();
+      });
+
+      const cntSel = document.getElementById('cntVarSel');
+      if (cntSel) cntSel.addEventListener('change', () => {
+        uiState.countVariantId = cntSel.value;
+        renderAll();
+      });
+
+      const postAdjBtn = document.getElementById('postAdjBtn');
+      if (postAdjBtn) postAdjBtn.addEventListener('click', () => _guard().withButtonLock(postAdjBtn, async () => {
+        const varId = document.getElementById('cntVarSel').value;
+        const counted = parseInt(document.getElementById('cntQtyInp').value, 10);
+        const reason = (document.getElementById('cntReasonInp').value || '').trim();
+        const v = storeState.variants.find((x) => x.id === varId);
+        if (!v || isNaN(counted) || counted < 0) return toast('أدخل كمية جرد صالحة');
+        const delta = counted - Number(v.stock_qty || 0);
+        if (delta === 0) return toast('لا يوجد فرق بين الرصيد الدفتري والجرد الفعلي');
+
+        const avg = Number(v.moving_avg_cost != null ? v.moving_avg_cost : (v.cost_price || 0));
+        const absCost = Number((Math.abs(delta) * avg).toFixed(3));
+        let adjNum = nextLocalSeq(storeState.inventoryAdjustments, 'ADJ');
+
+        if (uiState.authMode === 'cloud') {
+          if (!Supabase || !isUuid(uiState.restaurantId) || !isUuid(varId)) {
+            return toast('⚠ تعذر ترحيل تسوية الجرد سحابياً: الصنف غير متزامن سحابياً (UUID)');
+          }
+          const adjScope = 'adj:' + varId + ':' + counted;
+          try {
+            const rpcRes = await Supabase.postInventoryAdjustment({
+              restaurant_id: uiState.restaurantId,
+              variant_id: varId,
+              counted_qty: counted,
+              adjustment_date: todayIso(),
+              reason,
+              idempotency_key: _guard().getActionIdempotencyKey(adjScope, 'ui-adj')
+            });
+            _guard().clearActionIdempotencyKey(adjScope);
+            if (rpcRes && rpcRes.adjustment_number) adjNum = rpcRes.adjustment_number;
+          } catch (err) {
+            return toast('⚠ ' + (err.message || 'تعذر ترحيل تسوية الجرد سحابياً'));
+          }
+        }
+
+        const sysQty = Number(v.stock_qty || 0);
+        v.stock_qty = counted;
+        storeState.inventoryAdjustments.unshift({
+          id: 'adj_' + Date.now(),
+          adjustment_number: adjNum,
+          adjustment_date: todayIso(),
+          variant_id: v.id,
+          sku: v.sku,
+          system_qty: sysQty,
+          counted_qty: counted,
+          qty_delta: delta,
+          unit_cost: avg,
+          total_cost: absCost,
+          reason: reason || (delta < 0 ? 'عجز جرد فعلي' : 'فائض جرد فعلي')
+        });
+
+        storeState.stockMovements.unshift({
+          id: 'sm_' + Date.now(),
+          variant_id: v.id,
+          movement_type: 'ADJUSTMENT',
+          qty_delta: delta,
+          balance_after: counted,
+          unit_cost: avg,
+          total_cost: delta < 0 ? -absCost : absCost,
+          avg_cost_after: avg,
+          note: `تسوية جرد ${adjNum}${reason ? ' — ' + reason : ''}`,
+          created_at: new Date().toISOString()
+        });
+
+        storeState.auditLogs.unshift({
+          action: 'INVENTORY_ADJUSTMENT',
+          reason: `تسوية جرد ${adjNum} للصنف ${v.sku}: ${sysQty} ← ${counted} (${delta > 0 ? '+' : ''}${delta})`,
+          created_at: new Date().toISOString()
+        });
+
+        persist();
+        toast(`✓ تم اعتماد تسوية الجرد ${adjNum} (${delta > 0 ? 'فائض +' : 'عجز '}${delta})`);
+        renderAll();
+      }));
+    }
+
+    const postPurRetBtn = document.getElementById('postPurRetBtn');
+    if (postPurRetBtn) {
+      postPurRetBtn.addEventListener('click', () => _guard().withButtonLock(postPurRetBtn, async () => {
+        const supId = document.getElementById('prSupSel').value;
+        const varId = document.getElementById('prVarSel').value;
+        const qty = Number(document.getElementById('prQtyInp').value || 0);
+        const unitCost = Number(document.getElementById('prCostInp').value || 0);
+        const refundMethod = document.getElementById('prMethodSel').value || 'credit';
+        const retDate = document.getElementById('prDateInp').value || todayIso();
+        const reason = (document.getElementById('prReasonInp').value || '').trim() || 'مردود مشتريات';
+        const sup = storeState.suppliers.find((s) => s.id === supId);
+        const v = storeState.variants.find((x) => x.id === varId);
+        if (!sup || !v || qty <= 0) return toast('تحقق من المورد والصنف والكمية');
+        if (qty > Number(v.stock_qty || 0)) return toast('الكمية المرتجعة تتجاوز الرصيد المتاح في المخزون');
+
+        const totalAmt = Number((qty * unitCost).toFixed(3));
+        let retNum = nextLocalSeq(storeState.purchaseInvoices, 'PRET');
+
+        if (uiState.authMode === 'cloud' && Supabase) {
+          if (!isUuid(uiState.restaurantId) || !isUuid(supId) || !isUuid(varId)) {
+            return toast('⚠ في الوضع السحابي يجب اختيار مورد وصنف مسجلين في Supabase');
+          }
+          const pretScope = 'pret:' + supId + ':' + varId + ':' + qty;
+          try {
+            const rpcRes = await Supabase.postPurchaseReturn({
+              restaurant_id: uiState.restaurantId,
+              supplier_id: supId,
+              return_date: retDate,
+              refund_method: refundMethod,
+              lines: [{ variant_id: varId, qty, unit_cost: unitCost }],
+              reason,
+              idempotency_key: _guard().getActionIdempotencyKey(pretScope, 'ui-pret')
+            });
+            _guard().clearActionIdempotencyKey(pretScope);
+            if (rpcRes && rpcRes.invoice_number) retNum = rpcRes.invoice_number;
+          } catch (err) {
+            return toast('⚠ ' + (err.message || 'تعذر ترحيل مردود المشتريات سحابياً'));
+          }
+        }
+
+        v.stock_qty = Math.max(0, Number(v.stock_qty || 0) - qty);
+        if (refundMethod === 'credit') {
+          sup.balance = Math.max(0, Number((Number(sup.balance || 0) - totalAmt).toFixed(3)));
+        }
+        storeState.purchaseInvoices.unshift({
+          id: 'pret_' + Date.now(),
+          invoice_number: retNum,
+          invoice_type: 'purchase_return',
+          supplier_id: sup.id,
+          supplier_name: sup.name,
+          invoice_date: retDate,
+          payment_method: refundMethod,
+          total_amount: -totalAmt,
+          notes: reason
+        });
+        storeState.stockMovements.unshift({
+          id: 'sm_' + Date.now(),
+          variant_id: v.id,
+          movement_type: 'PURCHASE_RETURN',
+          qty_delta: -qty,
+          balance_after: v.stock_qty,
+          unit_cost: unitCost,
+          total_cost: -totalAmt,
+          note: `مردود مشتريات ${retNum} (${sup.name})`,
+          created_at: new Date().toISOString()
+        });
+        persist();
+        toast(`✓ تم ترحيل مردود المشتريات ${retNum} بقيمة ${fmt(totalAmt)} د.ل`);
+        renderAll();
+      }));
+    }
+  }
+
+  return {
+    MOVE_LABELS,
+    PAY_LABELS,
+    ensureErpState,
+    renderPurchases,
+    renderInventory,
+    bindEvents
+  };
+});
