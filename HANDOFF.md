@@ -1,3 +1,28 @@
+# Orbit Boutique Women — v8.0.0 P2 Handoff (STOP-Gate Reached)
+
+- **Active Track:** `v8.0.0-accounting-erp`
+- **Completed:** `P0` (`v8.0.0-P0-baseline`), `P1` (`v8.0.0-P1-treasuries`), `P2` (`v8.0.0-P2-landed-costs`)
+- **Next Phase:** `P3` — `supabase/migrations/042_v80_p3_pos_split_delivery_ar_shifts.sql` + `tests/test_v80_p3_pos_shifts.sh`
+- **Master Plan:** `REMEDIATION_PLAN_v8_0.md`
+- **Git Branch:** `feat/v8.0.0-accounting-erp` (merged from `feat/v8.0-p2-landed-costs` via `--no-ff`, last tag: `v8.0.0-P2-landed-costs`, rollback baseline: `v7.8.0-pre-v8-accounting`)
+- **Delivered in P2 (`supabase/migrations/041_v80_p2_landed_costs_and_supplier_advances.sql`):**
+  - Dynamic zero-hardcoding payment resolution (`_resolve_purchase_payment_channel`) wired to `treasuries` & `payment_methods` with 100% backwards compatibility for `'cash'`/`'bank'`/`'credit'`.
+  - Post-invoice landed costs (`purchase_landed_costs`, `purchase_landed_cost_lines`, `post_purchase_landed_cost`) with exact **IAS 2.11 / IAS 2.34 partial-sale split** (`DR 1200 INVENTORY` for remaining batch units + `DR 5100 COGS` for already-sold units, `moving_avg_cost` update, `LANDED_COST_ADJ` audit movement).
+  - Supplier advances subledger (`supplier_advances`, `supplier_advance_applications`, `record_supplier_advance`, `apply_supplier_advance`, plus automatic FIFO advance application inside `post_purchase_invoice`) tracking GL `1150`.
+  - Trade discount (`post_purchase_invoice.p_discount_amount` reducing `1200 INVENTORY`) vs. Cash early-settlement discount (`record_supplier_payment.p_cash_discount` posting `CR 4300 PURCHASE_CASH_DISCOUNT` without altering inventory cost).
+  - Mixed/split payments (`purchase_invoice_payments`, `p_payment_splits`) on both `post_purchase_invoice` and `record_supplier_payment`.
+  - Full FK indexing, immutability triggers, `reverse_journal_entry` subledger guards, `idempotency_key` replay protection, and `PUBLIC`/`anon` privilege revocation.
+- **Verification (100% PASS on PG 15):**
+  - `tests/test_v80_p2_purchases_ias2.sh` (PASS: `041` idempotent, `TB_diff=0.000`, `Inv=3190.000` diff `0.000`, `Adv=0.000` diff `0.000`, `AP=60.000` diff `0.000`, `4300=50.000`, `5100=1170.000`, `1124=3580.000`, RBAC & immutability verified)
+  - `tests/test_v80_p1_treasuries.sh` (PASS)
+  - `tests/audit_static_and_syntax.sh` (5/5 PASS)
+  - `tests/test_contract_drift.py` (0 drifts, 38/38 RPCs, 30/30 selects, 43 migrations)
+  - `tests/test_pg15_full_erp.sh` (100% PASS)
+  - `tests/test_v77_p0_regression.sh` & `tests/test_v77_p1_regression.sh` (100% PASS)
+  - `tests/test_v78_p4_ui_and_csp.sh` (7/7 PASS)
+
+---
+
 # Orbit Boutique Women — v8.0.0 P1 Handoff (STOP-Gate Reached)
 
 - **Active Track:** `v8.0.0-accounting-erp`

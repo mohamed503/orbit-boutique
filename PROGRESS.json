@@ -1,11 +1,11 @@
 {
   "project": "orbit_boutique_women",
   "active_track": "v8.0.0-accounting-erp",
-  "current_phase": "P1_COMPLETED",
-  "next_task": "P2_PURCHASES_LANDED_COSTS_AND_ADVANCES",
+  "current_phase": "P2_COMPLETED",
+  "next_task": "P3_POS_SPLIT_PAYMENTS_DELIVERY_AR_SHIFTS",
   "execution_mode": "single-step-with-stop-gate",
   "phase_delivery_policy": "package-full-zip-at-every-phase-end",
-  "last_tag": "v8.0.0-P1-treasuries",
+  "last_tag": "v8.0.0-P2-landed-costs",
   "baseline_tag": "v7.8.0-pre-v8-accounting",
   "updated_at": "2026-12-09",
   "audit_report": "AUDIT_REPORT_v4.0.0.md",
@@ -52,7 +52,8 @@
     "supabase/migrations/037_v77_p1_rls_locks_and_cod.sql",
     "supabase/migrations/038_v77_p2_ops_and_defense_in_depth.sql",
     "supabase/migrations/039_v78_ai_copilot_foundation.sql",
-    "supabase/migrations/040_v80_p1_treasuries_and_payment_methods.sql"
+    "supabase/migrations/040_v80_p1_treasuries_and_payment_methods.sql",
+    "supabase/migrations/041_v80_p2_landed_costs_and_supplier_advances.sql"
   ],
   "completed_tracks": {
     "v3.0.0-production-ready": {
@@ -703,8 +704,12 @@
     },
     "P2": {
       "title": "Purchases, Post-Invoice Landed Costs (IAS 2.11) & Supplier Advances",
-      "status": "pending",
-      "migration": "supabase/migrations/041_v80_p2_landed_costs_and_supplier_advances.sql"
+      "status": "completed",
+      "branch": "feat/v8.0-p2-landed-costs",
+      "stop_gate_tag": "v8.0.0-P2-landed-costs",
+      "migration": "supabase/migrations/041_v80_p2_landed_costs_and_supplier_advances.sql",
+      "test_suite": "tests/test_v80_p2_purchases_ias2.sh",
+      "verification": "test_v80_p2_purchases_ias2.sh (PASS: 041 idempotent, Trade vs Cash Discount 4300=50.000, IAS 2.11 Partial-Sale cap=240.000/cogs=60.000 & 100%-Sold cap=40.000/cogs=20.000, Supplier Advances 1150=0.000, Mixed Splits, TB_diff=0.000, Inv_diff=0.000, Adv_diff=0.000, AP_diff=0.000, RBAC+Immutability), test_v80_p1_treasuries.sh (PASS), audit_static_and_syntax.sh (5/5), test_contract_drift.py (0 drifts, 38/38 RPCs, 30/30 selects, 43 migrations), test_pg15_full_erp.sh (100%), test_v77_p0/p1 (100%), test_v78_p4 (7/7)."
     },
     "P3": {
       "title": "POS Split Payments, Flexible Delivery Fees, AR Aging & Cashier Shifts (Z-Report)",
