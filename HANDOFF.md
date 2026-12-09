@@ -1,3 +1,51 @@
+# Orbit Boutique Women — v8.2.0 Final Release Handoff (STOP-Gate Reached)
+
+- **Active Release Track:** `v8.1.0-libya-fb-growth` (Facebook-First Libya Growth Roadmap — All 4 Phases Complete)
+- **Completed Phase:** `v8.2-P2` (Final Phase) — RFM Customer Intelligence, Market Basket Analysis & SEO/GEO Readiness
+- **Active Branch:** `feat/v8.1.0-libya-fb-growth` (merged `--no-ff` from `feat/v8.2-p2-rfm-seo-geo`)
+- **Final Release Tag:** `v8.2.0-release`
+- **Previous STOP-Gate Tag:** `v8.2.0-P1-meta-capi-catalog`
+- **Immutable Accounting Core Tag:** `v8.0.0-accounting-erp-release`
+- **Currency & Timezone:** `LYD` 3dp (`0.000`, `NUMERIC(15,3)`) · `Africa/Tripoli` (`UTC+2`)
+- **Immutable SQL Baseline (`core.sql`, `store.sql`, `001`–`047`):** **0 files modified**
+- **Release Status:** **COMPLETE — Ready for Production Deployment**
+
+## v8.2-P2 Deliverables
+1. **`supabase/migrations/048_v82_p2_rfm_basket_and_seo_geo.sql`** (Append-only, 100% idempotent, zero accounting ledger writes)
+   - Created `public.store_policies` (PK `restaurant_id`, RLS enabled, `owner`/`manager` SELECT policy, `REVOKE ALL` from `PUBLIC`/`anon`).
+   - Added composite index `idx_orders_rfm_status_created` + 17 non-partial FK indexes (`idx_v82_*`) achieving **0 unindexed FKs** across the entire `public` schema.
+   - Added 6 RPCs:
+     - `get_customer_rfm_segments` (`owner`/`manager` only; `NTILE(5)` with `<5` customer fallback, joins GL `1140` AR & GL `2125` `customer_wallets` balances, includes `_libyan_phone_sha256`).
+     - `export_rfm_meta_audience_csv` (`owner`/`manager` only; returns SHA-256 hashed Libyan `218` phones & segment/monetary metadata with zero raw phone leakage).
+     - `get_market_basket_pairs` (`owner`/`manager` only; self-join on `order_items` via `COALESCE(pv.product_id, oi.dish_id)` computing support, confidence, lift, and suggested `-10%` LYD 3dp bundle price).
+     - `upsert_store_policies_and_seo` (`owner`/`manager` only; manages store SEO title/description, city, canonical URL, WhatsApp contact, shipping/return/privacy/COD policies, and `llms_txt_enabled`/`json_ld_enabled` flags).
+     - `get_public_store_seo_and_policies` (`anon, authenticated`; read-only with Libya defaults and zero cost leakage).
+     - `get_llms_txt_payload` (`anon, authenticated`; read-only catalog & policies JSON for `/llms.txt` with zero `cost_price`/`moving_avg_cost` exposure).
+2. **Edge Function & Static GEO File (`supabase/functions/llms-txt/index.ts`, `/llms.txt`)**
+   - Deno Edge Function serving `text/markdown; charset=utf-8` via `get_llms_txt_payload` with exported `formatLlmsTxt` helper and zero cost leakage, plus root static `/llms.txt` fallback for Cloudflare Pages / static hosting.
+3. **Storefront SEO/GEO & Policies Modal (`index.html`, `js/storefront-app.js`, `js/supabase-client.js`)**
+   - Added Open Graph & Arabic/Libyan boutique SEO meta tags, `#openPoliciesBtn`, and `#policyOverlay` modal displaying shipping, return/exchange, privacy, and COD policies.
+   - Implemented CSP-safe dynamic `schema.org` `ClothingStore` and `Product`/`Offer` JSON-LD injection via `document.createElement('script')` (`type="application/ld+json"`) with zero inline `<script>`, zero inline event handlers, zero external CDNs, and zero `cost_price`/`moving_avg_cost` exposure.
+4. **Admin RFM, Market Basket & SEO/GEO Cards (`js/admin-app.js`, `js/supabase-client.js`)**
+   - Added 6 RPC wrappers (`getCustomerRfmSegments`, `exportRfmMetaAudienceCsv`, `getMarketBasketPairs`, `upsertStorePoliciesAndSeo`, `getPublicStoreSeoAndPolicies`, `getLlmsTxtPayload`) + `getLlmsTxtUrl` helper.
+   - Added `#v82RfmCard` (segment filter, RFM/AR/Wallet table, Meta Custom Audience SHA-256 CSV export with formula-injection neutralization), `#v82BasketCard` (co-occurrence pairs, lift, suggested bundle price), and `#v82SeoGeoCard` (SEO/GEO & policies editor + `/llms.txt` URL copy) inside the Marketing tab, strictly restricted to `owner`/`manager` (`CASHIER_ALLOWED_TABS = ['orders', 'returns', 'shipping']` preserved verbatim).
+5. **Tests (`tests/test_v82_p2_rfm_seo_geo.sh`, `tests/test_pg15_full_erp.sh`)**
+   - Dedicated 7-gate `v8.2-P2` verification suite covering static/CSP/Zero-CDN/Zero-Cost/RBAC/0-Touch SQL, Node.js JSON-LD/`llms.txt`/RFM CSV unit tests, 50-file SQL chain + `048` idempotency + 0 unindexed FKs, live PG 15 E2E (RBAC, 6-customer `NTILE(5)` RFM + AR/Wallet + SHA-256, Market Basket `co=4` & `315.000 LYD` bundle, `anon` SEO/GEO + `/llms.txt` zero cost leak), and 12/12 exact `0.000` reconciliation.
+
+## v8.2.0-release Verification Gate (100% PASS)
+- `tests/test_v82_p2_rfm_seo_geo.sh`: **7/7 PASS**
+- `tests/audit_static_and_syntax.sh`: **5/5 PASS** (`12/12` JS valid, `0` external CDNs, `0` inline scripts/handlers, `0` cost leak, `0` Telegram traces)
+- `python3 tests/test_contract_drift.py`: **PASS — 0 contract drifts** (`85/85` RPCs, `39/39` selects, `76` anon & `283` staff columns across `50` SQL migrations on live PG 15)
+- `tests/test_v82_p1_meta_capi_catalog.sh`: **7/7 PASS**
+- `tests/test_v81_p2_waitlist_carts.sh`: **7/7 PASS**
+- `tests/test_v81_p1_ops_cod_risk.sh`: **7/7 PASS**
+- `tests/test_v80_p6_ui_and_contract.sh`: **8/8 PASS**
+- `tests/test_v78_p4_ui_and_csp.sh`: **7/7 PASS**
+- `tests/test_v80_p5_reconciliation_000.sh`: **100% PASS** (`12/12` Exact `0.000`)
+- `tests/test_pg15_full_erp.sh`: **100% PASS** (`50/50` SQL files + `040..048` idempotent re-runs)
+
+---
+
 # Orbit Boutique Women — v8.2.0 P1 Handoff (STOP-Gate Reached)
 
 - **Active Release Track:** `v8.1.0-libya-fb-growth` (Facebook-First Libya Growth Roadmap)

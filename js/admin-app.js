@@ -1510,6 +1510,38 @@
     return '\uFEFF' + lines.join('\r\n') + '\r\n';
   }
 
+  function formatRfmAudienceCsv(rows) {
+    const sanitize = (v) => {
+      let s = String(v == null ? '' : v);
+      if (/^[=+\-@\t\r]/.test(s) && !/^-\d+(\.\d+)?$/.test(s)) s = "'" + s;
+      if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+      return s;
+    };
+    const cols = ['phone', 'country', 'segment', 'rfm_code', 'value_lyd', 'orders_count', 'recency_days'];
+    const lines = [cols.join(',')];
+    (Array.isArray(rows) ? rows : []).forEach((r) => {
+      lines.push([
+        sanitize(r.phone_sha256 || ''),
+        sanitize(r.country || 'LY'),
+        sanitize(r.segment || ''),
+        sanitize(r.rfm_code || ''),
+        sanitize(Number(r.value_lyd || 0).toFixed(3)),
+        sanitize(Number(r.orders_count || 0)),
+        sanitize(Number(r.recency_days || 0))
+      ].join(','));
+    });
+    return '\uFEFF' + lines.join('\r\n') + '\r\n';
+  }
+
+  const V82_RFM_SEGMENTS = {
+    champions: { label: 'الأبطال (Champions)', tone: 'ok' },
+    loyal: { label: 'وفيات (Loyal)', tone: 'accent' },
+    potential: { label: 'واعدات (Potential)', tone: 'muted' },
+    new_customers: { label: 'جدد (New)', tone: 'accent' },
+    at_risk: { label: 'معرضات للفقدان (At-Risk)', tone: 'warn' },
+    dormant: { label: 'خاملات (Dormant)', tone: 'danger' }
+  };
+
   window.OrbitAdminOpsV81 = {
       parseMessengerOrderText,
       getCodRiskBadgeMeta,
@@ -2725,6 +2757,109 @@
       <div class="card stack" id="v82FunnelCard">
         <strong>قمع تحويل المنتجات (آخر 30 يوماً — تجميع يومي)</strong>
         <div id="v82FunnelTableWrap" class="table-wrap" style="font-size:12.5px; color:var(--muted)">جاري تحميل قمع تحويل المنتجات...</div>
+      </div>
+
+      <div class="card stack" id="v82RfmCard">
+        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+          <div>
+            <strong>ذكاء العملاء (RFM 1–5) وجمهور ميتا المشفّر (Custom / Lookalike)</strong>
+            <div style="font-size:11.5px; color:var(--muted); margin-top:2px;">تصنيف تلقائي (الأبطال، الوفيات، الجدد، معرضات للفقدان، الخاملات) مربوط بذمم العملاء (1140) والمحفظة (2125) — للمالك والمدير فقط.</div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <select id="v82RfmSegFilter" class="inp" style="min-width:170px; min-height:38px;">
+              <option value="all">كل الشرائح (All)</option>
+              <option value="champions">الأبطال (Champions)</option>
+              <option value="loyal">وفيات (Loyal)</option>
+              <option value="new_customers">جدد (New)</option>
+              <option value="at_risk">معرضات للفقدان (At-Risk)</option>
+              <option value="dormant">خاملات (Dormant)</option>
+              <option value="potential">واعدات (Potential)</option>
+            </select>
+            <button type="button" id="v82RefreshRfmBtn" class="btn-ghost btn-sm" style="min-height:38px">تحديث RFM</button>
+            <button type="button" id="v82ExportRfmCsvBtn" class="btn-accent btn-sm" style="min-height:38px">تصدير جمهور ميتا (SHA-256 CSV)</button>
+          </div>
+        </div>
+        <div id="v82RfmSummaryWrap" class="grid-4" style="font-size:12px;"></div>
+        <div id="v82RfmTableWrap" class="table-wrap" style="font-size:12.5px; color:var(--muted)">جاري تحميل تحليل RFM...</div>
+      </div>
+
+      <div class="card stack" id="v82BasketCard">
+        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+          <div>
+            <strong>تحليل سلة المشتريات المرتبطة (Market Basket — اقتراح الباقات Bundles)</strong>
+            <div style="font-size:11.5px; color:var(--muted); margin-top:2px;">يكتشف أزواج القطع التي تشتريها العميلات معاً مع نسبة الثقة ومعامل الرفع (Lift) وسعر الباقة المقترح (-10%).</div>
+          </div>
+          <button type="button" id="v82RefreshBasketBtn" class="btn-ghost btn-sm" style="min-height:38px">تحديث السلة المرتبطة</button>
+        </div>
+        <div id="v82BasketTableWrap" class="table-wrap" style="font-size:12.5px; color:var(--muted)">جاري تحميل تحليل سلة المشتريات...</div>
+      </div>
+
+      <div class="card stack" id="v82SeoGeoCard">
+        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+          <div>
+            <strong>جاهزية SEO / GEO (schema.org JSON-LD وملف /llms.txt وسياسات ليبيا)</strong>
+            <div style="font-size:11.5px; color:var(--muted); margin-top:2px;">تهيئة بيانات المتجر المهيكلة لمحركات البحث والذكاء الاصطناعي بدون أي تسريب لتكلفة الشراء أو بيانات العملاء.</div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="v82FillLibyaPoliciesBtn" class="btn-ghost btn-sm" style="min-height:38px">تعبئة قوالب ليبيا</button>
+            <button type="button" id="v82CopyLlmsUrlBtn" class="btn-ghost btn-sm" style="min-height:38px">نسخ رابط /llms.txt</button>
+          </div>
+        </div>
+        <div class="grid-4">
+          <div>
+            <label class="field-label">الشعار التعريفي للمتجر (Tagline)</label>
+            <input id="v82SeoTagline" class="inp" placeholder="أزياء نسائية وعبايات فاخرة في ليبيا" />
+          </div>
+          <div>
+            <label class="field-label">المدينة الرئيسية</label>
+            <input id="v82SeoCity" class="inp" placeholder="طرابلس" />
+          </div>
+          <div>
+            <label class="field-label">الرابط الرسمي (Canonical URL)</label>
+            <input id="v82SeoCanonical" class="inp mono" dir="ltr" placeholder="https://orbit-boutique.pages.dev" />
+          </div>
+          <div>
+            <label class="field-label">واتساب خدمة العميلات العام</label>
+            <input id="v82SeoWhatsapp" class="inp mono" dir="ltr" placeholder="0910000000" />
+          </div>
+        </div>
+        <div>
+          <label class="field-label">الوصف التعريفي لمحركات البحث (Meta Description)</label>
+          <input id="v82SeoMetaDesc" class="inp" placeholder="تسوقي أحدث العبايات والأزياء النسائية الفاخرة مع توصيل سريع داخل ليبيا والدفع عند الاستلام." />
+        </div>
+        <div class="grid-2">
+          <div>
+            <label class="field-label">سياسة التوصيل في ليبيا</label>
+            <textarea id="v82PolDelivery" class="inp" rows="3" placeholder="التوصيل داخل طرابلس خلال 24 ساعة..."></textarea>
+          </div>
+          <div>
+            <label class="field-label">سياسة الاستبدال والاسترجاع</label>
+            <textarea id="v82PolReturn" class="inp" rows="3" placeholder="الاستبدال خلال 48 ساعة..."></textarea>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div>
+            <label class="field-label">سياسة الخصوصية</label>
+            <textarea id="v82PolPrivacy" class="inp" rows="2" placeholder="تُستخدم بيانات التواصل للتوصيل فقط..."></textarea>
+          </div>
+          <div>
+            <label class="field-label">ملخص طرق الدفع وملاحظات /llms.txt</label>
+            <textarea id="v82PolPayment" class="inp" rows="2" placeholder="الدفع عند الاستلام (نقداً) أو عربون عبر المحافظ المحلية"></textarea>
+          </div>
+        </div>
+        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+          <div style="display:flex; gap:14px; flex-wrap:wrap; font-size:12.5px;">
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" id="v82LlmsEnabledChk" checked />
+              <span>تفعيل ملف /llms.txt للذكاء الاصطناعي (GEO)</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" id="v82JsonLdEnabledChk" checked />
+              <span>تفعيل بيانات schema.org JSON-LD للمتجر والمنتجات</span>
+            </label>
+          </div>
+          <button type="button" id="v82SaveSeoPoliciesBtn" class="btn-accent btn-sm" style="min-height:40px">حفظ إعدادات SEO والسياسات</button>
+        </div>
       </div>
       ` : ''}
     `;
@@ -4866,6 +5001,251 @@
           renderAll();
         });
       });
+      if (!isCashierRole()) {
+        const rid = isCloudStaff() ? (DB.getCloudRestaurantId ? DB.getCloudRestaurantId() : null) : null;
+        let cachedRfmCustomers = [];
+
+        const renderRfmTable = (segFilter) => {
+          const wrap = document.getElementById('v82RfmTableWrap');
+          if (!wrap) return;
+          const rows = (segFilter && segFilter !== 'all')
+            ? cachedRfmCustomers.filter((c) => c.segment === segFilter)
+            : cachedRfmCustomers;
+          if (!rows.length) {
+            wrap.innerHTML = '<div style="padding:10px; color:var(--muted);">لا توجد بيانات عميلات مطابقة لهذه الشريحة بعد.</div>';
+            return;
+          }
+          wrap.innerHTML = `
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th>العميلة</th>
+                  <th>الهاتف</th>
+                  <th>الشريحة</th>
+                  <th>RFM</th>
+                  <th>الطلبات</th>
+                  <th>الإنفاق (د.ل)</th>
+                  <th>ذمم (1140)</th>
+                  <th>المحفظة (2125)</th>
+                  <th>تواصل</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows.map((c) => {
+                  const meta = V82_RFM_SEGMENTS[c.segment] || { label: c.segment, tone: 'muted' };
+                  const waMsg = `مرحباً ${c.customer_name || ''}، يسعدنا تواصلكِ مع أوربت بوتيك النسائي.`;
+                  const waUrl = buildLibyanWhatsAppUrl(c.phone, waMsg);
+                  return `<tr>
+                    <td><strong>${esc(c.customer_name || 'عميلة')}</strong>${c.last_city ? `<div style="font-size:11px; color:var(--muted)">${esc(c.last_city)}</div>` : ''}</td>
+                    <td class="mono" dir="ltr">${esc(c.phone || '')}</td>
+                    <td><span class="pill">${esc(meta.label)}</span></td>
+                    <td class="mono">${esc(c.rfm_code || '')}</td>
+                    <td class="mono">${Number(c.frequency || 0)}</td>
+                    <td class="mono">${fmt(c.monetary_lyd || 0)}</td>
+                    <td class="mono">${fmt(c.ar_balance_lyd || 0)}</td>
+                    <td class="mono">${fmt(c.wallet_balance_lyd || 0)}</td>
+                    <td>${waUrl ? `<a class="btn-ghost btn-sm" href="${esc(waUrl)}" target="_blank" rel="noopener noreferrer">واتساب</a>` : '—'}</td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>`;
+        };
+
+        const loadV82Rfm = async () => {
+          const sumWrap = document.getElementById('v82RfmSummaryWrap');
+          const tblWrap = document.getElementById('v82RfmTableWrap');
+          if (!rid || typeof Supabase.getCustomerRfmSegments !== 'function') {
+            if (tblWrap) tblWrap.innerHTML = '<div style="padding:10px; color:var(--muted);">يتطلب تحليل RFM السحابي اتصال Supabase بحساب المالك أو المدير.</div>';
+            return;
+          }
+          try {
+            const res = await Supabase.getCustomerRfmSegments(rid, 365, 200);
+            if (!res || !res.ok) throw new Error((res && res.error) || 'تعذر تحميل RFM');
+            cachedRfmCustomers = Array.isArray(res.customers) ? res.customers : [];
+            const summary = res.segment_summary || {};
+            if (sumWrap) {
+              const keys = ['champions', 'loyal', 'new_customers', 'at_risk'];
+              sumWrap.innerHTML = keys.map((k) => {
+                const m = V82_RFM_SEGMENTS[k];
+                const d = summary[k] || { count: 0, monetary_lyd: 0 };
+                return `<div class="s2" style="padding:10px; border-radius:10px;">
+                  <div style="color:var(--muted); font-size:11px;">${esc(m.label)}</div>
+                  <div class="mono" style="font-size:16px; font-weight:700; margin-top:2px;">${Number(d.count || 0)} عميلة</div>
+                  <div class="mono" style="font-size:11.5px; color:var(--accent);">${fmt(d.monetary_lyd || 0)} د.ل</div>
+                </div>`;
+              }).join('');
+            }
+            const segSel = document.getElementById('v82RfmSegFilter');
+            renderRfmTable(segSel ? segSel.value : 'all');
+          } catch (err) {
+            if (tblWrap) tblWrap.innerHTML = `<div style="padding:10px; color:var(--danger);">⚠ ${esc(err.message || 'تعذر تحميل RFM')}</div>`;
+          }
+        };
+
+        const loadV82Basket = async () => {
+          const wrap = document.getElementById('v82BasketTableWrap');
+          if (!wrap) return;
+          if (!rid || typeof Supabase.getMarketBasketPairs !== 'function') {
+            wrap.innerHTML = '<div style="padding:10px; color:var(--muted);">يتطلب تحليل سلة المشتريات اتصال Supabase بحساب المالك أو المدير.</div>';
+            return;
+          }
+          try {
+            const res = await Supabase.getMarketBasketPairs(rid, 180, 1, 20);
+            const pairs = (res && Array.isArray(res.pairs)) ? res.pairs : [];
+            if (!pairs.length) {
+              wrap.innerHTML = '<div style="padding:10px; color:var(--muted);">لا توجد أزواج منتجات مشتراة معاً بعد.</div>';
+              return;
+            }
+            wrap.innerHTML = `
+              <table class="tbl">
+                <thead>
+                  <tr>
+                    <th>المنتج الأول</th>
+                    <th>المنتج الثاني</th>
+                    <th>مرات الشراء معاً</th>
+                    <th>الدعم %</th>
+                    <th>الثقة (أ←ب)</th>
+                    <th>الرفع (Lift)</th>
+                    <th>السعر المجمع</th>
+                    <th>باقة مقترحة (-10%)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${pairs.map((pr) => `<tr>
+                    <td>${esc(pr.product_a_name)}</td>
+                    <td>${esc(pr.product_b_name)}</td>
+                    <td class="mono">${Number(pr.co_occurrences || 0)}</td>
+                    <td class="mono">${Number(pr.support_pct || 0).toFixed(2)}%</td>
+                    <td class="mono">${Number(pr.confidence_a_to_b_pct || 0).toFixed(2)}%</td>
+                    <td class="mono">${Number(pr.lift || 0).toFixed(2)}x</td>
+                    <td class="mono">${fmt(pr.combined_price_lyd || 0)} د.ل</td>
+                    <td class="mono" style="color:var(--ok); font-weight:700;">${fmt(pr.suggested_bundle_price_lyd || 0)} د.ل</td>
+                  </tr>`).join('')}
+                </tbody>
+              </table>`;
+          } catch (err) {
+            wrap.innerHTML = `<div style="padding:10px; color:var(--danger);">⚠ ${esc(err.message || 'تعذر تحميل تحليل السلة')}</div>`;
+          }
+        };
+
+        const loadV82SeoPolicies = async () => {
+          if (!rid || typeof Supabase.getPublicStoreSeoAndPolicies !== 'function') return;
+          try {
+            const res = await Supabase.getPublicStoreSeoAndPolicies(rid);
+            if (!res || !res.ok) return;
+            const setVal = (id, v) => { const el = document.getElementById(id); if (el && v != null) el.value = String(v); };
+            setVal('v82SeoTagline', res.store_tagline || '');
+            setVal('v82SeoCity', res.store_city || 'طرابلس');
+            setVal('v82SeoCanonical', res.canonical_url || '');
+            setVal('v82SeoWhatsapp', res.whatsapp_public || '');
+            setVal('v82SeoMetaDesc', res.meta_description || '');
+            setVal('v82PolDelivery', res.delivery_policy || '');
+            setVal('v82PolReturn', res.return_exchange_policy || '');
+            setVal('v82PolPrivacy', res.privacy_policy || '');
+            setVal('v82PolPayment', res.payment_methods_summary || '');
+            const llmsChk = document.getElementById('v82LlmsEnabledChk');
+            const jldChk = document.getElementById('v82JsonLdEnabledChk');
+            if (llmsChk) llmsChk.checked = res.llms_enabled !== false;
+            if (jldChk) jldChk.checked = res.jsonld_enabled !== false;
+          } catch (err) { console.debug('[OrbitAdmin] SEO policy load:', err); }
+        };
+
+        const rfmSegSel = document.getElementById('v82RfmSegFilter');
+        if (rfmSegSel) rfmSegSel.addEventListener('change', () => renderRfmTable(rfmSegSel.value));
+
+        const refreshRfmBtn = document.getElementById('v82RefreshRfmBtn');
+        if (refreshRfmBtn) refreshRfmBtn.addEventListener('click', () => loadV82Rfm());
+
+        const exportRfmBtn = document.getElementById('v82ExportRfmCsvBtn');
+        if (exportRfmBtn) exportRfmBtn.addEventListener('click', async () => {
+          if (!rid || typeof Supabase.exportRfmMetaAudienceCsv !== 'function') {
+            toast('⚠ يتطلب تصدير جمهور ميتا اتصال Supabase');
+            return;
+          }
+          try {
+            const seg = (document.getElementById('v82RfmSegFilter') || {}).value || 'all';
+            const res = await Supabase.exportRfmMetaAudienceCsv(rid, seg, 365);
+            const rows = (res && Array.isArray(res.rows)) ? res.rows : [];
+            if (!rows.length) {
+              toast('لا توجد عميلات في هذه الشريحة للتصدير');
+              return;
+            }
+            const csvText = formatRfmAudienceCsv(rows);
+            const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `orbit_meta_rfm_${seg}_${new Date().toISOString().slice(0, 10)}.csv`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            toast(`✓ تم تصدير ${rows.length} سجل جمهور ميتا مشفّر (SHA-256)`);
+          } catch (err) {
+            toast('⚠ ' + (err.message || 'تعذر تصدير جمهور ميتا'));
+          }
+        });
+
+        const refreshBasketBtn = document.getElementById('v82RefreshBasketBtn');
+        if (refreshBasketBtn) refreshBasketBtn.addEventListener('click', () => loadV82Basket());
+
+        const fillLibyaBtn = document.getElementById('v82FillLibyaPoliciesBtn');
+        if (fillLibyaBtn) fillLibyaBtn.addEventListener('click', () => {
+          const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+          setVal('v82SeoTagline', 'أزياء نسائية وعبايات فاخرة في ليبيا');
+          setVal('v82SeoCity', 'طرابلس');
+          setVal('v82SeoMetaDesc', 'تسوقي أحدث العبايات والأزياء النسائية الفاخرة في ليبيا مع توصيل سريع والدفع عند الاستلام بالدينار الليبي.');
+          setVal('v82PolDelivery', 'التوصيل متاح داخل طرابلس خلال 24 ساعة، وإلى باقي المدن الليبية خلال 48–72 ساعة مع إمكانية الدفع عند الاستلام.');
+          setVal('v82PolReturn', 'يحق للعميلة الاستبدال خلال 48 ساعة من الاستلام بشرط بقاء القطعة بحالتها الأصلية ومع البطاقة، وتُضاف قيمة المرتجع كرصيد محفظة أو استبدال مقاس.');
+          setVal('v82PolPrivacy', 'تُستخدم بيانات الاسم ورقم الهاتف والعنوان حصراً لتأكيد الطلب وتوصيله داخل ليبيا ولا تتم مشاركتها مع أي أطراف غير مصرح لها.');
+          setVal('v82PolPayment', 'الدفع عند الاستلام (نقداً) أو عربون عبر المحافظ المحلية');
+          toast('✓ تم تعبئة قوالب السياسات الليبية الافتراضية');
+        });
+
+        const copyLlmsBtn = document.getElementById('v82CopyLlmsUrlBtn');
+        if (copyLlmsBtn) copyLlmsBtn.addEventListener('click', async () => {
+          const baseUrl = (document.getElementById('v82SeoCanonical') || {}).value || window.location.origin;
+          const url = (rid && typeof Supabase.getLlmsTxtUrl === 'function')
+            ? Supabase.getLlmsTxtUrl(rid, baseUrl)
+            : (String(baseUrl).replace(/\/+$/, '') + '/llms.txt');
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(url);
+          } catch (_cpErr) {}
+          toast('✓ تم نسخ رابط /llms.txt بنجاح');
+        });
+
+        const saveSeoBtn = document.getElementById('v82SaveSeoPoliciesBtn');
+        if (saveSeoBtn) saveSeoBtn.addEventListener('click', _guard().withButtonLock(saveSeoBtn, async () => {
+          if (!rid || typeof Supabase.upsertStorePoliciesAndSeo !== 'function') {
+            toast('⚠ يتطلب حفظ إعدادات SEO والسياسات اتصال Supabase');
+            return;
+          }
+          try {
+            const getV = (id) => String((document.getElementById(id) || {}).value || '').trim();
+            await Supabase.upsertStorePoliciesAndSeo({
+              restaurant_id: rid,
+              store_tagline: getV('v82SeoTagline'),
+              meta_description: getV('v82SeoMetaDesc'),
+              store_city: getV('v82SeoCity'),
+              canonical_url: getV('v82SeoCanonical'),
+              whatsapp_public: getV('v82SeoWhatsapp'),
+              delivery_policy: getV('v82PolDelivery'),
+              return_exchange_policy: getV('v82PolReturn'),
+              privacy_policy: getV('v82PolPrivacy'),
+              payment_methods_summary: getV('v82PolPayment'),
+              llms_enabled: Boolean((document.getElementById('v82LlmsEnabledChk') || {}).checked),
+              jsonld_enabled: Boolean((document.getElementById('v82JsonLdEnabledChk') || {}).checked)
+            });
+            toast('✓ تم حفظ إعدادات SEO/GEO وسياسات المتجر سحابياً');
+          } catch (err) {
+            toast('⚠ ' + (err.message || 'تعذر حفظ إعدادات SEO والسياسات'));
+          }
+        }));
+
+        loadV82Rfm();
+        loadV82Basket();
+        loadV82SeoPolicies();
+      }
     } else if (uiState.tab === 'appearance') {
       const readDraftAppearanceCfg = () => {
         const cfg = getStorefrontConfig();

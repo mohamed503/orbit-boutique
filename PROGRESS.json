@@ -1,11 +1,11 @@
 {
   "project": "orbit_boutique_women",
   "active_track": "v8.1.0-libya-fb-growth",
-  "current_phase": "P3_COMPLETED",
-  "next_task": "v8.2-P2: RFM Customer Intelligence, Market Basket & SEO/GEO Readiness (048)",
+  "current_phase": "P4_COMPLETED",
+  "next_task": "NONE — v8.2.0-release Final STOP-Gate Completed",
   "execution_mode": "single-step-with-stop-gate",
   "phase_delivery_policy": "package-full-zip-at-every-phase-end",
-  "last_tag": "v8.2.0-P1-meta-capi-catalog",
+  "last_tag": "v8.2.0-release",
   "baseline_tag": "v8.0.0-accounting-erp-release",
   "updated_at": "2026-12-09",
   "audit_report": "AUDIT_REPORT_v4.0.0.md",
@@ -59,7 +59,8 @@
     "supabase/migrations/044_v80_p5_exact_reconciliation_000.sql",
     "supabase/migrations/045_v81_p1_ops_cod_risk_and_tracking.sql",
     "supabase/migrations/046_v81_p2_waitlist_and_abandoned_carts.sql",
-    "supabase/migrations/047_v82_p1_meta_capi_catalog_and_campaigns.sql"
+    "supabase/migrations/047_v82_p1_meta_capi_catalog_and_campaigns.sql",
+    "supabase/migrations/048_v82_p2_rfm_basket_and_seo_geo.sql"
   ],
   "completed_tracks": {
     "v3.0.0-production-ready": {
@@ -144,6 +145,18 @@
       ],
       "summary": "Complete v8.0.0 IFRS Accounting ERP (P0..P6): Zero-hardcoding dynamic treasuries & payment methods, IAS 2.11 landed costs & supplier advances (1150), POS split payments, 3 delivery fee modes, AR aging (1140), cashier shifts & Z-Report close (1111->1110), damaged returns & customer wallets (2125), IAS 2.9 NRV write-downs, dynamic/accrued OpEx (2130), IAS 16 PPE & depreciation, comprehensive opening voucher, 12-axis exact 0.000 reconciliation, and strict-CSP/RBAC dynamic frontend UI.",
       "regression_suite": "tests/test_v80_p6_ui_and_contract.sh"
+    },
+    "v8.2.0-release": {
+      "status": "completed",
+      "tag": "v8.2.0-release",
+      "branch": "feat/v8.1.0-libya-fb-growth",
+      "migrations": [
+        "supabase/migrations/045_v81_p1_ops_cod_risk_and_tracking.sql",
+        "supabase/migrations/046_v81_p2_waitlist_and_abandoned_carts.sql",
+        "supabase/migrations/047_v82_p1_meta_capi_catalog_and_campaigns.sql",
+        "supabase/migrations/048_v82_p2_rfm_basket_and_seo_geo.sql"
+      ],
+      "summary": "Facebook-First Libya Growth Roadmap complete (P1..P4): Daily Ops & COD Risk Guard, Waitlist & Abandoned Cart Recovery, Meta CAPI Confirmed-COD & Real-Profit Attribution, RFM Customer Intelligence, Market Basket Analysis & SEO/GEO (/llms.txt + JSON-LD)."
     }
   },
   "v5_phases": {
@@ -835,9 +848,23 @@
       "verification": "test_v82_p1_meta_capi_catalog.sh (7/7 PASS: Static/CSP/Zero-CDN/Zero-Cost/RBAC, Edge Function invariants/SHA-256/CSV, 49 SQL files + 047 idempotent + 0 unindexed FKs, Live PG 15 E2E: RBAC, CAPI Confirmed-COD + Dedupe, Catalog Feed 0 cost leak, Buy-2-Get-1 [80.000], Budget Cap, Funnel UPSERT, Real Net Profit [35.000 LYD, RTO=50.0%] & 12/12 Exact 0.000 Reconciliation), audit_static_and_syntax.sh (5/5 PASS: 12/12 JS valid, 0 external CDNs, 0 inline scripts/handlers, 0 cost leak, 0 Telegram traces), test_contract_drift.py (0 drifts: 79/79 RPCs, 39/39 selects, 76 anon & 283 staff columns across 49 SQL migrations on live PG 15), test_v81_p2_waitlist_carts.sh (7/7 PASS), test_v81_p1_ops_cod_risk.sh (7/7 PASS), test_v80_p6_ui_and_contract.sh (8/8 PASS), test_v78_p4_ui_and_csp.sh (7/7 PASS), test_v80_p5_reconciliation_000.sh (100% PASS, 12/12 exact 0.000), test_pg15_full_erp.sh (100% PASS, 49/49 SQL files + 040..047 idempotent)."
     },
     "P4": {
-      "title": "RFM Customer Intelligence, Market Basket & SEO/GEO Readiness",
-      "status": "pending",
-      "planned_migration": "supabase/migrations/048_v82_p2_rfm_basket_and_seo_geo.sql"
+      "title": "RFM Customer Intelligence, Market Basket Analysis & SEO/GEO Readiness",
+      "status": "completed",
+      "branch": "feat/v8.2-p2-rfm-seo-geo",
+      "stop_gate_tag": "v8.2.0-release",
+      "migration": "supabase/migrations/048_v82_p2_rfm_basket_and_seo_geo.sql",
+      "edge_functions": [
+        "supabase/functions/llms-txt/index.ts"
+      ],
+      "test_suite": "tests/test_v82_p2_rfm_seo_geo.sh",
+      "deliverables": [
+        "supabase/migrations/048_v82_p2_rfm_basket_and_seo_geo.sql (public.store_policies with strict RLS, idx_orders_rfm_status_created + 17 non-partial FK indexes achieving 0 unindexed FKs across public, 6 RPCs: get_customer_rfm_segments [NTILE(5) + GL 1140 AR & GL 2125 wallet + _libyan_phone_sha256], export_rfm_meta_audience_csv [SHA-256 only], get_market_basket_pairs [support/confidence/lift/-10% bundle], upsert_store_policies_and_seo, get_public_store_seo_and_policies [anon, 0 cost], get_llms_txt_payload [anon, 0 cost])",
+        "supabase/functions/llms-txt/index.ts & /llms.txt (AI/GEO crawler-ready Libyan boutique catalog & policies endpoint with zero cost_price/moving_avg_cost exposure)",
+        "Storefront SEO/GEO & Policies Modal (index.html, js/storefront-app.js: CSP-safe dynamic schema.org ClothingStore & Product/Offer JSON-LD injection, public Libyan shipping/return/privacy/COD policy modal, 0 external CDNs, 0 inline scripts/handlers, 0 cost exposure)",
+        "Admin RFM, Market Basket & SEO/GEO cards inside Marketing tab restricted strictly to owner/manager (CASHIER_ALLOWED_TABS preserved verbatim; js/admin-app.js, js/supabase-client.js)",
+        "tests/test_v82_p2_rfm_seo_geo.sh & tests/test_pg15_full_erp.sh (50/50 SQL chain + 040..048 idempotency)"
+      ],
+      "verification": "test_v82_p2_rfm_seo_geo.sh (7/7 PASS: Static/CSP/Zero-CDN/Zero-Cost/RBAC/0-Touch SQL, Node.js JSON-LD/llms-txt/RFM CSV safety, 50/50 SQL files + 048 idempotent + 0 unindexed FKs across public, Live PG 15 E2E: RBAC locked, RFM 6/6 NTILE(5) + AR/Wallet + SHA-256, Market Basket [co=4, bundle=315.000 LYD], anon SEO/GEO + llms.txt 0 cost leak, 12/12 exact 0.000 reconciliation), audit_static_and_syntax.sh (5/5 PASS: 12/12 JS valid, 0 external CDNs, 0 inline scripts/handlers, 0 cost leak, 0 Telegram traces), test_contract_drift.py (0 drifts: 85/85 RPCs, 39/39 selects, 76 anon & 283 staff columns across 50 SQL migrations on live PG 15), test_v82_p1_meta_capi_catalog.sh (7/7 PASS), test_v81_p2_waitlist_carts.sh (7/7 PASS), test_v81_p1_ops_cod_risk.sh (7/7 PASS), test_v80_p6_ui_and_contract.sh (8/8 PASS), test_v78_p4_ui_and_csp.sh (7/7 PASS), test_v80_p5_reconciliation_000.sh (100% PASS, 12/12 exact 0.000), test_pg15_full_erp.sh (100% PASS, 50/50 SQL files + 040..048 idempotent)."
     }
   }
 }
