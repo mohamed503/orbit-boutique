@@ -154,11 +154,18 @@
       rows.push(['مردودات المبيعات (4110)', num3(-Math.abs(pl.sales_returns || 0))]);
       rows.push(['خصومات المبيعات (4120)', num3(-Math.abs(pl.sales_discounts || 0))]);
       rows.push(['صافي الإيرادات', num3(pl.net_revenue)]);
+      rows.push(['خصم تعجيل المشتريات (4300)', num3(pl.purchase_cash_discount || 0)]);
+      rows.push(['أرباح استبعاد الأصول (4310)', num3(pl.gain_on_disposal || 0)]);
+      rows.push(['إيرادات أخرى', num3(pl.other_revenue || 0)]);
       rows.push(['تكلفة البضاعة المباعة COGS (5100)', num3(-Math.abs(pl.cogs || 0))]);
       rows.push(['مجمل الربح', num3(pl.gross_profit)]);
-      rows.push(['فروقات الجرد (5110)', num3(-Math.abs(pl.inventory_adjustment || 0))]);
-      rows.push(['مصاريف التغليف (5210)', num3(-Math.abs(pl.opex_packaging || 0))]);
+      rows.push(['فروقات الجرد والهبوط NRV (5110)', num3(-Math.abs(pl.inventory_adjustment || 0))]);
+      rows.push(['فروقات الصندوق والورديات (5115)', num3(-Number(pl.cash_short_over || 0))]);
+      rows.push(['مصاريف التغليف والتوصيل (5210)', num3(-Math.abs(pl.opex_packaging || 0))]);
       rows.push(['مصاريف التسويق (5220)', num3(-Math.abs(pl.opex_marketing || 0))]);
+      rows.push(['عمولات بوابات الدفع (5250)', num3(-Math.abs(pl.gateway_fees || 0))]);
+      rows.push(['مصروف الإهلاك (5280)', num3(-Math.abs(pl.depreciation_expense || 0))]);
+      rows.push(['خسائر استبعاد الأصول (5295)', num3(-Math.abs(pl.loss_on_disposal || 0))]);
       rows.push(['مصاريف تشغيلية عامة (5290)', num3(-Math.abs(Number(pl.opex_general || 0) + Number(pl.other_expenses || 0)))]);
       rows.push(['صافي الربح / الخسارة', num3(pl.net_profit)]);
     } else if (repState.sub === 'balance_sheet' && repState.balanceSheet) {
@@ -170,10 +177,28 @@
       rows.push(['حقوق الملكية', '', 'صافي ربح الفترة الحالي', num3(bs.current_net_income)]);
     } else if (repState.sub === 'reconciliation' && repState.reconciliation) {
       const rec = repState.reconciliation;
-      rows.push(['نطاق المطابقة', 'رصيد الأستاذ العام (د.ل)', 'الدفتر الفرعي (د.ل)', 'الفرق (د.ل)']);
-      rows.push(['المخزون (1200)', num3(rec.inventory && rec.inventory.gl_balance), num3(rec.inventory && rec.inventory.subledger_valuation), num3(rec.inventory && rec.inventory.variance)]);
-      rows.push(['عهدة المناديب (1130)', num3(rec.cod && rec.cod.gl_balance), num3(rec.cod && rec.cod.unsettled_orders_total), num3(rec.cod && rec.cod.variance)]);
-      rows.push(['ذمم الموردين (2110)', num3(rec.suppliers_ap && rec.suppliers_ap.gl_balance), num3(rec.suppliers_ap && rec.suppliers_ap.open_invoices_total), num3(rec.suppliers_ap && rec.suppliers_ap.variance)]);
+      rows.push(['محور المطابقة (12 محوراً)', 'رصيد الأستاذ العام (د.ل)', 'الدفتر الفرعي (د.ل)', 'الفرق (د.ل)']);
+      const axes = [
+        ['ميزان المراجعة (TB)', rec.trial_balance && rec.trial_balance.total_debit, rec.trial_balance && rec.trial_balance.total_credit, rec.trial_balance && rec.trial_balance.variance],
+        ['الميزانية العمومية (BS)', rec.balance_sheet && rec.balance_sheet.total_assets, rec.balance_sheet && rec.balance_sheet.total_liabilities_and_equity, rec.balance_sheet && rec.balance_sheet.variance],
+        ['المخزون (1200)', rec.inventory && rec.inventory.gl_balance, rec.inventory && rec.inventory.subledger_valuation, rec.inventory && rec.inventory.variance],
+        ['عهدة المناديب (1130)', rec.cod && rec.cod.gl_balance, rec.cod && rec.cod.unsettled_orders_total, rec.cod && rec.cod.variance],
+        ['ذمم العملاء (1140)', rec.customers_ar && rec.customers_ar.gl_balance, rec.customers_ar && rec.customers_ar.subledger_total, rec.customers_ar && rec.customers_ar.variance],
+        ['ذمم الموردين (2110)', rec.suppliers_ap && rec.suppliers_ap.gl_balance, rec.suppliers_ap && rec.suppliers_ap.open_invoices_total, rec.suppliers_ap && rec.suppliers_ap.variance],
+        ['سلف الموردين (1150)', rec.supplier_advances && rec.supplier_advances.gl_balance, rec.supplier_advances && rec.supplier_advances.subledger_total, rec.supplier_advances && rec.supplier_advances.variance],
+        ['عربون العملاء (2120)', rec.customer_deposits && rec.customer_deposits.gl_balance, rec.customer_deposits && rec.customer_deposits.subledger_total, rec.customer_deposits && rec.customer_deposits.variance],
+        ['محافظ العملاء (2125)', rec.customer_wallets && rec.customer_wallets.gl_balance, rec.customer_wallets && rec.customer_wallets.subledger_total, rec.customer_wallets && rec.customer_wallets.variance],
+        ['مصاريف مستحقة (2130)', rec.accrued_expenses && rec.accrued_expenses.gl_balance, rec.accrued_expenses && rec.accrued_expenses.subledger_total, rec.accrued_expenses && rec.accrued_expenses.variance],
+        ['مستحقات شركات التوصيل (2140)', rec.courier_payable && rec.courier_payable.gl_balance, rec.courier_payable && rec.courier_payable.subledger_total, rec.courier_payable && rec.courier_payable.variance],
+        ['الأصول الثابتة صافي (1510-1590)', rec.fixed_assets_ppe && rec.fixed_assets_ppe.nbv_gl, rec.fixed_assets_ppe && rec.fixed_assets_ppe.nbv_subledger, rec.fixed_assets_ppe && rec.fixed_assets_ppe.nbv_variance]
+      ];
+      axes.forEach((ax) => rows.push([ax[0], num3(ax[1]), num3(ax[2]), num3(ax[3])]));
+    } else if (repState.sub === 'ar_aging' && repState.arAging) {
+      const ar = repState.arAging;
+      rows.push(['رقم الطلب', 'العميل', 'الهاتف', 'تاريخ الاستحقاق', 'أيام التأخير', 'المتبقي (د.ل)', 'الفئة']);
+      (ar.items || []).forEach((it) => {
+        rows.push([it.order_code || '', it.customer_name || '', it.customer_phone || '', it.ar_due_date || '', String(it.days_past_due || 0), num3(it.ar_balance_due), it.bucket || '']);
+      });
     } else {
       rows.push(['رقم القيد', 'التاريخ', 'النوع', 'البيان']);
       (repState.journalEntries || []).forEach((j) => rows.push([j.entry_number || '', String(j.posting_date || '').slice(0, 10), j.entry_type || '', j.description || '']));
@@ -706,7 +731,8 @@
       { id: 'general_ledger', label: 'الأستاذ العام' },
       { id: 'income_statement', label: 'قائمة الدخل (P&L)' },
       { id: 'balance_sheet', label: 'الميزانية العمومية' },
-      { id: 'reconciliation', label: 'المطابقة والسيولة' },
+      { id: 'reconciliation', label: 'المطابقة الصفرية (12 محوراً)' },
+      { id: 'ar_aging', label: 'أعمار ذمم العملاء (AR)' },
       { id: 'journal_register', label: 'دفتر اليومية والعكس' },
       { id: 'fiscal_closing', label: 'إقفال الفترات والسنة' },
       { id: 'owner_equity', label: 'مسحوبات ورأس المال' }
@@ -895,12 +921,16 @@
 
   function renderIncomeStatement(pl) {
     if (!pl) return `<div class="card"><p style="margin:0;color:var(--muted);">لا توجد بيانات لقائمة الدخل.</p></div>`;
-    const months = Array.isArray(pl.monthly_breakdown) ? pl.monthly_breakdown : [];
+    const months = Array.isArray(pl.monthly) ? pl.monthly : (Array.isArray(pl.monthly_breakdown) ? pl.monthly_breakdown : []);
     const profitCls = Number(pl.net_profit) >= 0 ? 'pill-ok' : 'pill-danger';
-    const totalOpex = r2(
+    const totalOpex = pl.total_opex != null ? r2(pl.total_opex) : r2(
       Number(pl.inventory_adjustment || 0) +
+      Number(pl.cash_short_over || 0) +
       Number(pl.opex_packaging || 0) +
       Number(pl.opex_marketing || 0) +
+      Number(pl.gateway_fees || 0) +
+      Number(pl.depreciation_expense || 0) +
+      Number(pl.loss_on_disposal || 0) +
       Number(pl.opex_general || 0) +
       Number(pl.other_expenses || 0)
     );
@@ -950,9 +980,16 @@
                 <tr><td><strong>= صافي الإيرادات</strong></td><td class="mono"><strong>${fmtMoney(pl.net_revenue)}</strong></td></tr>
                 <tr><td>(-) تكلفة البضاعة المباعة COGS (5100)</td><td class="mono">-${fmtMoney(pl.cogs)}</td></tr>
                 <tr><td><strong>= مجمل الربح (Gross Profit)</strong></td><td class="mono"><strong>${fmtMoney(pl.gross_profit)}</strong></td></tr>
-                <tr><td>(-) فروقات الجرد والتسويات المخزنية (5110)</td><td class="mono">-${fmtMoney(pl.inventory_adjustment)}</td></tr>
-                <tr><td>(-) مصاريف التغليف (5210)</td><td class="mono">-${fmtMoney(pl.opex_packaging)}</td></tr>
+                <tr><td>(+) خصم تعجيل المشتريات (4300)</td><td class="mono">${fmtMoney(pl.purchase_cash_discount || 0)}</td></tr>
+                <tr><td>(+) أرباح استبعاد الأصول الثابتة (4310)</td><td class="mono">${fmtMoney(pl.gain_on_disposal || 0)}</td></tr>
+                <tr><td>(+) إيرادات أخرى غير تشغيلية</td><td class="mono">${fmtMoney(pl.other_revenue || 0)}</td></tr>
+                <tr><td>(-) فروقات الجرد وهبوط المخزون NRV (5110)</td><td class="mono">-${fmtMoney(pl.inventory_adjustment)}</td></tr>
+                <tr><td>(-) فروقات الصندوق وورديات الكاشير (5115)</td><td class="mono">-${fmtMoney(pl.cash_short_over || 0)}</td></tr>
+                <tr><td>(-) مصاريف التغليف والتوصيل المتحمل (5210)</td><td class="mono">-${fmtMoney(pl.opex_packaging)}</td></tr>
                 <tr><td>(-) مصاريف التسويق والإعلانات (5220)</td><td class="mono">-${fmtMoney(pl.opex_marketing)}</td></tr>
+                <tr><td>(-) عمولات بوابات الدفع والمصارف (5250)</td><td class="mono">-${fmtMoney(pl.gateway_fees || 0)}</td></tr>
+                <tr><td>(-) مصروف الإهلاك الشهري IAS 16 (5280)</td><td class="mono">-${fmtMoney(pl.depreciation_expense || 0)}</td></tr>
+                <tr><td>(-) خسائر استبعاد الأصول الثابتة (5295)</td><td class="mono">-${fmtMoney(pl.loss_on_disposal || 0)}</td></tr>
                 <tr><td>(-) مصاريف تشغيلية عامة وأخرى (5290)</td><td class="mono">-${fmtMoney(r2(Number(pl.opex_general || 0) + Number(pl.other_expenses || 0)))}</td></tr>
                 <tr><td><strong>= صافي الربح / الخسارة (Net Profit)</strong></td><td class="mono"><strong>${fmtMoney(pl.net_profit)}</strong></td></tr>
               </tbody>
@@ -1054,66 +1091,132 @@
     `;
   }
 
-  function renderReconciliation(rec) {
+  function renderReconciliation(rec, repState) {
     if (!rec) return `<div class="card"><p style="margin:0;color:var(--muted);">لا توجد بيانات لتقرير المطابقة.</p></div>`;
     const liq = rec.liquidity || {};
     const inv = rec.inventory || {};
     const cod = rec.cod || {};
     const ap = rec.suppliers_ap || {};
+    const tb = rec.trial_balance || {};
+    const bs = rec.balance_sheet || {};
+    const ar = rec.customers_ar || {};
+    const sadv = rec.supplier_advances || {};
+    const dep = rec.customer_deposits || {};
+    const wlt = rec.customer_wallets || {};
+    const accr = rec.accrued_expenses || {};
+    const cpay = rec.courier_payable || {};
+    const ppe = rec.fixed_assets_ppe || {};
+    const summary = rec.summary || {};
+    const treasuries = Array.isArray(rec.treasuries) ? rec.treasuries : [];
     const couriers = Array.isArray(cod.couriers) ? cod.couriers : [];
+    const audit = repState && repState.exactAudit ? repState.exactAudit : null;
+
+    const axes = [
+      { key: 'trial_balance', label: '1. توازن ميزان المراجعة (Trial Balance)', gl: tb.total_debit, sub: tb.total_credit, variance: tb.variance, ok: tb.is_reconciled !== false },
+      { key: 'balance_sheet', label: '2. توازن الميزانية العمومية (Balance Sheet)', gl: bs.total_assets, sub: bs.total_liabilities_and_equity, variance: bs.variance, ok: bs.is_reconciled !== false },
+      { key: 'inventory', label: '3. المخزون (1200 vs IAS 2 + المحجوز)', gl: inv.gl_balance, sub: inv.subledger_valuation, variance: inv.variance, ok: Boolean(inv.is_reconciled) },
+      { key: 'cod', label: '4. عهدة مناديب التوصيل (1130 vs COD)', gl: cod.gl_balance, sub: cod.unsettled_orders_total, variance: cod.variance, ok: Boolean(cod.is_reconciled) },
+      { key: 'customers_ar', label: '5. ذمم العملاء المدينة (1140 vs AR)', gl: ar.gl_balance, sub: ar.subledger_total, variance: ar.variance, ok: ar.is_reconciled !== false },
+      { key: 'suppliers_ap', label: '6. ذمم الموردين الدائنة (2110 vs AP)', gl: ap.gl_balance, sub: ap.open_invoices_total, variance: ap.variance, ok: Boolean(ap.is_reconciled) },
+      { key: 'supplier_advances', label: '7. سلف الموردين (1150 vs Advances)', gl: sadv.gl_balance, sub: sadv.subledger_total, variance: sadv.variance, ok: sadv.is_reconciled !== false },
+      { key: 'customer_deposits', label: '8. عربون العملاء (2120 vs Deposits)', gl: dep.gl_balance, sub: dep.subledger_total, variance: dep.variance, ok: dep.is_reconciled !== false },
+      { key: 'customer_wallets', label: '9. محافظ العملاء (2125 vs Wallets)', gl: wlt.gl_balance, sub: wlt.subledger_total, variance: wlt.variance, ok: wlt.is_reconciled !== false },
+      { key: 'accrued_expenses', label: '10. المصاريف المستحقة (2130 vs Accruals)', gl: accr.gl_balance, sub: accr.subledger_total, variance: accr.variance, ok: accr.is_reconciled !== false },
+      { key: 'courier_payable', label: '11. مستحقات شركات التوصيل (2140)', gl: cpay.gl_balance, sub: cpay.subledger_total, variance: cpay.variance, ok: cpay.is_reconciled !== false },
+      { key: 'fixed_assets_ppe', label: '12. الأصول الثابتة صافي القيمة الدفترية (1510-1590)', gl: ppe.nbv_gl, sub: ppe.nbv_subledger, variance: ppe.nbv_variance, ok: ppe.is_reconciled !== false }
+    ];
+
+    const passedCount = summary.checks_passed != null ? Number(summary.checks_passed) : axes.filter((a) => a.ok).length;
+    const totalCount = summary.checks_total != null ? Number(summary.checks_total) : axes.length;
+    const allOk = rec.all_reconciled != null ? Boolean(rec.all_reconciled) : (passedCount === totalCount);
 
     return `
       <div class="stack">
         <div class="card stack">
-          <div class="row-between">
+          <div class="row-between" style="flex-wrap:wrap; gap:8px;">
             <div>
-              <h3 style="margin:0; font-size:15px;">السيولة المتاحة والمطابقة الثلاثية (Audit Reconciliation)</h3>
-              <p style="margin:4px 0 0; font-size:12px; color:var(--muted);">مقارنة أرصدة الأستاذ العام (GL) مع دفاتر المخزون (IAS 2) وعهدة المناديب وذمم الموردين كما في ${esc(rec.as_of_date)}</p>
+              <h3 style="margin:0; font-size:15px;">المطابقة الصفرية الشاملة — 12 محوراً (Tolerance: 0.000 LYD)</h3>
+              <p style="margin:4px 0 0; font-size:12px; color:var(--muted);">مقارنة الأستاذ العام (GL) مع كافة الدفاتر الفرعية كما في ${esc(rec.as_of_date)} بتوقيت طرابلس</p>
             </div>
-            <span class="pill ${inv.is_reconciled && cod.is_reconciled && ap.is_reconciled ? 'pill-ok' : 'pill-warn'}">
-              ${inv.is_reconciled && cod.is_reconciled && ap.is_reconciled ? 'المطابقة الثلاثية سليمة ✓' : 'يوجد فرق يتطلب مراجعة'}
-            </span>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <span class="pill ${allOk ? 'pill-ok' : 'pill-danger'}">
+                ${allOk ? `مطابق 100% (${passedCount}/${totalCount}) ✓` : `تنبيه: ${passedCount}/${totalCount} مطابق`}
+              </span>
+              <button type="button" id="runExactAuditBtn" class="btn-accent btn-sm">تشغيل التدقيق الشامل (0.000)</button>
+            </div>
           </div>
 
-          <div class="grid-3">
-            <div class="kpi"><div class="kpi-label">رصيد الصندوق (1110)</div><div class="kpi-val mono">${fmtMoney(liq.cash_gl)}</div></div>
-            <div class="kpi"><div class="kpi-label">رصيد المصرف (1120)</div><div class="kpi-val mono">${fmtMoney(liq.bank_gl)}</div></div>
-            <div class="kpi"><div class="kpi-label">إجمالي السيولة المتاحة</div><div class="kpi-val mono">${fmtMoney(liq.total_liquidity)}</div></div>
+          ${audit ? `
+            <div class="card" style="background:rgba(16,185,129,0.08); border-color:${audit.passed ? 'var(--ok, #10b981)' : 'var(--danger, #ef4444)'};">
+              <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+                <strong>نتيجة التدقيق الشامل (run_exact_reconciliation_audit)</strong>
+                <span class="pill ${audit.passed ? 'pill-ok' : 'pill-danger'}">${audit.passed ? 'PASS 0.000 ✓' : 'FAILED !'}</span>
+              </div>
+              <div class="grid-4" style="margin-top:8px;">
+                <div class="kpi"><div class="kpi-label">فرق صافي الدخل (P&amp;L vs BS)</div><div class="kpi-val mono">${fmtMoney(audit.pl_vs_bs_net_income_variance)}</div></div>
+                <div class="kpi"><div class="kpi-label">قيود غير متوازنة</div><div class="kpi-val mono">${Number(audit.unbalanced_journal_entries_count || 0)}</div></div>
+                <div class="kpi"><div class="kpi-label">أصناف بمخزون سالب</div><div class="kpi-val mono">${Number(audit.negative_stock_variants_count || 0)}</div></div>
+                <div class="kpi"><div class="kpi-label">صافي ربح الفترة</div><div class="kpi-val mono">${fmtMoney(audit.bs_current_net_income)}</div></div>
+              </div>
+            </div>
+          ` : ''}
+
+          <div class="grid-4">
+            <div class="kpi"><div class="kpi-label">الصندوق الرئيسي (1110)</div><div class="kpi-val mono">${fmtMoney(liq.cash_gl)}</div></div>
+            <div class="kpi"><div class="kpi-label">درج الكاشير (1111)</div><div class="kpi-val mono">${fmtMoney(liq.pos_drawer_gl || 0)}</div></div>
+            <div class="kpi"><div class="kpi-label">المصارف والمحافظ (112x)</div><div class="kpi-val mono">${fmtMoney(liq.bank_gl)}</div></div>
+            <div class="kpi"><div class="kpi-label">المقاصة وإجمالي السيولة</div><div class="kpi-val mono">${fmtMoney(liq.total_liquidity)}</div></div>
           </div>
 
           <div class="table-wrap">
-            <table class="tbl">
+            <table class="tbl" id="reconciliation12Table">
               <thead>
                 <tr>
-                  <th>نطاق المطابقة</th>
-                  <th>رصيد الأستاذ العام (GL)</th>
-                  <th>رصيد الدفتر الفرعي (Sub-Ledger)</th>
-                  <th>الفرق (Variance)</th>
+                  <th>محور المطابقة (12 محوراً)</th>
+                  <th>الأستاذ العام (GL)</th>
+                  <th>الدفتر الفرعي (Sub-Ledger)</th>
+                  <th>الفرق (0.000)</th>
                   <th>الحالة</th>
                 </tr>
               </thead>
               <tbody>
+                ${axes.map((ax) => `
+                  <tr data-rec-axis="${esc(ax.key)}">
+                    <td><strong>${esc(ax.label)}</strong></td>
+                    <td class="mono">${fmtMoney(ax.gl || 0)}</td>
+                    <td class="mono">${fmtMoney(ax.sub || 0)}</td>
+                    <td class="mono">${fmtMoney(ax.variance || 0)}</td>
+                    <td><span class="pill ${ax.ok ? 'pill-ok' : 'pill-danger'}">${ax.ok ? 'مطابق 0.000 ✓' : 'فرق !'}</span></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card stack">
+          <h3 style="margin:0; font-size:14.5px;">تفصيل السيولة حسب الخزائن الديناميكية (Treasuries Breakdown)</h3>
+          <div class="table-wrap">
+            <table class="tbl">
+              <thead>
                 <tr>
-                  <td><strong>المخزون (1200 vs IAS 2)</strong></td>
-                  <td class="mono">${fmtMoney(inv.gl_balance)}</td>
-                  <td class="mono">${fmtMoney(inv.subledger_valuation)}</td>
-                  <td class="mono">${fmtMoney(inv.variance)}</td>
-                  <td><span class="pill ${inv.is_reconciled ? 'pill-ok' : 'pill-danger'}">${inv.is_reconciled ? 'مطابق ✓' : 'فرق !'}</span></td>
+                  <th>الرمز</th>
+                  <th>اسم الخزينة</th>
+                  <th>النوع</th>
+                  <th>حساب GL</th>
+                  <th>الرصيد (د.ل)</th>
                 </tr>
-                <tr>
-                  <td><strong>عهدة مناديب التوصيل (1130 vs COD)</strong></td>
-                  <td class="mono">${fmtMoney(cod.gl_balance)}</td>
-                  <td class="mono">${fmtMoney(cod.unsettled_orders_total)}</td>
-                  <td class="mono">${fmtMoney(cod.variance)}</td>
-                  <td><span class="pill ${cod.is_reconciled ? 'pill-ok' : 'pill-danger'}">${cod.is_reconciled ? 'مطابق ✓' : 'فرق !'}</span></td>
-                </tr>
-                <tr>
-                  <td><strong>ذمم الموردين الدائنة (2110 vs AP)</strong></td>
-                  <td class="mono">${fmtMoney(ap.gl_balance)}</td>
-                  <td class="mono">${fmtMoney(ap.open_invoices_total)}</td>
-                  <td class="mono">${fmtMoney(ap.variance)}</td>
-                  <td><span class="pill ${ap.is_reconciled ? 'pill-ok' : 'pill-danger'}">${ap.is_reconciled ? 'مطابق ✓' : 'فرق !'}</span></td>
-                </tr>
+              </thead>
+              <tbody>
+                ${treasuries.length ? treasuries.map((t) => `
+                  <tr>
+                    <td class="mono">${esc(t.code || '')}</td>
+                    <td><strong>${esc(t.name_ar || t.name_en || '')}</strong></td>
+                    <td><span class="pill pill-accent">${esc(t.treasury_type || '')}</span></td>
+                    <td class="mono">${esc(t.gl_code || '')}</td>
+                    <td class="mono"><strong>${fmtMoney(t.balance || 0)}</strong></td>
+                  </tr>
+                `).join('') : '<tr><td colspan="5" style="text-align:center;color:var(--muted);">يتم تحميل تفصيل الخزائن من قاعدة البيانات السحابية</td></tr>'}
               </tbody>
             </table>
           </div>
@@ -1138,6 +1241,73 @@
                     <td class="mono"><strong>${fmtMoney(c.cod_pending)}</strong></td>
                   </tr>
                 `).join('') : '<tr><td colspan="3" style="text-align:center;color:var(--muted);">لا توجد عهدة معلّقة لدى المناديب</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderArAging(ar, storeState) {
+    const data = ar || { as_of_date: todayIso(), buckets: { '0_30': 0, '31_60': 0, '61_90': 0, '90_plus': 0 }, overdue_total: 0, subledger_total: 0, gl_ar_balance: 0, variance: 0, items: [] };
+    const b = data.buckets || {};
+    const items = Array.isArray(data.items) ? data.items : [];
+    const pms = Array.isArray(storeState && storeState.paymentMethods) ? storeState.paymentMethods.filter((m) => m.is_active !== false) : [];
+    const treas = Array.isArray(storeState && storeState.treasuries) ? storeState.treasuries.filter((t) => t.is_active !== false) : [];
+    const varZero = Math.abs(Number(data.variance || 0)) === 0;
+    return `
+      <div class="stack">
+        <div class="card stack">
+          <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+            <div>
+              <h3 style="margin:0; font-size:15px;">تقرير أعمار ذمم العملاء (AR Aging — GL 1140)</h3>
+              <p style="margin:4px 0 0; font-size:12px; color:var(--muted);">تحليل الذمم الآجلة كما في ${esc(data.as_of_date || todayIso())} ومطابقتها مع حساب 1140</p>
+            </div>
+            <span class="pill ${varZero ? 'pill-ok' : 'pill-danger'}">${varZero ? 'مطابق مع GL 1140 (0.000) ✓' : 'فرق: ' + fmtMoney(data.variance)}</span>
+          </div>
+          <div class="grid-4">
+            <div class="kpi"><div class="kpi-label">0 – 30 يوماً</div><div class="kpi-val mono">${fmtMoney(b['0_30'] || 0)}</div></div>
+            <div class="kpi"><div class="kpi-label">31 – 60 يوماً</div><div class="kpi-val mono">${fmtMoney(b['31_60'] || 0)}</div></div>
+            <div class="kpi"><div class="kpi-label">61 – 90 يوماً</div><div class="kpi-val mono">${fmtMoney(b['61_90'] || 0)}</div></div>
+            <div class="kpi"><div class="kpi-label">+90 يوماً (متأخرة)</div><div class="kpi-val mono">${fmtMoney(b['90_plus'] || 0)}</div></div>
+          </div>
+          <div class="grid-3">
+            <div class="kpi"><div class="kpi-label">إجمالي الدفتر الفرعي (AR)</div><div class="kpi-val mono">${fmtMoney(data.subledger_total || 0)}</div></div>
+            <div class="kpi"><div class="kpi-label">رصيد الأستاذ العام (1140)</div><div class="kpi-val mono">${fmtMoney(data.gl_ar_balance || 0)}</div></div>
+            <div class="kpi"><div class="kpi-label">إجمالي المتأخر عن الاستحقاق</div><div class="kpi-val mono">${fmtMoney(data.overdue_total || 0)}</div></div>
+          </div>
+          <div class="table-wrap">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th>رقم الطلب</th>
+                  <th>العميل</th>
+                  <th>الاستحقاق</th>
+                  <th>أيام التأخير</th>
+                  <th>المتبقي (د.ل)</th>
+                  <th>تحصيل دفعة</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${items.length ? items.map((it) => `
+                  <tr>
+                    <td class="mono"><strong>${esc(it.order_code || '')}</strong></td>
+                    <td>${esc(it.customer_name || '')} <span class="mono" style="color:var(--muted);">${esc(it.customer_phone || '')}</span></td>
+                    <td class="mono">${esc(it.ar_due_date || '—')}</td>
+                    <td class="mono">${Number(it.days_past_due || 0)}</td>
+                    <td class="mono"><strong>${fmtMoney(it.ar_balance_due || 0)}</strong></td>
+                    <td>
+                      <div style="display:flex; gap:4px; align-items:center; flex-wrap:wrap;">
+                        <input type="number" step="0.001" min="0.001" max="${Number(it.ar_balance_due || 0)}" value="${num3(it.ar_balance_due || 0)}" class="inp mono" style="width:95px;" data-ar-pay-amt="${esc(it.order_id)}" />
+                        <select class="inp" style="width:130px;" data-ar-pay-pm="${esc(it.order_id)}">
+                          ${pms.length ? pms.map((m) => `<option value="${esc(m.id)}">${esc(m.name_ar || m.code)}</option>`).join('') : (treas.length ? treas.map((t) => `<option value="tr:${esc(t.id)}">${esc(t.name_ar || t.code)}</option>`).join('') : '<option value="cash">نقدي</option>')}
+                        </select>
+                        <button type="button" class="btn-accent btn-sm" data-collect-ar="${esc(it.order_id)}">تحصيل</button>
+                      </div>
+                    </td>
+                  </tr>
+                `).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--muted);">لا توجد ذمم عملاء مفتوحة حالياً</td></tr>'}
               </tbody>
             </table>
           </div>
@@ -1260,42 +1430,54 @@
     `;
   }
 
-  function renderOwnerEquity(uiState) {
+  function renderOwnerEquity(uiState, storeState) {
     const isOwner = uiState.role === 'owner' || uiState.authMode !== 'cloud';
+    const treasuries = Array.isArray(storeState && storeState.treasuries)
+      ? storeState.treasuries.filter((t) => t.is_active !== false)
+      : [];
+    const paymentMethods = Array.isArray(storeState && storeState.paymentMethods)
+      ? storeState.paymentMethods.filter((m) => m.is_active !== false)
+      : [];
+    const treasuryOpts = treasuries.length
+      ? treasuries.map((t) => `<option value="${esc(t.id)}" data-tr-code="${esc(t.code || '')}">${esc(t.name_ar || t.code)} (${esc(t.code || t.treasury_type || '')})</option>`).join('')
+      : `<option value="1110">الصندوق الرئيسي (افتراضي محلي)</option>`;
+    const pmOpts = paymentMethods.length
+      ? `<option value="">تلقائي حسب الخزينة</option>` + paymentMethods.map((m) => `<option value="${esc(m.id)}">${esc(m.name_ar || m.code)}</option>`).join('')
+      : `<option value="">تلقائي حسب الخزينة</option>`;
     return `
       <div class="card stack">
-        <strong>سحوبات المالك (3300) وزيادة رأس المال (3100)</strong>
-        <p style="margin:0; font-size:12px; color:var(--muted)">يُسجّل قيداً مزدوجاً رسمياً في دفتر اليومية بين حساب الخزينة/المصرف وحساب مسحوبات المالك أو رأس المال.</p>
-        <div class="grid-3">
+        <strong>حقوق الملكية والمسحوبات وجاري الشركاء (3100 / 3200 / 2210)</strong>
+        <p style="margin:0; font-size:12px; color:var(--muted)">يُسجّل قيداً مزدوجاً رسمياً في دفتر اليومية باستخدام الخزائن وطرق الدفع الديناميكية من قاعدة البيانات.</p>
+        <div class="grid-4">
           <div>
-            <label class="field-label">نوع العملية</label>
+            <label class="field-label" for="eqTypeSel">نوع العملية</label>
             <select id="eqTypeSel" class="inp">
-              <option value="withdrawal">مسحوبات المالك الشخصية (3300)</option>
-              <option value="capital_injection">إيداع / زيادة رأس المال (3100)</option>
+              <option value="drawing">مسحوبات المالك الشخصية (3200/3300)</option>
+              <option value="capital">إيداع / زيادة رأس المال (3100)</option>
+              <option value="current_in">تمويل جاري المالك — إيداع (2210)</option>
+              <option value="current_out">سداد جاري المالك — صرف (2210)</option>
             </select>
           </div>
           <div>
-            <label class="field-label">الخزينة أو المصرف</label>
-            <select id="eqTreasurySel" class="inp">
-              <option value="1110">الصندوق النقدي (1110)</option>
-              <option value="1120">المصرف العام (1120)</option>
-              <option value="1121">بطاقة / تداول (1121)</option>
-              <option value="1122">مصرف الجمهورية (1122)</option>
-              <option value="1123">مصرف التجارة والتنمية (1123)</option>
-            </select>
+            <label class="field-label" for="eqTreasurySel">الخزينة / المصرف (ديناميكي)</label>
+            <select id="eqTreasurySel" class="inp">${treasuryOpts}</select>
           </div>
           <div>
-            <label class="field-label">المبلغ (د.ل)</label>
+            <label class="field-label" for="eqPaymentMethodSel">طريقة الدفع (اختياري)</label>
+            <select id="eqPaymentMethodSel" class="inp">${pmOpts}</select>
+          </div>
+          <div>
+            <label class="field-label" for="eqAmountInp">المبلغ (د.ل)</label>
             <input id="eqAmountInp" type="number" min="0.001" step="0.001" class="inp mono" placeholder="0.000" />
           </div>
         </div>
         <div class="grid-2">
           <div>
-            <label class="field-label">التاريخ</label>
+            <label class="field-label" for="eqDateInp">التاريخ</label>
             <input id="eqDateInp" type="date" value="${todayIso()}" class="inp mono" />
           </div>
           <div>
-            <label class="field-label">البيان / الملاحظة</label>
+            <label class="field-label" for="eqNoteInp">البيان / الملاحظة</label>
             <input id="eqNoteInp" class="inp" placeholder="مثال: سحب شخصي للمالك / تعزيز سيولة" />
           </div>
         </div>
@@ -1323,12 +1505,13 @@
     else if (repState.sub === 'general_ledger') body = renderGeneralLedger(repState.generalLedger);
     else if (repState.sub === 'income_statement') body = renderIncomeStatement(repState.incomeStatement);
     else if (repState.sub === 'balance_sheet') body = renderBalanceSheet(repState.balanceSheet);
-    else if (repState.sub === 'reconciliation') body = renderReconciliation(repState.reconciliation);
+    else if (repState.sub === 'reconciliation') body = renderReconciliation(repState.reconciliation, repState);
+    else if (repState.sub === 'ar_aging') body = renderArAging(repState.arAging, storeState);
     else if (repState.sub === 'journal_register') {
       if (repState.source === 'local') repState.journalEntries = buildLocalEntries(storeState).slice().reverse();
       body = renderJournalRegister(repState, uiState);
     } else if (repState.sub === 'fiscal_closing') body = renderFiscalClosing(repState, uiState);
-    else if (repState.sub === 'owner_equity') body = renderOwnerEquity(uiState);
+    else if (repState.sub === 'owner_equity') body = renderOwnerEquity(uiState, storeState);
 
     return `<div class="stack">${renderToolbar(repState, isCloud && repState.source === 'cloud')}${body}</div>`;
   }
@@ -1385,6 +1568,8 @@
         repState.balanceSheet = await Supabase.getBalanceSheet(restId, asOfD);
       } else if (repState.sub === 'reconciliation') {
         repState.reconciliation = await Supabase.getReconciliationReport(restId, asOfD);
+      } else if (repState.sub === 'ar_aging') {
+        repState.arAging = await Supabase.getArAgingReport(restId, asOfD);
       } else if (repState.sub === 'journal_register') {
         const res = await Supabase.getJournalEntriesPaginated(restId, { fromDate: fromD, toDate: toD, limit: 25, offset: repState.journalOffset || 0 });
         repState.journalEntries = Array.isArray(res) ? res : ((res && Array.isArray(res.entries)) ? res.entries : []);
@@ -1569,28 +1754,77 @@
       }
     }));
 
+    const runAuditBtn = document.getElementById('runExactAuditBtn');
+    if (runAuditBtn) runAuditBtn.addEventListener('click', () => _guard().withButtonLock(runAuditBtn, async () => {
+      if (!isCloud) return toast && toast('التدقيق الشامل 0.000 يعمل على قاعدة بيانات Supabase السحابية');
+      try {
+        const auditRes = await Supabase.runExactReconciliationAudit(restId, repState.asOfDate || todayIso());
+        repState.exactAudit = auditRes;
+        if (auditRes && auditRes.reconciliation) repState.reconciliation = auditRes.reconciliation;
+        if (toast) toast(auditRes && auditRes.passed ? '✓ التدقيق الشامل ناجح 12/12 (الفرق 0.000 د.ل)' : '⚠ التدقيق الشامل كشف فروقات تتطلب مراجعة');
+        renderAll();
+      } catch (err) {
+        if (toast) toast('⚠ ' + (err.message || 'تعذر تشغيل التدقيق الشامل'));
+      }
+    }));
+
+    document.querySelectorAll('[data-collect-ar]').forEach((b) => {
+      b.addEventListener('click', () => _guard().withButtonLock(b, async () => {
+        const orderId = b.dataset.collectAr;
+        const amtEl = document.querySelector(`[data-ar-pay-amt="${orderId}"]`);
+        const pmEl = document.querySelector(`[data-ar-pay-pm="${orderId}"]`);
+        const amount = Number(amtEl ? amtEl.value : 0);
+        const pmVal = pmEl ? pmEl.value : '';
+        if (amount <= 0) return toast && toast('أدخل مبلغ تحصيل أكبر من صفر');
+        if (!isCloud || !isUuid(orderId)) return toast && toast('تحصيل ذمم العملاء الآجلة يعمل في الوضع السحابي');
+        const arScope = `ar:${restId}:${orderId}:${amount}:${todayIso()}`;
+        try {
+          const isTr = pmVal.startsWith('tr:');
+          await Supabase.recordCustomerArPayment({
+            restaurant_id: restId,
+            order_id: orderId,
+            amount,
+            payment_method: (!isTr && !isUuid(pmVal) && pmVal) ? pmVal : 'cash',
+            payment_date: todayIso(),
+            payment_method_id: (!isTr && isUuid(pmVal)) ? pmVal : null,
+            treasury_id: isTr ? pmVal.slice(3) : null,
+            idempotency_key: _guard().getActionIdempotencyKey(arScope, 'ar')
+          });
+          _guard().clearActionIdempotencyKey(arScope);
+          if (toast) toast('✓ تم تحصيل دفعة العميل وتحديث ذمم 1140 بنجاح');
+          refreshCloudReport(ctx);
+        } catch (err) {
+          if (toast) toast('⚠ ' + (err.message || 'تعذر تسجيل تحصيل الذمة'));
+        }
+      }));
+    });
+
     const postEqBtn = document.getElementById('postEquityBtn');
     if (postEqBtn) postEqBtn.addEventListener('click', () => _guard().withButtonLock(postEqBtn, async () => {
       const type = document.getElementById('eqTypeSel').value;
-      const treasury = document.getElementById('eqTreasurySel').value;
+      const treasuryVal = document.getElementById('eqTreasurySel').value;
+      const pmEl = document.getElementById('eqPaymentMethodSel');
+      const pmId = pmEl ? pmEl.value : '';
       const amount = Number(document.getElementById('eqAmountInp').value || 0);
       const txDate = document.getElementById('eqDateInp').value || todayIso();
       const note = (document.getElementById('eqNoteInp').value || '').trim();
       if (amount <= 0) return toast && toast('أدخل مبلغاً أكبر من صفر');
       if (isCloud) {
-        const eqScope = `eq:${restId}:${type}:${treasury}:${txDate}:${amount}`;
+        const eqScope = `eq:${restId}:${type}:${treasuryVal}:${txDate}:${amount}`;
         try {
           await Supabase.postOwnerEquityTransaction({
             restaurant_id: restId,
             type,
             amount,
-            treasury_account_code: treasury,
+            treasury_account_code: isUuid(treasuryVal) ? '1110' : (treasuryVal || '1110'),
+            treasury_id: isUuid(treasuryVal) ? treasuryVal : null,
+            payment_method_id: isUuid(pmId) ? pmId : null,
             tx_date: txDate,
             note,
             idempotency_key: _guard().getActionIdempotencyKey(eqScope, 'eq')
           });
           _guard().clearActionIdempotencyKey(eqScope);
-          if (toast) toast(type === 'withdrawal' ? '✓ تم ترحيل قيد مسحوبات المالك (3300)' : '✓ تم ترحيل قيد زيادة رأس المال (3100)');
+          if (toast) toast('✓ تم ترحيل قيد حقوق الملكية بنجاح');
           refreshCloudReport(ctx);
         } catch (err) {
           if (toast) toast('⚠ ' + (err.message || 'تعذر ترحيل قيد حقوق الملكية'));
@@ -1611,9 +1845,18 @@
     }));
   }
 
-  global.OrbitAdminReports = {
+  const OrbitAdminReports = {
     renderReports,
+    renderReconciliation,
+    renderIncomeStatement,
+    renderArAging,
+    renderOwnerEquity,
+    buildReportCsv,
     bindEvents,
     refreshCloudReport
   };
+  global.OrbitAdminReports = OrbitAdminReports;
+  if (typeof module === 'object' && module.exports) {
+    module.exports = OrbitAdminReports;
+  }
 })(typeof window !== 'undefined' ? window : globalThis);

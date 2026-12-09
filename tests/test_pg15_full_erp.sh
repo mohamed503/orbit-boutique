@@ -61,56 +61,21 @@ GRANT SELECT ON storage.buckets TO anon, authenticated, service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON storage.objects TO anon, authenticated, service_role;
 SQL
 
-echo "=== [1/3] Applying full approved SQL chain (core -> store -> 001..035) ==="
-for f in \
-  supabase/core.sql \
-  supabase/store.sql \
-  supabase/migrations/001_odoo_variants_and_audit.sql \
-  supabase/migrations/002_auto_ean13_barcode.sql \
-  supabase/migrations/003_orders_stock_returns_odoo.sql \
-  supabase/migrations/004_security_and_constraints_fix.sql \
-  supabase/migrations/005_accounting_core_ifrs.sql \
-  supabase/migrations/006_purchases_opening_ias2.sql \
-  supabase/migrations/007_sales_returns_posting.sql \
-  supabase/migrations/008_financial_reports.sql \
-  supabase/migrations/009_security_and_cancel_hardening.sql \
-  supabase/migrations/010_accounting_deposits_cod_fiscal.sql \
-  supabase/migrations/011_admin_cloud_columns.sql \
-  supabase/migrations/012_performance_indexes_and_bundle_rpc.sql \
-  supabase/migrations/013_fix_reserved_qty_lifecycle.sql \
-  supabase/migrations/014_unify_lyd_3dp_accounting.sql \
-  supabase/migrations/015_fix_returns_exchange_and_cod_guard.sql \
-  supabase/migrations/016_rls_cashier_lockdown_and_ratelimit.sql \
-  supabase/migrations/017_daily_zreport_and_pagination_rpc.sql \
-  supabase/migrations/018_storage_product_images.sql \
-  supabase/migrations/019_fx_purchases_and_dead_stock.sql \
-  supabase/migrations/020_revoke_legacy_rpcs_and_public_lockdown.sql \
-  supabase/migrations/021_fk_indexes_and_ratelimit_pruning.sql \
-  supabase/migrations/022_storefront_bundle_limits.sql \
-  supabase/migrations/023_harden_store_order_pricing_ratelimit_and_rls.sql \
-  supabase/migrations/024_accounting_and_inventory_integrity.sql \
-  supabase/migrations/025_ratelimits_indexes_and_theme_guard.sql \
-  supabase/migrations/026_v71_accounting_security_hotfix.sql \
-  supabase/migrations/027_v72_redteam_hardening.sql \
-  supabase/migrations/028_v73_redteam_remediation.sql \
-  supabase/migrations/029_v74_audit_remediation.sql \
-  supabase/migrations/030_v75_p0_guards_and_cod.sql \
-  supabase/migrations/031_v75_p1_rls_and_ratelimit.sql \
-  supabase/migrations/032_v75_p2_integrity_and_cleanup.sql \
-  supabase/migrations/033_v76_p0_ownership_and_rpc_lockdown.sql \
-  supabase/migrations/034_v76_p1_orders_ratelimit_and_returns.sql \
-  supabase/migrations/035_v76_p2_fk_indexes_and_precision.sql; do
+echo "=== [1/3] Applying full approved SQL chain (core -> store -> 001..051) ==="
+$PSQL -d orbit_s09 -f supabase/core.sql >/dev/null
+$PSQL -d orbit_s09 -f supabase/store.sql >/dev/null
+for f in supabase/migrations/[0-9]*.sql; do
   $PSQL -d orbit_s09 -f "$f" >/dev/null
 done
-$PSQL -d orbit_s09 -f supabase/migrations/028_v73_redteam_remediation.sql >/dev/null
-$PSQL -d orbit_s09 -f supabase/migrations/029_v74_audit_remediation.sql >/dev/null
-$PSQL -d orbit_s09 -f supabase/migrations/030_v75_p0_guards_and_cod.sql >/dev/null
-$PSQL -d orbit_s09 -f supabase/migrations/031_v75_p1_rls_and_ratelimit.sql >/dev/null
-$PSQL -d orbit_s09 -f supabase/migrations/032_v75_p2_integrity_and_cleanup.sql >/dev/null
-$PSQL -d orbit_s09 -f supabase/migrations/033_v76_p0_ownership_and_rpc_lockdown.sql >/dev/null
-$PSQL -d orbit_s09 -f supabase/migrations/034_v76_p1_orders_ratelimit_and_returns.sql >/dev/null
-$PSQL -d orbit_s09 -f supabase/migrations/035_v76_p2_fk_indexes_and_precision.sql >/dev/null
-echo "  PASS: All 37 SQL scripts (core -> store -> 001..035) applied cleanly + 028..035 idempotent re-runs"
+for f in   supabase/migrations/040_v80_p1_treasuries_and_payment_methods.sql   supabase/migrations/041_v80_p2_landed_costs_and_supplier_advances.sql   supabase/migrations/042_v80_p3_pos_split_delivery_ar_shifts.sql   supabase/migrations/043_v80_p4_returns_nrv_ppe_expenses_equity.sql   supabase/migrations/044_v80_p5_exact_reconciliation_000.sql   supabase/migrations/045_v81_p1_ops_cod_risk_and_tracking.sql   supabase/migrations/046_v81_p2_waitlist_and_abandoned_carts.sql \
+  supabase/migrations/047_v82_p1_meta_capi_catalog_and_campaigns.sql \
+  supabase/migrations/048_v82_p2_rfm_basket_and_seo_geo.sql \
+  supabase/migrations/049_v821_p0_redteam_blockers.sql \
+  supabase/migrations/050_v821_p1_treasury_transfer_rbac.sql \
+  supabase/migrations/051_v821_p2_redteam_hardening.sql; do
+  $PSQL -d orbit_s09 -f "$f" >/dev/null
+done
+echo "  PASS: All 53 SQL scripts (core -> store -> 001..051) applied cleanly + 040..051 idempotent re-runs"
 
 echo "=== [2/3] Verifying anon column-level cost hiding & zero-access accounting RPCs ==="
 $PSQL -d orbit_s09 <<'SQL'
@@ -129,20 +94,32 @@ BEGIN
   IF NOT v_priv THEN RAISE EXCEPTION 'FAIL: anon cannot SELECT public product_variants.price!'; END IF;
 
   FOREACH v_fn IN ARRAY ARRAY[
-    'public.post_journal_entry(uuid,date,text,text,jsonb,text,uuid,text)',
-    'public.post_opening_balances(uuid,date,numeric,numeric,jsonb,text,text)',
-    'public.post_purchase_invoice(uuid,uuid,date,text,jsonb,numeric,numeric,numeric,text,date,text,text,text,numeric)',
-      'public.get_dead_stock_variants(uuid,integer,integer)',
-    'public.post_order_sale_accounting(uuid,date,text)',
-    'public.settle_courier_cod_accounting(uuid,uuid,uuid[],text,date,text,text)',
-    'public.get_trial_balance(uuid,date,date)',
-    'public.get_general_ledger(uuid,text,date,date)',
-    'public.get_income_statement(uuid,date,date)',
-    'public.get_balance_sheet(uuid,date)',
-    'public.get_reconciliation_report(uuid,date)'
+    'post_journal_entry',
+    'post_opening_balances',
+    'post_purchase_invoice',
+    'get_dead_stock_variants',
+    'post_order_sale_accounting',
+    'settle_courier_cod_accounting',
+    'get_trial_balance',
+    'get_general_ledger',
+    'get_income_statement',
+    'get_balance_sheet',
+    'get_reconciliation_report',
+    'run_exact_reconciliation_audit'
   ] LOOP
-    SELECT has_function_privilege('anon', v_fn, 'EXECUTE') INTO v_priv;
-    IF v_priv THEN RAISE EXCEPTION 'FAIL: anon has EXECUTE on %', v_fn; END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public' AND p.proname = v_fn
+    ) THEN
+      RAISE EXCEPTION 'FAIL: expected accounting RPC public.% does not exist', v_fn;
+    END IF;
+    IF EXISTS (
+      SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public' AND p.proname = v_fn
+        AND has_function_privilege('anon', p.oid, 'EXECUTE')
+    ) THEN
+      RAISE EXCEPTION 'FAIL: anon has EXECUTE on public.%', v_fn;
+    END IF;
   END LOOP;
 
   RAISE NOTICE 'PASS: anon column hiding (cost_price, moving_avg_cost) & zero accounting RPC access verified';

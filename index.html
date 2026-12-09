@@ -4,6 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>أوربت بوتيك — متجر الأزياء النسائية</title>
+  <meta name="description" content="تسوقي أحدث العبايات والأزياء النسائية الفاخرة في ليبيا مع توصيل سريع داخل طرابلس وباقي المدن الليبية والدفع عند الاستلام." />
+  <meta name="robots" content="index, follow" />
+  <meta property="og:type" content="website" />
+  <meta property="og:locale" content="ar_LY" />
+  <meta property="og:title" content="أوربت بوتيك — متجر الأزياء النسائية" />
+  <meta property="og:description" content="أزياء نسائية وعبايات فاخرة في ليبيا — توصيل سريع والدفع عند الاستلام بالدينار الليبي (LYD)." />
   <link rel="stylesheet" href="assets/fonts/fonts.css" />
   <link rel="preload" as="image" href="assets/images/abaya.webp" type="image/webp" fetchpriority="high" />
   <style>
@@ -402,6 +408,7 @@
           <option value="in_stock">المتوفر فقط</option>
         </select>
         <button type="button" id="openTrackBtn" class="s2-sort" style="cursor:pointer; font-weight:600;">تتبّع طلبي</button>
+        <button type="button" id="openPoliciesBtn" class="s2-sort" style="cursor:pointer; font-weight:600;">السياسات والتوصيل</button>
       </div>
       <div id="catGrid" class="cat-grid"></div>
     </div>
@@ -477,6 +484,18 @@
           </div>
         </div>
         <button type="button" class="btn-buy" id="s3BuyBtn">أضيفي للحقيبة</button>
+        <div id="s3WaitlistBox" class="smart-size-card" style="display:none; border-color:rgba(166,110,78,0.45); background:rgba(166,110,78,0.08);">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <strong style="font-size:13px;">🔔 أعلميني عند التوفر</strong>
+            <span id="s3WaitlistVariantLabel" style="font-size:11.5px; color:#6B5E55;">المقاس غير متوفر حالياً</span>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px;">
+            <input id="waitlistNameInp" class="r-input" type="text" placeholder="الاسم (اختياري)" style="min-height:40px;" />
+            <input id="waitlistPhoneInp" class="r-input mono" type="tel" dir="ltr" placeholder="091 / 092 / 094 *" style="min-height:40px;" />
+          </div>
+          <button type="button" id="joinWaitlistBtn" class="btn-buy" style="margin-top:8px; height:42px; font-size:13px;">أعلميني عند التوفر</button>
+          <div id="waitlistMsg" style="display:none; font-size:12px; margin-top:6px; font-weight:600;"></div>
+        </div>
       </div>
     </div>
   </section>
@@ -533,11 +552,47 @@
           </div>
           <button type="button" id="closeTrackBtn" style="font-size:18px; width:36px; height:36px; border-radius:50%; border:1px solid rgba(0,0,0,0.18); cursor:pointer;">×</button>
         </div>
-        <div class="coupon-box">
-          <input id="trackCodeInp" class="r-input mono" type="text" placeholder="مثال: OB-4821 أو TRK-..." />
-          <button type="button" id="doTrackBtn">تتبّع</button>
+        <div style="display:flex; flex-direction:column; gap:6px;">
+          <div class="coupon-box">
+            <input id="trackCodeInp" class="r-input mono" type="text" placeholder="كود التتبع (OB-...) أو رقم الطلب (ORD-...)" />
+            <button type="button" id="doTrackBtn">تتبّع</button>
+          </div>
+          <input id="trackPhoneLast4Inp" class="r-input mono" type="tel" inputmode="numeric" maxlength="4" placeholder="آخر 4 أرقام من الهاتف (مطلوب لرقم الطلب ORD، اختياري لكود OB)" />
         </div>
         <div id="trackResult" style="font-size:12.5px; color:#333; min-height:48px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- STORE POLICIES MODAL (Libya Delivery, Return/Exchange & Privacy — Zero PII) -->
+  <div id="policyOverlay" class="receipt-overlay">
+    <div class="receipt-card">
+      <div class="receipt-paper" style="gap:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:10px; border-bottom:1px dashed rgba(0,0,0,0.2);">
+          <div>
+            <div style="font-size:14.5px; font-weight:700;">سياسات المتجر والتوصيل في ليبيا</div>
+            <div id="policyStoreTagline" style="font-size:11px; color:#666;">أزياء نسائية وعبايات فاخرة — الدفع عند الاستلام</div>
+          </div>
+          <button type="button" id="closePolicyBtn" style="font-size:18px; width:36px; height:36px; border-radius:50%; border:1px solid rgba(0,0,0,0.18); cursor:pointer;">×</button>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:10px; font-size:12.5px; line-height:1.7; color:#221B17;">
+          <div>
+            <strong>سياسة التوصيل</strong>
+            <p id="policyDeliveryBody" style="margin-top:3px; color:#4A3F38;">التوصيل متاح داخل طرابلس خلال 24 ساعة، وإلى باقي المدن الليبية خلال 48–72 ساعة مع إمكانية الدفع عند الاستلام.</p>
+          </div>
+          <div>
+            <strong>سياسة الاستبدال والاسترجاع</strong>
+            <p id="policyReturnBody" style="margin-top:3px; color:#4A3F38;">يحق للعميلة الاستبدال خلال 48 ساعة من الاستلام بشرط بقاء القطعة بحالتها الأصلية ومع البطاقة، وتُضاف قيمة المرتجع كرصيد محفظة أو استبدال مقاس.</p>
+          </div>
+          <div>
+            <strong>سياسة الخصوصية</strong>
+            <p id="policyPrivacyBody" style="margin-top:3px; color:#4A3F38;">تُستخدم بيانات الاسم ورقم الهاتف والعنوان حصراً لتأكيد الطلب وتوصيله داخل ليبيا ولا تتم مشاركتها مع أي أطراف غير مصرح لها.</p>
+          </div>
+          <div>
+            <strong>طرق الدفع المتاحة</strong>
+            <p id="policyPaymentBody" style="margin-top:3px; color:#4A3F38;">الدفع عند الاستلام (نقداً) أو عربون عبر المحافظ المحلية</p>
+          </div>
+        </div>
       </div>
     </div>
   </div>

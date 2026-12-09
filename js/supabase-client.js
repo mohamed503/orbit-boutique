@@ -663,11 +663,90 @@
     return fallbackBundle;
   }
 
-  async function trackOrderPublic(restaurantId, trackingCode) {
+  async function trackOrderPublic(restaurantId, trackingCode, phoneLast4) {
+    const cleanLast4 = String(phoneLast4 || '').replace(/\D/g, '').slice(-4);
     return rpc('track_order_public', {
       p_restaurant_id: restaurantId,
-      p_tracking_code: String(trackingCode || '').trim().toUpperCase()
+      p_tracking_code: String(trackingCode || '').trim().toUpperCase(),
+      p_phone_last4: cleanLast4 || null
     }, { auth: 'anon' });
+  }
+
+  async function getOpenTasksInbox(restaurantId) {
+    return rpc('get_open_tasks_inbox', {
+      p_restaurant_id: restaurantId
+    }, { auth: 'staff' });
+  }
+
+  async function computeCodRiskScore(restaurantId, phone, total, zoneId) {
+    return rpc('compute_cod_risk_score', {
+      p_restaurant_id: restaurantId,
+      p_phone: String(phone || '').trim(),
+      p_total: Number(Number(total || 0).toFixed(3)),
+      p_zone_id: zoneId || null
+    }, { auth: 'staff' });
+  }
+
+  async function lookupCustomerByPhone(restaurantId, phone) {
+    return rpc('lookup_customer_by_phone', {
+      p_restaurant_id: restaurantId,
+      p_phone: String(phone || '').trim()
+    }, { auth: 'staff' });
+  }
+
+  // ---------------- v8.1-P2: WAITLIST & ABANDONED CARTS ----------------
+  async function joinVariantWaitlist(restaurantId, variantId, customerPhone, customerName) {
+    return rpc('join_variant_waitlist', {
+      p_restaurant_id: restaurantId,
+      p_variant_id: variantId,
+      p_customer_phone: String(customerPhone || '').trim(),
+      p_customer_name: customerName ? String(customerName).trim() : null
+    }, { auth: 'anon' });
+  }
+
+  async function listRestockedWaitlistMatches(restaurantId, includeAllWaiting) {
+    return rpc('list_restocked_waitlist_matches', {
+      p_restaurant_id: restaurantId,
+      p_include_all_waiting: Boolean(includeAllWaiting)
+    }, { auth: 'staff' });
+  }
+
+  async function markWaitlistEntryStatus(restaurantId, waitlistId, status, convertedOrderId) {
+    return rpc('mark_waitlist_entry_status', {
+      p_restaurant_id: restaurantId,
+      p_waitlist_id: waitlistId,
+      p_status: String(status || '').trim(),
+      p_converted_order_id: convertedOrderId || null
+    }, { auth: 'staff' });
+  }
+
+  async function upsertAbandonedCart(payload) {
+    const d = payload || {};
+    return rpc('upsert_abandoned_cart', {
+      p_restaurant_id: d.restaurant_id || d.restaurantId,
+      p_session_token: String(d.session_token || d.sessionToken || '').trim(),
+      p_customer_phone: String(d.customer_phone || d.customerPhone || '').trim(),
+      p_customer_name: d.customer_name || d.customerName ? String(d.customer_name || d.customerName).trim() : null,
+      p_items: Array.isArray(d.items) ? d.items : [],
+      p_subtotal: Number(Number(d.subtotal || 0).toFixed(3)),
+      p_campaign_code: d.campaign_code || d.campaignCode ? String(d.campaign_code || d.campaignCode).trim() : null
+    }, { auth: 'anon' });
+  }
+
+  async function markAbandonedCartStatus(restaurantId, cartId, status, recoveredOrderId) {
+    return rpc('mark_abandoned_cart_status', {
+      p_restaurant_id: restaurantId,
+      p_cart_id: cartId,
+      p_status: String(status || '').trim(),
+      p_recovered_order_id: recoveredOrderId || null
+    }, { auth: 'staff' });
+  }
+
+  async function listAbandonedCartsQueue(restaurantId, status) {
+    return rpc('list_abandoned_carts_queue', {
+      p_restaurant_id: restaurantId,
+      p_status: status ? String(status).trim() : null
+    }, { auth: 'staff' });
   }
 
   async function getGeneralLedgerPaginated(restaurantId, accountCode, fromDate, toDate, limit, offset) {
@@ -709,7 +788,13 @@
       p_items: normItems,
       p_delivery_zone_id: payload.delivery_zone_id || null,
       p_promo_code: payload.promo_code || null,
-      p_idempotency_key: payload.idempotency_key || null
+      p_idempotency_key: payload.idempotency_key || null,
+      p_fbclid: payload.fbclid || null,
+      p_fbc: payload.fbc || null,
+      p_fbp: payload.fbp || null,
+      p_utm_source: payload.utm_source || null,
+      p_utm_medium: payload.utm_medium || null,
+      p_utm_campaign: payload.utm_campaign || null
     }, { auth: authMode });
   }
 
@@ -749,7 +834,7 @@
       reqOpts.returnMeta = true;
     }
     const params = {
-      select: 'id,display_number,tracking_code,invoice_number,status,payment_method,payment_status,customer_name,customer_phone,delivery_zone_name,delivery_address,subtotal_amount,promo_code,discount_amount,delivery_fee,total_amount,deposit_paid,returned_amount,cod_receivable_adjustment,cod_settled,courier_id,sales_journal_entry_id,general_notes,created_at,order_items(id,product_id:dish_id,variant_id,sku,variant_label,dish_name,unit_price,quantity,returned_qty,line_total)',
+      select: 'id,display_number,tracking_code,invoice_number,status,payment_method,payment_status,customer_name,customer_phone,delivery_zone_name,delivery_address,subtotal_amount,promo_code,discount_amount,delivery_fee,total_amount,deposit_paid,returned_amount,cod_receivable_adjustment,cod_settled,courier_id,sales_journal_entry_id,general_notes,cod_risk_score,cod_risk_reasons,fbclid,utm_source,utm_campaign,created_at,order_items(id,product_id:dish_id,variant_id,sku,variant_label,dish_name,unit_price,quantity,returned_qty,line_total)',
       restaurant_id: `eq.${restaurantId}`,
       order: 'created_at.desc,id.desc',
       limit: lim,
@@ -814,18 +899,22 @@
     'dailySummary',
     'variants',
     'deliveryZones',
-    'couriers'
+    'couriers',
+    'treasuries',
+    'paymentMethods',
+    'cashierShifts'
   ]);
 
   const ADMIN_TAB_HYDRATION_KEYS = Object.freeze({
-    overview: Object.freeze(['orders', 'dailySummary', 'variants', 'expenses', 'couriers']),
-    orders: Object.freeze(['orders', 'products', 'variants', 'deliveryZones', 'couriers']),
+    overview: Object.freeze(['orders', 'dailySummary', 'variants', 'expenses', 'couriers', 'treasuries', 'paymentMethods', 'cashierShifts']),
+    orders: Object.freeze(['orders', 'products', 'variants', 'deliveryZones', 'couriers', 'treasuries', 'paymentMethods', 'cashierShifts']),
     catalog: Object.freeze(['products', 'variants']),
-    purchases: Object.freeze(['suppliers', 'purchaseInvoices', 'variants']),
-    inventory: Object.freeze(['variants', 'stockMovements']),
-    reports: Object.freeze(['expenses', 'purchaseInvoices', 'couriers']),
-    shipping: Object.freeze(['orders', 'deliveryZones', 'couriers']),
-    returns: Object.freeze(['orders', 'variants', 'stockMovements']),
+    treasuries: Object.freeze(['treasuries', 'paymentMethods', 'treasuryTransfers', 'fixedAssets', 'expenses']),
+    purchases: Object.freeze(['suppliers', 'purchaseInvoices', 'supplierAdvances', 'purchaseLandedCosts', 'variants', 'treasuries', 'paymentMethods']),
+    inventory: Object.freeze(['variants', 'stockMovements', 'nrvWritedowns']),
+    reports: Object.freeze(['expenses', 'purchaseInvoices', 'couriers', 'treasuries', 'paymentMethods', 'fixedAssets']),
+    shipping: Object.freeze(['orders', 'deliveryZones', 'couriers', 'treasuries', 'paymentMethods']),
+    returns: Object.freeze(['orders', 'variants', 'stockMovements', 'customerWallets', 'treasuries', 'paymentMethods']),
     campaigns: Object.freeze(['promoCodes']),
     appearance: Object.freeze(['restaurant', 'products']),
     system: Object.freeze(['restaurant', 'auditLogs', 'staffMembers'])
@@ -834,7 +923,12 @@
   const CASHIER_RESTRICTED_HYDRATION_KEYS = new Set([
     'suppliers',
     'purchaseInvoices',
+    'supplierAdvances',
+    'purchaseLandedCosts',
     'stockMovements',
+    'nrvWritedowns',
+    'treasuryTransfers',
+    'fixedAssets',
     'expenses',
     'staffMembers',
     'auditLogs'
@@ -847,13 +941,22 @@
       orders: { key: 'orders', label: 'الطلبات', fallback: { rows: [], total: 0 }, fn: () => fetchAdminOrders(restaurantId, { limit: orderLim, offset: orderOff, withCount: true, status: opts && opts.orderStatus, search: opts && opts.orderSearch }) },
       products: { key: 'products', label: 'المنتجات', fallback: [], fn: () => select('products', { select: 'id,restaurant_id,category_id,name,slug,description,images,size_guide,base_price,compare_at_price,is_active,sort_order,created_at', restaurant_id: `eq.${restaurantId}`, order: 'created_at.asc', limit: '200' }, { auth: 'staff' }) },
       variants: { key: 'variants', label: 'المتغيرات والمخزون', fallback: [], fn: () => rpc('get_admin_product_variants', { p_restaurant_id: restaurantId, p_limit: 500 }, { auth: 'staff' }) },
-      deliveryZones: { key: 'deliveryZones', label: 'مناطق التوصيل', fallback: [], fn: () => select('delivery_zones', { select: 'id,name,fee,free_threshold,min_order,eta_mins,is_active,sort_order', restaurant_id: `eq.${restaurantId}`, order: 'name.asc', limit: '100' }, { auth: 'staff' }) },
+      deliveryZones: { key: 'deliveryZones', label: 'مناطق التوصيل', fallback: [], fn: () => select('delivery_zones', { select: 'id,name,fee,free_threshold,min_order,eta_mins,is_active,sort_order,delivery_fee_mode,courier_cost', restaurant_id: `eq.${restaurantId}`, order: 'name.asc', limit: '100' }, { auth: 'staff' }) },
       couriers: { key: 'couriers', label: 'المناديب', fallback: [], fn: () => select('couriers', { select: 'id,full_name,phone,vehicle_type,is_available,is_active,created_at', restaurant_id: `eq.${restaurantId}`, order: 'created_at.asc', limit: '100' }, { auth: 'staff' }) },
       promoCodes: { key: 'promoCodes', label: 'الكوبونات', fallback: [], fn: () => select('promo_codes', { select: 'id,code,discount_type,discount_value,min_order_amount,expires_at,max_uses,used_count,is_active,created_at', restaurant_id: `eq.${restaurantId}`, order: 'created_at.desc', limit: '100' }, { auth: 'staff' }) },
-      expenses: { key: 'expenses', label: 'المصروفات', fallback: [], fn: () => select('operating_expenses', { select: 'id,expense_number,category,amount,note,expense_date,payment_method,account_system_key,created_at', restaurant_id: `eq.${restaurantId}`, order: 'expense_date.desc', limit: '100' }, { auth: 'staff' }) },
+      expenses: { key: 'expenses', label: 'المصروفات', fallback: [], fn: () => select('operating_expenses', { select: 'id,expense_number,category,amount,note,expense_date,payment_method,payment_method_id,treasury_id,account_system_key,is_accrued,payment_status,paid_amount,balance_due,due_date,vendor_name,created_at', restaurant_id: `eq.${restaurantId}`, order: 'expense_date.desc', limit: '100' }, { auth: 'staff' }) },
       suppliers: { key: 'suppliers', label: 'الموردون', fallback: [], fn: () => fetchSuppliers(restaurantId) },
       purchaseInvoices: { key: 'purchaseInvoices', label: 'فواتير المشتريات', fallback: [], fn: () => fetchPurchaseInvoices(restaurantId) },
+      supplierAdvances: { key: 'supplierAdvances', label: 'سلف الموردين', fallback: [], fn: () => fetchSupplierAdvances(restaurantId) },
+      purchaseLandedCosts: { key: 'purchaseLandedCosts', label: 'المصاريف التكميلية', fallback: [], fn: () => fetchPurchaseLandedCosts(restaurantId) },
       stockMovements: { key: 'stockMovements', label: 'حركات المخزون', fallback: [], fn: () => fetchStockMovements(restaurantId) },
+      nrvWritedowns: { key: 'nrvWritedowns', label: 'هبوط المخزون NRV', fallback: [], fn: () => fetchInventoryNrvWritedowns(restaurantId) },
+      treasuries: { key: 'treasuries', label: 'الخزائن', fallback: [], fn: () => fetchTreasuries(restaurantId) },
+      paymentMethods: { key: 'paymentMethods', label: 'طرق الدفع', fallback: [], fn: () => fetchPaymentMethods(restaurantId) },
+      treasuryTransfers: { key: 'treasuryTransfers', label: 'تحويلات الخزائن', fallback: [], fn: () => fetchTreasuryTransfers(restaurantId) },
+      cashierShifts: { key: 'cashierShifts', label: 'ورديات الكاشير', fallback: [], fn: () => fetchCashierShifts(restaurantId) },
+      customerWallets: { key: 'customerWallets', label: 'محافظ العملاء', fallback: [], fn: () => fetchCustomerWallets(restaurantId) },
+      fixedAssets: { key: 'fixedAssets', label: 'الأصول الثابتة', fallback: [], fn: () => fetchFixedAssets(restaurantId) },
       auditLogs: { key: 'auditLogs', label: 'سجل التدقيق', fallback: [], fn: () => select('audit_logs', { select: 'id,entity_table,entity_id,action,reason,created_at', restaurant_id: `eq.${restaurantId}`, order: 'created_at.desc', limit: '100' }, { auth: 'staff' }) },
       restaurant: { key: 'restaurant', label: 'بيانات المتجر', fallback: [], fn: () => select('restaurants', { select: 'id,name,slug,phone,address,currency_code,theme_config', id: `eq.${restaurantId}`, limit: '1' }, { auth: 'staff' }) },
       dailySummary: { key: 'dailySummary', label: 'ملخص اليوم', fallback: null, fn: () => fetchDailyExecutiveSummary(restaurantId, null) },
@@ -1133,7 +1236,9 @@
       p_treasury_account_code: payload.treasury_account_code || '1110',
       p_tx_date: payload.tx_date || null,
       p_note: payload.note || '',
-      p_idempotency_key: payload.idempotency_key || null
+      p_idempotency_key: payload.idempotency_key || null,
+      p_treasury_id: payload.treasury_id || null,
+      p_payment_method_id: payload.payment_method_id || null
     }, { auth: 'staff' });
   }
 
@@ -1184,7 +1289,10 @@
       p_bank_amount: Number(payload.bank_amount || 0),
       p_inventory_lines: payload.inventory_lines || [],
       p_description: payload.description || 'قيد الأرصدة الافتتاحية وبضاعة أول المدة',
-      p_idempotency_key: payload.idempotency_key || null
+      p_idempotency_key: payload.idempotency_key || null,
+      p_treasury_balances: payload.treasury_balances || [],
+      p_extra_lines: payload.extra_lines || [],
+      p_ppe_assets: payload.ppe_assets || []
     }, { auth: 'staff' });
   }
 
@@ -1203,7 +1311,11 @@
       p_notes: payload.notes || '',
       p_idempotency_key: payload.idempotency_key || null,
       p_currency_code: payload.currency_code || 'LYD',
-      p_exchange_rate: Number(payload.exchange_rate || 1)
+      p_exchange_rate: Number(payload.exchange_rate || 1),
+      p_payment_method_id: payload.payment_method_id || null,
+      p_treasury_id: payload.treasury_id || null,
+      p_payment_splits: payload.payment_splits || null,
+      p_apply_advance_amount: Number(payload.apply_advance_amount || 0)
     }, { auth: 'staff' });
   }
 
@@ -1230,15 +1342,25 @@
       p_purchase_invoice_id: payload.purchase_invoice_id || null,
       p_reference_no: payload.reference_no || '',
       p_notes: payload.notes || '',
-      p_idempotency_key: payload.idempotency_key || null
+      p_idempotency_key: payload.idempotency_key || null,
+      p_cash_discount: Number(payload.cash_discount || 0),
+      p_payment_method_id: payload.payment_method_id || null,
+      p_treasury_id: payload.treasury_id || null,
+      p_payment_splits: payload.payment_splits || null
     }, { auth: 'staff' });
   }
 
-  async function postOrderSaleAccounting(orderId, postingDate, collectionChannel) {
+  async function postOrderSaleAccounting(orderId, postingDate, collectionChannel, extraOpts) {
+    const ext = extraOpts || {};
     return rpc('post_order_sale_accounting', {
       p_order_id: orderId,
       p_posting_date: postingDate || null,
-      p_collection_channel: collectionChannel || null
+      p_collection_channel: collectionChannel || null,
+      p_payments: ext.payments || null,
+      p_delivery_fee_mode: ext.delivery_fee_mode || null,
+      p_courier_delivery_cost: ext.courier_delivery_cost != null ? Number(ext.courier_delivery_cost) : null,
+      p_shift_id: ext.shift_id || null,
+      p_ar_due_date: ext.ar_due_date || null
     }, { auth: 'staff' });
   }
 
@@ -1252,7 +1374,10 @@
       p_refund_method: payload.refund_method || 'cash',
       p_reason: payload.reason || '',
       p_posting_date: payload.posting_date || null,
-      p_idempotency_key: payload.idempotency_key || null
+      p_idempotency_key: payload.idempotency_key || null,
+      p_item_condition: payload.item_condition || (payload.restock === false ? 'damaged' : 'restockable'),
+      p_refund_payment_method_id: payload.refund_payment_method_id || null,
+      p_refund_treasury_id: payload.refund_treasury_id || null
     }, { auth: 'staff' });
   }
 
@@ -1264,7 +1389,10 @@
       p_payment_method: payload.payment_method || 'cash',
       p_settlement_date: payload.settlement_date || null,
       p_notes: payload.notes || '',
-      p_idempotency_key: payload.idempotency_key || null
+      p_idempotency_key: payload.idempotency_key || null,
+      p_payment_method_id: payload.payment_method_id || null,
+      p_treasury_id: payload.treasury_id || null,
+      p_deduct_courier_payable: Boolean(payload.deduct_courier_payable)
     }, { auth: 'staff' });
   }
 
@@ -1277,7 +1405,13 @@
       p_expense_date: payload.expense_date || null,
       p_account_system_key: payload.account_system_key || 'OPEX_GENERAL',
       p_note: payload.note || '',
-      p_idempotency_key: payload.idempotency_key || null
+      p_idempotency_key: payload.idempotency_key || null,
+      p_payment_method_id: payload.payment_method_id || null,
+      p_treasury_id: payload.treasury_id || null,
+      p_is_accrued: Boolean(payload.is_accrued),
+      p_expense_account_id: payload.expense_account_id || null,
+      p_due_date: payload.due_date || null,
+      p_vendor_name: payload.vendor_name || ''
     }, { auth: 'staff' });
   }
 
@@ -1369,6 +1503,372 @@
 
   async function getReconciliationReport(restaurantId, asOfDate) {
     return rpc('get_reconciliation_report', {
+      p_restaurant_id: restaurantId,
+      p_as_of_date: asOfDate || null
+    }, { auth: 'staff' });
+  }
+
+  // ---------------- v8.0.0 DYNAMIC TREASURIES, IAS 2, POS SHIFTS, IAS 16 & RECONCILIATION ----------------
+  async function seedDefaultTreasuriesAndPaymentMethods(restaurantId) {
+    return rpc('seed_default_treasuries_and_payment_methods', {
+      p_restaurant_id: restaurantId
+    }, { auth: 'staff' });
+  }
+
+  async function fetchTreasuries(restaurantId) {
+    return select('treasuries', {
+      select: 'id,restaurant_id,code,name_ar,name_en,treasury_type,gl_account_id,is_default,is_active,created_at,updated_at',
+      restaurant_id: `eq.${restaurantId}`,
+      order: 'code.asc',
+      limit: '100'
+    }, { auth: 'staff' });
+  }
+
+  async function fetchPaymentMethods(restaurantId) {
+    return select('payment_methods', {
+      select: 'id,restaurant_id,code,name_ar,name_en,method_type,treasury_id,use_clearing_account,clearing_account_id,fee_percent,fee_min,fee_max,requires_reference,show_in_pos,show_in_storefront,show_in_purchases,show_in_expenses,show_in_settlements,sort_order,is_active,created_at,updated_at',
+      restaurant_id: `eq.${restaurantId}`,
+      order: 'sort_order.asc,code.asc',
+      limit: '100'
+    }, { auth: 'staff' });
+  }
+
+  async function fetchTreasuryTransfers(restaurantId) {
+    return select('treasury_transfers', {
+      select: 'id,transfer_number,transfer_date,from_treasury_id,to_treasury_id,amount,transfer_type,received_by_name,reference_no,notes,journal_entry_id,created_at',
+      restaurant_id: `eq.${restaurantId}`,
+      order: 'transfer_date.desc,created_at.desc',
+      limit: '100'
+    }, { auth: 'staff' });
+  }
+
+  async function fetchSupplierAdvances(restaurantId) {
+    return select('supplier_advances', {
+      select: 'id,advance_number,supplier_id,advance_date,payment_method,payment_method_id,treasury_id,amount,applied_amount,remaining_amount,status,reference_no,notes,created_at',
+      restaurant_id: `eq.${restaurantId}`,
+      order: 'advance_date.desc,created_at.desc',
+      limit: '100'
+    }, { auth: 'staff' });
+  }
+
+  async function fetchPurchaseLandedCosts(restaurantId) {
+    return select('purchase_landed_costs', {
+      select: 'id,landed_cost_number,purchase_invoice_id,cost_date,cost_category,allocation_method,vendor_supplier_id,payment_method,payment_method_id,treasury_id,total_cost,capitalized_total,cogs_expensed_total,paid_amount,balance_due,reference_no,notes,created_at',
+      restaurant_id: `eq.${restaurantId}`,
+      order: 'cost_date.desc,created_at.desc',
+      limit: '100'
+    }, { auth: 'staff' });
+  }
+
+  async function fetchCashierShifts(restaurantId) {
+    return select('cashier_shifts', {
+      select: 'id,shift_number,cashier_name,status,opening_float,expected_cash,counted_cash,variance,drawer_treasury_id,sweep_treasury_id,cash_sales_total,non_cash_sales_total,ar_cash_collections,cash_refunds_total,sweep_amount,closing_float_retained,notes,opened_at,closed_at',
+      restaurant_id: `eq.${restaurantId}`,
+      order: 'opened_at.desc',
+      limit: '50'
+    }, { auth: 'staff' });
+  }
+
+  async function fetchCustomerWallets(restaurantId) {
+    return select('customer_wallets', {
+      select: 'id,customer_phone,customer_name,balance,created_at,updated_at',
+      restaurant_id: `eq.${restaurantId}`,
+      order: 'updated_at.desc',
+      limit: '100'
+    }, { auth: 'staff' });
+  }
+
+  async function fetchFixedAssets(restaurantId) {
+    return select('fixed_assets', {
+      select: 'id,asset_code,name_ar,name_en,category,asset_gl_account_id,acquisition_date,in_service_date,acquisition_cost,salvage_value,useful_life_months,depreciation_method,accumulated_depreciation,net_book_value,status,disposal_date,disposal_proceeds,disposal_gain_loss,notes,created_at',
+      restaurant_id: `eq.${restaurantId}`,
+      order: 'acquisition_date.desc,created_at.desc',
+      limit: '100'
+    }, { auth: 'staff' });
+  }
+
+  async function fetchInventoryNrvWritedowns(restaurantId) {
+    return select('inventory_nrv_writedowns', {
+      select: 'id,writedown_number,writedown_date,variant_id,qty_on_hand,old_unit_cost,new_nrv_unit_cost,old_total_value,new_total_value,writedown_amount,reason,created_at',
+      restaurant_id: `eq.${restaurantId}`,
+      order: 'writedown_date.desc,created_at.desc',
+      limit: '100'
+    }, { auth: 'staff' });
+  }
+
+  async function upsertTreasury(payload) {
+    return rpc('upsert_treasury', {
+      p_restaurant_id: payload.restaurant_id,
+      p_code: payload.code,
+      p_name_ar: payload.name_ar,
+      p_name_en: payload.name_en || '',
+      p_treasury_type: payload.treasury_type || 'bank',
+      p_gl_account_id: payload.gl_account_id || null,
+      p_is_default: Boolean(payload.is_default),
+      p_is_active: payload.is_active !== false,
+      p_treasury_id: payload.treasury_id || null
+    }, { auth: 'staff' });
+  }
+
+  async function upsertPaymentMethod(payload) {
+    return rpc('upsert_payment_method', {
+      p_restaurant_id: payload.restaurant_id,
+      p_code: payload.code,
+      p_name_ar: payload.name_ar,
+      p_name_en: payload.name_en || '',
+      p_method_type: payload.method_type || 'wallet',
+      p_treasury_id: payload.treasury_id || null,
+      p_use_clearing_account: Boolean(payload.use_clearing_account),
+      p_clearing_account_id: payload.clearing_account_id || null,
+      p_fee_percent: Number(payload.fee_percent || 0),
+      p_fee_min: Number(payload.fee_min || 0),
+      p_fee_max: payload.fee_max != null && payload.fee_max !== '' ? Number(payload.fee_max) : null,
+      p_requires_reference: Boolean(payload.requires_reference),
+      p_show_in_pos: payload.show_in_pos !== false,
+      p_show_in_storefront: Boolean(payload.show_in_storefront),
+      p_show_in_purchases: payload.show_in_purchases !== false,
+      p_show_in_expenses: payload.show_in_expenses !== false,
+      p_show_in_settlements: payload.show_in_settlements !== false,
+      p_sort_order: Number(payload.sort_order || 100),
+      p_is_active: payload.is_active !== false,
+      p_payment_method_id: payload.payment_method_id || null
+    }, { auth: 'staff' });
+  }
+
+  async function postTreasuryTransfer(payload) {
+    return rpc('post_treasury_transfer', {
+      p_restaurant_id: payload.restaurant_id,
+      p_from_treasury_id: payload.from_treasury_id,
+      p_to_treasury_id: payload.to_treasury_id,
+      p_amount: Number(payload.amount || 0),
+      p_transfer_date: payload.transfer_date || null,
+      p_transfer_type: payload.transfer_type || 'internal_transfer',
+      p_received_by_name: payload.received_by_name || '',
+      p_reference_no: payload.reference_no || '',
+      p_notes: payload.notes || '',
+      p_idempotency_key: payload.idempotency_key || null
+    }, { auth: 'staff' });
+  }
+
+  async function settleClearingAccount(payload) {
+    return rpc('settle_clearing_account', {
+      p_restaurant_id: payload.restaurant_id,
+      p_clearing_account_id: payload.clearing_account_id,
+      p_target_treasury_id: payload.target_treasury_id,
+      p_amount: Number(payload.amount || 0),
+      p_settlement_date: payload.settlement_date || null,
+      p_reference_no: payload.reference_no || '',
+      p_notes: payload.notes || '',
+      p_idempotency_key: payload.idempotency_key || null
+    }, { auth: 'staff' });
+  }
+
+  async function postPurchaseLandedCost(payload) {
+    return rpc('post_purchase_landed_cost', {
+      p_restaurant_id: payload.restaurant_id,
+      p_purchase_invoice_id: payload.purchase_invoice_id,
+      p_cost_date: payload.cost_date,
+      p_total_cost: Number(payload.total_cost || 0),
+      p_payment_method: payload.payment_method || 'cash',
+      p_cost_category: payload.cost_category || 'freight',
+      p_allocation_method: payload.allocation_method || 'value',
+      p_vendor_supplier_id: payload.vendor_supplier_id || null,
+      p_payment_method_id: payload.payment_method_id || null,
+      p_treasury_id: payload.treasury_id || null,
+      p_reference_no: payload.reference_no || '',
+      p_notes: payload.notes || '',
+      p_idempotency_key: payload.idempotency_key || null
+    }, { auth: 'staff' });
+  }
+
+  async function recordSupplierAdvance(payload) {
+    return rpc('record_supplier_advance', {
+      p_restaurant_id: payload.restaurant_id,
+      p_supplier_id: payload.supplier_id,
+      p_advance_date: payload.advance_date,
+      p_payment_method: payload.payment_method || 'cash',
+      p_amount: Number(payload.amount || 0),
+      p_payment_method_id: payload.payment_method_id || null,
+      p_treasury_id: payload.treasury_id || null,
+      p_reference_no: payload.reference_no || '',
+      p_notes: payload.notes || '',
+      p_idempotency_key: payload.idempotency_key || null
+    }, { auth: 'staff' });
+  }
+
+  async function applySupplierAdvance(payload) {
+    return rpc('apply_supplier_advance', {
+      p_restaurant_id: payload.restaurant_id,
+      p_supplier_advance_id: payload.supplier_advance_id,
+      p_purchase_invoice_id: payload.purchase_invoice_id,
+      p_amount: Number(payload.amount || 0),
+      p_application_date: payload.application_date || null,
+      p_notes: payload.notes || '',
+      p_idempotency_key: payload.idempotency_key || null
+    }, { auth: 'staff' });
+  }
+
+  async function recordCustomerArPayment(payload) {
+    return rpc('record_customer_ar_payment', {
+      p_restaurant_id: payload.restaurant_id,
+      p_order_id: payload.order_id,
+      p_amount: Number(payload.amount || 0),
+      p_payment_method: payload.payment_method || 'cash',
+      p_payment_date: payload.payment_date || null,
+      p_payment_method_id: payload.payment_method_id || null,
+      p_treasury_id: payload.treasury_id || null,
+      p_shift_id: payload.shift_id || null,
+      p_reference_no: payload.reference_no || '',
+      p_notes: payload.notes || '',
+      p_idempotency_key: payload.idempotency_key || null
+    }, { auth: 'staff' });
+  }
+
+  async function getArAgingReport(restaurantId, asOfDate) {
+    return rpc('get_ar_aging_report', {
+      p_restaurant_id: restaurantId,
+      p_as_of_date: asOfDate || null
+    }, { auth: 'staff' });
+  }
+
+  async function openCashierShift(payload) {
+    return rpc('open_cashier_shift', {
+      p_restaurant_id: payload.restaurant_id,
+      p_cashier_name: payload.cashier_name || '',
+      p_opening_float: Number(payload.opening_float || 0),
+      p_drawer_treasury_id: payload.drawer_treasury_id || null,
+      p_notes: payload.notes || '',
+      p_idempotency_key: payload.idempotency_key || null
+    }, { auth: 'staff' });
+  }
+
+  async function closeCashierShift(payload) {
+    return rpc('close_cashier_shift', {
+      p_shift_id: payload.shift_id,
+      p_counted_cash: Number(payload.counted_cash || 0),
+      p_closing_float_retained: Number(payload.closing_float_retained || 0),
+      p_sweep_treasury_id: payload.sweep_treasury_id || null,
+      p_closing_date: payload.closing_date || null,
+      p_received_by_name: payload.received_by_name || '',
+      p_notes: payload.notes || '',
+      p_idempotency_key: payload.idempotency_key || null
+    }, { auth: 'staff' });
+  }
+
+  async function redeemOrRefundCustomerWallet(payload) {
+    return rpc('redeem_or_refund_customer_wallet', {
+      p_restaurant_id: payload.restaurant_id,
+      p_customer_phone: payload.customer_phone,
+      p_mode: payload.mode || 'cash_refund',
+      p_amount: Number(payload.amount || 0),
+      p_order_id: payload.order_id || null,
+      p_payment_method: payload.payment_method || 'cash',
+      p_payment_method_id: payload.payment_method_id || null,
+      p_treasury_id: payload.treasury_id || null,
+      p_tx_date: payload.tx_date || null,
+      p_notes: payload.notes || '',
+      p_idempotency_key: payload.idempotency_key || null
+    }, { auth: 'staff' });
+  }
+
+  async function getCustomerWalletReconciliation(restaurantId, asOfDate) {
+    return rpc('get_customer_wallet_reconciliation', {
+      p_restaurant_id: restaurantId,
+      p_as_of_date: asOfDate || null
+    }, { auth: 'staff' });
+  }
+
+  async function postInventoryNrvWritedown(payload) {
+    return rpc('post_inventory_nrv_writedown', {
+      p_restaurant_id: payload.restaurant_id,
+      p_variant_id: payload.variant_id,
+      p_new_nrv_unit_cost: Number(payload.new_nrv_unit_cost || 0),
+      p_writedown_date: payload.writedown_date || null,
+      p_reason: payload.reason || '',
+      p_idempotency_key: payload.idempotency_key || null
+    }, { auth: 'staff' });
+  }
+
+  async function recordOperatingExpenseAccounting(payload) {
+    return rpc('record_operating_expense_accounting', {
+      p_restaurant_id: payload.restaurant_id,
+      p_category: payload.category || 'عام',
+      p_amount: Number(payload.amount || 0),
+      p_payment_method: payload.payment_method || 'cash',
+      p_expense_date: payload.expense_date || null,
+      p_account_system_key: payload.account_system_key || 'OPEX_GENERAL',
+      p_note: payload.note || '',
+      p_idempotency_key: payload.idempotency_key || null,
+      p_payment_method_id: payload.payment_method_id || null,
+      p_treasury_id: payload.treasury_id || null,
+      p_is_accrued: Boolean(payload.is_accrued),
+      p_expense_account_id: payload.expense_account_id || null,
+      p_due_date: payload.due_date || null,
+      p_vendor_name: payload.vendor_name || ''
+    }, { auth: 'staff' });
+  }
+
+  async function settleAccruedExpense(payload) {
+    return rpc('settle_accrued_expense', {
+      p_restaurant_id: payload.restaurant_id,
+      p_expense_id: payload.expense_id,
+      p_amount: Number(payload.amount || 0),
+      p_payment_method: payload.payment_method || 'cash',
+      p_payment_method_id: payload.payment_method_id || null,
+      p_treasury_id: payload.treasury_id || null,
+      p_settlement_date: payload.settlement_date || null,
+      p_notes: payload.notes || '',
+      p_idempotency_key: payload.idempotency_key || null
+    }, { auth: 'staff' });
+  }
+
+  async function registerFixedAsset(payload) {
+    return rpc('register_fixed_asset', {
+      p_restaurant_id: payload.restaurant_id,
+      p_name_ar: payload.name_ar,
+      p_category: payload.category || 'equipment',
+      p_acquisition_cost: Number(payload.acquisition_cost || 0),
+      p_salvage_value: Number(payload.salvage_value || 0),
+      p_useful_life_months: Number(payload.useful_life_months || 60),
+      p_acquisition_date: payload.acquisition_date || null,
+      p_payment_method: payload.payment_method || 'bank',
+      p_payment_method_id: payload.payment_method_id || null,
+      p_treasury_id: payload.treasury_id || null,
+      p_supplier_id: payload.supplier_id || null,
+      p_asset_gl_account_id: payload.asset_gl_account_id || null,
+      p_name_en: payload.name_en || '',
+      p_notes: payload.notes || '',
+      p_idempotency_key: payload.idempotency_key || null
+    }, { auth: 'staff' });
+  }
+
+  async function postMonthlyDepreciation(payload) {
+    return rpc('post_monthly_depreciation', {
+      p_restaurant_id: payload.restaurant_id,
+      p_period_year: Number(payload.period_year),
+      p_period_month: Number(payload.period_month),
+      p_posting_date: payload.posting_date || null,
+      p_asset_id: payload.asset_id || null,
+      p_idempotency_key: payload.idempotency_key || null
+    }, { auth: 'staff' });
+  }
+
+  async function disposeFixedAsset(payload) {
+    return rpc('dispose_fixed_asset', {
+      p_restaurant_id: payload.restaurant_id,
+      p_fixed_asset_id: payload.fixed_asset_id,
+      p_disposal_date: payload.disposal_date || null,
+      p_proceeds: Number(payload.proceeds || 0),
+      p_payment_method: payload.payment_method || 'cash',
+      p_payment_method_id: payload.payment_method_id || null,
+      p_treasury_id: payload.treasury_id || null,
+      p_notes: payload.notes || '',
+      p_idempotency_key: payload.idempotency_key || null
+    }, { auth: 'staff' });
+  }
+
+  async function runExactReconciliationAudit(restaurantId, asOfDate) {
+    return rpc('run_exact_reconciliation_audit', {
       p_restaurant_id: restaurantId,
       p_as_of_date: asOfDate || null
     }, { auth: 'staff' });
@@ -1691,6 +2191,219 @@
     return Array.isArray(rows) && rows.length ? rows[0] : null;
   }
 
+
+  // =========================================================================
+  // v8.2-P1: Meta CAPI (Confirmed-COD Only), Meta Catalog Feed & Campaigns
+  // =========================================================================
+  async function saveMetaCapiSettings(payload) {
+    return rpc('save_meta_capi_settings', {
+      p_restaurant_id: payload.restaurant_id,
+      p_meta_pixel_id: payload.meta_pixel_id !== undefined ? payload.meta_pixel_id : null,
+      p_capi_token: payload.capi_token !== undefined ? payload.capi_token : null,
+      p_test_event_code: payload.test_event_code !== undefined ? payload.test_event_code : null,
+      p_capi_enabled: payload.capi_enabled !== undefined ? Boolean(payload.capi_enabled) : null,
+      p_catalog_feed_enabled: payload.catalog_feed_enabled !== undefined ? Boolean(payload.catalog_feed_enabled) : null,
+      p_default_store_url: payload.default_store_url !== undefined ? payload.default_store_url : null
+    }, { auth: 'staff' });
+  }
+
+  async function getMetaCapiSettings(restaurantId) {
+    return rpc('get_meta_capi_settings', {
+      p_restaurant_id: restaurantId
+    }, { auth: 'staff' });
+  }
+
+  async function getMetaCapiOrderPayload(restaurantId, orderId) {
+    return rpc('get_meta_capi_order_payload', {
+      p_restaurant_id: restaurantId,
+      p_order_id: orderId
+    }, { auth: 'staff' });
+  }
+
+  async function recordMetaCapiDispatch(payload) {
+    return rpc('record_meta_capi_dispatch', {
+      p_restaurant_id: payload.restaurant_id,
+      p_order_id: payload.order_id,
+      p_event_id: payload.event_id,
+      p_order_status: payload.order_status,
+      p_value_lyd: Number(payload.value_lyd || 0),
+      p_dispatch_status: payload.dispatch_status,
+      p_http_status: payload.http_status != null ? Number(payload.http_status) : null,
+      p_response_summary: payload.response_summary || {}
+    }, { auth: 'staff' });
+  }
+
+  async function exportMetaOfflineConversionsCsv(restaurantId, dateFrom, dateTo, onlyDelivered) {
+    return rpc('export_meta_offline_conversions_csv', {
+      p_restaurant_id: restaurantId,
+      p_date_from: dateFrom || null,
+      p_date_to: dateTo || null,
+      p_only_delivered: Boolean(onlyDelivered)
+    }, { auth: 'staff' });
+  }
+
+  async function getMetaCatalogFeedRows(restaurantId, baseUrl) {
+    return rpc('get_meta_catalog_feed_rows', {
+      p_restaurant_id: restaurantId,
+      p_base_url: baseUrl || ''
+    }, { auth: 'anon' });
+  }
+
+  async function upsertMarketingCampaign(payload) {
+    return rpc('upsert_marketing_campaign', {
+      p_restaurant_id: payload.restaurant_id,
+      p_code: payload.code,
+      p_name: payload.name,
+      p_utm_campaign: payload.utm_campaign || null,
+      p_utm_source: payload.utm_source || 'facebook',
+      p_utm_medium: payload.utm_medium || 'paid_social',
+      p_auto_coupon_id: payload.auto_coupon_id || null,
+      p_budget_limit_lyd: Number(payload.budget_limit_lyd || 0),
+      p_ad_spend_lyd: Number(payload.ad_spend_lyd || 0),
+      p_ad_spend_usd: Number(payload.ad_spend_usd || 0),
+      p_fx_rate_lyd: Number(payload.fx_rate_lyd || 1),
+      p_is_active: payload.is_active !== false,
+      p_notes: payload.notes || null
+    }, { auth: 'staff' });
+  }
+
+  async function resolveCampaignLanding(restaurantId, campaignCode) {
+    return rpc('resolve_campaign_landing', {
+      p_restaurant_id: restaurantId,
+      p_campaign_code: campaignCode
+    }, { auth: 'anon' });
+  }
+
+  async function recordProductFunnelEvent(restaurantId, productId, eventType) {
+    return rpc('record_product_funnel_event', {
+      p_restaurant_id: restaurantId,
+      p_product_id: productId,
+      p_event_type: eventType
+    }, { auth: 'anon' });
+  }
+
+  async function getCampaignProfitabilityReport(restaurantId, dateFrom, dateTo) {
+    return rpc('get_campaign_profitability_report', {
+      p_restaurant_id: restaurantId,
+      p_date_from: dateFrom || null,
+      p_date_to: dateTo || null
+    }, { auth: 'staff' });
+  }
+
+  async function getProductFunnel30d(restaurantId, days) {
+    return rpc('get_product_funnel_30d', {
+      p_restaurant_id: restaurantId,
+      p_days: Number(days || 30)
+    }, { auth: 'staff' });
+  }
+
+  async function dispatchMetaCapiEdge(restaurantId, orderId, forceResend) {
+    const cfg = getConfig();
+    const sess = getSession();
+    if (!cfg || !cfg.url || !sess || !sess.access_token) {
+      return { ok: false, error: 'غير متصل بالسحابة أو الجلسة منتهية' };
+    }
+    const base = String(cfg.url).replace(/\/+$/, '');
+    const res = await fetch(`${base}/functions/v1/meta-capi-dispatch`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: cfg.anonKey,
+        Authorization: `Bearer ${sess.access_token}`
+      },
+      body: JSON.stringify({
+        restaurant_id: restaurantId,
+        order_id: orderId,
+        force_resend: Boolean(forceResend)
+      })
+    });
+    const text = await res.text();
+    try { return JSON.parse(text); } catch { return { ok: res.ok, raw: text }; }
+  }
+
+  function getMetaCatalogFeedUrl(restaurantId, format, baseUrl) {
+    const cfg = getConfig();
+    if (!cfg || !cfg.url || !restaurantId) return '';
+    const base = String(cfg.url).replace(/\/+$/, '');
+    const qs = new URLSearchParams({
+      restaurant_id: String(restaurantId),
+      format: format === 'xml' ? 'xml' : 'csv'
+    });
+    if (baseUrl) qs.set('base_url', String(baseUrl));
+    return `${base}/functions/v1/meta-catalog-feed?${qs.toString()}`;
+  }
+
+  // ============================================================================
+  // v8.2-P2: RFM Customer Intelligence, Market Basket & SEO/GEO Readiness (048)
+  // ============================================================================
+  async function getCustomerRfmSegments(restaurantId, lookbackDays = 365, limit = 200) {
+    return rpc('get_customer_rfm_segments', {
+      p_restaurant_id: restaurantId,
+      p_lookback_days: Number(lookbackDays || 365),
+      p_limit: Number(limit || 200)
+    }, { auth: true });
+  }
+
+  async function exportRfmMetaAudienceCsv(restaurantId, segment = 'all', lookbackDays = 365) {
+    return rpc('export_rfm_meta_audience_csv', {
+      p_restaurant_id: restaurantId,
+      p_segment: String(segment || 'all'),
+      p_lookback_days: Number(lookbackDays || 365)
+    }, { auth: true });
+  }
+
+  async function getMarketBasketPairs(restaurantId, lookbackDays = 180, minCoOccurrences = 2, limit = 25) {
+    return rpc('get_market_basket_pairs', {
+      p_restaurant_id: restaurantId,
+      p_lookback_days: Number(lookbackDays || 180),
+      p_min_co_occurrences: Number(minCoOccurrences || 2),
+      p_limit: Number(limit || 25)
+    }, { auth: true });
+  }
+
+  async function upsertStorePoliciesAndSeo(payload) {
+    const d = payload || {};
+    return rpc('upsert_store_policies_and_seo', {
+      p_restaurant_id: d.restaurant_id,
+      p_store_tagline: d.store_tagline || null,
+      p_meta_description: d.meta_description || null,
+      p_store_city: d.store_city || null,
+      p_canonical_url: d.canonical_url || null,
+      p_whatsapp_public: d.whatsapp_public || null,
+      p_delivery_policy: d.delivery_policy || null,
+      p_return_exchange_policy: d.return_exchange_policy || null,
+      p_privacy_policy: d.privacy_policy || null,
+      p_payment_methods_summary: d.payment_methods_summary || null,
+      p_llms_custom_notes: d.llms_custom_notes || null,
+      p_llms_enabled: d.llms_enabled !== false,
+      p_jsonld_enabled: d.jsonld_enabled !== false
+    }, { auth: true });
+  }
+
+  async function getPublicStoreSeoAndPolicies(restaurantId) {
+    return rpc('get_public_store_seo_and_policies', {
+      p_restaurant_id: restaurantId
+    }, { auth: false });
+  }
+
+  async function getLlmsTxtPayload(restaurantId, baseUrl = '') {
+    return rpc('get_llms_txt_payload', {
+      p_restaurant_id: restaurantId,
+      p_base_url: String(baseUrl || '')
+    }, { auth: false });
+  }
+
+  function getLlmsTxtUrl(restaurantId, baseUrl) {
+    const cfg = getConfig();
+    if (!cfg || !cfg.url || !restaurantId) return '';
+    const base = String(cfg.url).replace(/\/+$/, '');
+    const qs = new URLSearchParams({
+      restaurant_id: String(restaurantId)
+    });
+    if (baseUrl) qs.set('base_url', String(baseUrl));
+    return `${base}/functions/v1/llms-txt?${qs.toString()}`;
+  }
+
   const OrbitSupabaseClient = {
     PUBLIC_VARIANT_COLUMNS,
     getConfig,
@@ -1713,6 +2426,35 @@
     invalidateStorefrontCache,
     validatePromoCode,
     trackOrderPublic,
+    getOpenTasksInbox,
+    computeCodRiskScore,
+    lookupCustomerByPhone,
+    joinVariantWaitlist,
+    listRestockedWaitlistMatches,
+    markWaitlistEntryStatus,
+    upsertAbandonedCart,
+    markAbandonedCartStatus,
+    listAbandonedCartsQueue,
+    saveMetaCapiSettings,
+    getMetaCapiSettings,
+    getMetaCapiOrderPayload,
+    recordMetaCapiDispatch,
+    exportMetaOfflineConversionsCsv,
+    getMetaCatalogFeedRows,
+    upsertMarketingCampaign,
+    resolveCampaignLanding,
+    recordProductFunnelEvent,
+    getCampaignProfitabilityReport,
+    getProductFunnel30d,
+    dispatchMetaCapiEdge,
+    getMetaCatalogFeedUrl,
+    getCustomerRfmSegments,
+    exportRfmMetaAudienceCsv,
+    getMarketBasketPairs,
+    upsertStorePoliciesAndSeo,
+    getPublicStoreSeoAndPolicies,
+    getLlmsTxtPayload,
+    getLlmsTxtUrl,
     getGeneralLedgerPaginated,
     createOdooStoreOrder,
     setOrderStatus,
@@ -1761,6 +2503,36 @@
     getIncomeStatement,
     getBalanceSheet,
     getReconciliationReport,
+    seedDefaultTreasuriesAndPaymentMethods,
+    fetchTreasuries,
+    fetchPaymentMethods,
+    fetchTreasuryTransfers,
+    fetchSupplierAdvances,
+    fetchPurchaseLandedCosts,
+    fetchCashierShifts,
+    fetchCustomerWallets,
+    fetchFixedAssets,
+    fetchInventoryNrvWritedowns,
+    upsertTreasury,
+    upsertPaymentMethod,
+    postTreasuryTransfer,
+    settleClearingAccount,
+    postPurchaseLandedCost,
+    recordSupplierAdvance,
+    applySupplierAdvance,
+    recordCustomerArPayment,
+    getArAgingReport,
+    openCashierShift,
+    closeCashierShift,
+    redeemOrRefundCustomerWallet,
+    getCustomerWalletReconciliation,
+    postInventoryNrvWritedown,
+    recordOperatingExpenseAccounting,
+    settleAccruedExpense,
+    registerFixedAsset,
+    postMonthlyDepreciation,
+    disposeFixedAsset,
+    runExactReconciliationAudit,
     createCourier,
     assignCourier,
     fetchStaffMembers,

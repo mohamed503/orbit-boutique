@@ -1,3 +1,426 @@
+# Orbit Boutique Women — v8.2.1 Red-Team Hardening Final Release Handoff (STOP-Gate Reached)
+
+- **Active Track:** `v8.2.1-redteam-hardening` (Principal Red-Team Audit Remediation — Single-Tenant Libya Store & IFRS/IAS 2 ERP)
+- **Active Branch:** `fix/v8.2.1-redteam-hardening` (branched from `v8.2.0-release` / `3db2d35`)
+- **Final Release Tag:** `v8.2.1-redteam-release`
+- **Completed Phases:**
+  - **Phase 1 (`P0 Blockers`: RT-01..RT-04)** — COMPLETE & VERIFIED (`v8.2.1-P1-redteam-p0`)
+  - **Phase 2 (`P1 Hardening`: RT-05..RT-07)** — COMPLETE & VERIFIED (`v8.2.1-P2-redteam-p1`)
+  - **Phase 3 (`P2 Hardening`: RT-08)** — COMPLETE & VERIFIED (`v8.2.1-redteam-release`)
+- **Release Status:** **COMPLETE — Ready for Production Deployment (Final STOP-Gate Reached)**
+- **Immutable SQL Baseline (`core.sql`, `store.sql`, `001`–`050`):** **0 files modified**
+- **Currency & Timezone:** `LYD` 3dp (`0.000`, `NUMERIC(15,3)`) · `Africa/Tripoli` (`UTC+2`) · Reconciliation Tolerance `0.000`
+
+## Completed in Phase 3 (`v8.2.1-redteam-release` — `RT-08`)
+- `supabase/migrations/051_v821_p2_redteam_hardening.sql` (Append-only, 100% idempotent):
+  - **`RT-08.1` (`get_meta_catalog_feed_rows` & `get_llms_txt_payload`):** Exact 2-arg RPC signatures preserved (`0` contract drifts); added per-IP, null-IP-store, and per-store global rate limiting (`enforce_rpc_rate_limit`), `LIMIT 2000` row cap on catalog feed, and DB canonical URL precedence (`store_policies.canonical_url` -> `restaurant_marketing_secrets.default_store_url`) over untrusted `p_base_url`, with strictly zero `cost_price` / `moving_avg_cost` exposure.
+  - **`RT-08.2` (`upsert_abandoned_cart`):** Fixed `22P02` numeric cast crash on malformed `unit_price` values (e.g. `"1.2.3"`, `"."`) and `22003` integer overflow on `qty` via strict regex guards before casting, preserving exact 7-arg signature & `anon, authenticated` grants.
+  - **`RT-08.3` (`marketing_campaigns.budget_used_lyd` Atomic Reversal):** Added `public.orders.campaign_budget_released BOOLEAN NOT NULL DEFAULT false` and non-accounting `AFTER UPDATE OF status` trigger `trg_orders_release_campaign_budget` that atomically releases `budget_used_lyd` once when an order transitions into `('cancelled', 'failed_delivery', 'delivery_failed')`, with zero interference with accounting triggers or `trg_orders_posted_invoice_guard`.
+- `supabase/functions/meta-catalog-feed/index.ts` & `supabase/functions/llms-txt/index.ts`:
+  - Locked down untrusted `base_url` query parameter via `resolveTrustedBaseUrl` (strict `ALLOWED_ORIGINS` allowlist; otherwise ignored so DB canonical URL governs links).
+  - Added `8000ms` `AbortController` timeout on upstream Supabase RPC calls returning `504 UPSTREAM_TIMEOUT`, plus explicit `429` handling when rate-limited.
+- `tests/test_v821_p2_regression.sh` & `tests/test_pg15_full_erp.sh` & `tests/test_v82_p2_rfm_seo_geo.sh`:
+  - All 10/10 verification & zero-regression gates **100% PASS**:
+    1. `tests/test_v821_p2_regression.sh`: **3/3 PASS** (Node.js `meta-catalog-feed`/`llms-txt` + 53 SQL scripts + `051` idempotency + live PG 15 `RT-08.1..3` + `0.000` recon)
+    2. `tests/audit_static_and_syntax.sh`: **5/5 PASS** (`12/12` JS valid, `0` CDNs, `0` inline scripts/handlers, `0` cost leak, `0` Telegram traces)
+    3. `python3 tests/test_contract_drift.py`: **PASS — 0 drifts** (`85/85` RPCs, `39/39` selects, `76` anon & `283` staff columns across `53` SQL migrations on live PG 15)
+    4. `node tests/test_v78_p3_write_proposals.mjs`: **8/8 PASS**
+    5. `tests/test_v821_p0_regression.sh`: **4/4 PASS**
+    6. `tests/test_v821_p1_regression.sh`: **3/3 PASS**
+    7. `tests/test_v80_p3_pos_shifts.sh`: **6/6 PASS**
+    8. `tests/test_v82_p1_meta_capi_catalog.sh`: **7/7 PASS**
+    9. `tests/test_v82_p2_rfm_seo_geo.sh`: **7/7 PASS** (`0` unindexed FKs across `public`)
+    10. `tests/test_pg15_full_erp.sh`: **100% PASS** (`53/53` SQL scripts + `040..051` idempotent re-runs)
+
+## Completed in Phase 1 (`v8.2.1-P1-redteam-p0`)
+- `supabase/migrations/049_v821_p0_redteam_blockers.sql` (`RT-01` kernel-isolated `ai_readonly_executor` + `_exec_ai_readonly_sql`, `RT-02` `executing` status CHECK on `ai_action_proposals`, `RT-04` `close_cashier_shift` zero-sweep fix + real `v_cash_refunds`).
+- `supabase/functions/ai-copilot/executor.ts` (`RT-02` atomic `pending -> executing` claim, `409` on race).
+- `supabase/functions/meta-capi-dispatch/index.ts` (`RT-03` real `resolve_my_restaurant_role` + `is_owner`/`restaurant_staff` RBAC).
+- `tests/test_v821_p0_regression.sh` (4/4 PASS + `049` idempotency + `0.000` recon).
+
+## Completed in Phase 2 (`v8.2.1-P2-redteam-p1`)
+- `supabase/migrations/050_v821_p1_treasury_transfer_rbac.sql` (`RT-05` `post_treasury_transfer` cashier `shift_sweep` scope lockdown: `cash_drawer` source only, non-drawer destination only, active `open` shift required).
+- `supabase/functions/meta-capi-dispatch/index.ts` (`RT-06` `ALLOWED_ORIGINS` CORS allowlist, `AbortController` `8000ms` timeout -> `504`, Meta Graph `Authorization: Bearer` header, explicit `audit_log_recorded`/`audit_log_status` surfacing).
+- `supabase/functions/ai-copilot/index.ts` & `providers.ts` (`RT-07` `10MB` base64 audio cap -> `413` before `native_audio` & Whisper, `AbortController` `45s` timeout on `generateText` -> `504`, `15s` timeout on `testProviderConnection`).
+- `tests/test_v821_p1_regression.sh` (3/3 PASS + 52 SQL scripts + `050` idempotency + `0.000` recon) + all 6 zero-regression gates PASS (`audit_static_and_syntax.sh` 5/5, `test_contract_drift.py` 0 drifts across 50 migrations & 85/85 RPCs, `test_v78_p3_write_proposals.mjs` 8/8, `test_v821_p0_regression.sh` 4/4, `test_v80_p3_pos_shifts.sh` 6/6, `test_v82_p1_meta_capi_catalog.sh` 7/7).
+
+---
+
+# Orbit Boutique Women — v8.2.0 Final Release Handoff (STOP-Gate Reached)
+
+- **Active Release Track:** `v8.1.0-libya-fb-growth` (Facebook-First Libya Growth Roadmap — All 4 Phases Complete)
+- **Completed Phase:** `v8.2-P2` (Final Phase) — RFM Customer Intelligence, Market Basket Analysis & SEO/GEO Readiness
+- **Active Branch:** `feat/v8.1.0-libya-fb-growth` (merged `--no-ff` from `feat/v8.2-p2-rfm-seo-geo`)
+- **Final Release Tag:** `v8.2.0-release`
+- **Previous STOP-Gate Tag:** `v8.2.0-P1-meta-capi-catalog`
+- **Immutable Accounting Core Tag:** `v8.0.0-accounting-erp-release`
+- **Currency & Timezone:** `LYD` 3dp (`0.000`, `NUMERIC(15,3)`) · `Africa/Tripoli` (`UTC+2`)
+- **Immutable SQL Baseline (`core.sql`, `store.sql`, `001`–`047`):** **0 files modified**
+- **Release Status:** **COMPLETE — Ready for Production Deployment**
+
+## v8.2-P2 Deliverables
+1. **`supabase/migrations/048_v82_p2_rfm_basket_and_seo_geo.sql`** (Append-only, 100% idempotent, zero accounting ledger writes)
+   - Created `public.store_policies` (PK `restaurant_id`, RLS enabled, `owner`/`manager` SELECT policy, `REVOKE ALL` from `PUBLIC`/`anon`).
+   - Added composite index `idx_orders_rfm_status_created` + 17 non-partial FK indexes (`idx_v82_*`) achieving **0 unindexed FKs** across the entire `public` schema.
+   - Added 6 RPCs:
+     - `get_customer_rfm_segments` (`owner`/`manager` only; `NTILE(5)` with `<5` customer fallback, joins GL `1140` AR & GL `2125` `customer_wallets` balances, includes `_libyan_phone_sha256`).
+     - `export_rfm_meta_audience_csv` (`owner`/`manager` only; returns SHA-256 hashed Libyan `218` phones & segment/monetary metadata with zero raw phone leakage).
+     - `get_market_basket_pairs` (`owner`/`manager` only; self-join on `order_items` via `COALESCE(pv.product_id, oi.dish_id)` computing support, confidence, lift, and suggested `-10%` LYD 3dp bundle price).
+     - `upsert_store_policies_and_seo` (`owner`/`manager` only; manages store SEO title/description, city, canonical URL, WhatsApp contact, shipping/return/privacy/COD policies, and `llms_txt_enabled`/`json_ld_enabled` flags).
+     - `get_public_store_seo_and_policies` (`anon, authenticated`; read-only with Libya defaults and zero cost leakage).
+     - `get_llms_txt_payload` (`anon, authenticated`; read-only catalog & policies JSON for `/llms.txt` with zero `cost_price`/`moving_avg_cost` exposure).
+2. **Edge Function & Static GEO File (`supabase/functions/llms-txt/index.ts`, `/llms.txt`)**
+   - Deno Edge Function serving `text/markdown; charset=utf-8` via `get_llms_txt_payload` with exported `formatLlmsTxt` helper and zero cost leakage, plus root static `/llms.txt` fallback for Cloudflare Pages / static hosting.
+3. **Storefront SEO/GEO & Policies Modal (`index.html`, `js/storefront-app.js`, `js/supabase-client.js`)**
+   - Added Open Graph & Arabic/Libyan boutique SEO meta tags, `#openPoliciesBtn`, and `#policyOverlay` modal displaying shipping, return/exchange, privacy, and COD policies.
+   - Implemented CSP-safe dynamic `schema.org` `ClothingStore` and `Product`/`Offer` JSON-LD injection via `document.createElement('script')` (`type="application/ld+json"`) with zero inline `<script>`, zero inline event handlers, zero external CDNs, and zero `cost_price`/`moving_avg_cost` exposure.
+4. **Admin RFM, Market Basket & SEO/GEO Cards (`js/admin-app.js`, `js/supabase-client.js`)**
+   - Added 6 RPC wrappers (`getCustomerRfmSegments`, `exportRfmMetaAudienceCsv`, `getMarketBasketPairs`, `upsertStorePoliciesAndSeo`, `getPublicStoreSeoAndPolicies`, `getLlmsTxtPayload`) + `getLlmsTxtUrl` helper.
+   - Added `#v82RfmCard` (segment filter, RFM/AR/Wallet table, Meta Custom Audience SHA-256 CSV export with formula-injection neutralization), `#v82BasketCard` (co-occurrence pairs, lift, suggested bundle price), and `#v82SeoGeoCard` (SEO/GEO & policies editor + `/llms.txt` URL copy) inside the Marketing tab, strictly restricted to `owner`/`manager` (`CASHIER_ALLOWED_TABS = ['orders', 'returns', 'shipping']` preserved verbatim).
+5. **Tests (`tests/test_v82_p2_rfm_seo_geo.sh`, `tests/test_pg15_full_erp.sh`)**
+   - Dedicated 7-gate `v8.2-P2` verification suite covering static/CSP/Zero-CDN/Zero-Cost/RBAC/0-Touch SQL, Node.js JSON-LD/`llms.txt`/RFM CSV unit tests, 50-file SQL chain + `048` idempotency + 0 unindexed FKs, live PG 15 E2E (RBAC, 6-customer `NTILE(5)` RFM + AR/Wallet + SHA-256, Market Basket `co=4` & `315.000 LYD` bundle, `anon` SEO/GEO + `/llms.txt` zero cost leak), and 12/12 exact `0.000` reconciliation.
+
+## v8.2.0-release Verification Gate (100% PASS)
+- `tests/test_v82_p2_rfm_seo_geo.sh`: **7/7 PASS**
+- `tests/audit_static_and_syntax.sh`: **5/5 PASS** (`12/12` JS valid, `0` external CDNs, `0` inline scripts/handlers, `0` cost leak, `0` Telegram traces)
+- `python3 tests/test_contract_drift.py`: **PASS — 0 contract drifts** (`85/85` RPCs, `39/39` selects, `76` anon & `283` staff columns across `50` SQL migrations on live PG 15)
+- `tests/test_v82_p1_meta_capi_catalog.sh`: **7/7 PASS**
+- `tests/test_v81_p2_waitlist_carts.sh`: **7/7 PASS**
+- `tests/test_v81_p1_ops_cod_risk.sh`: **7/7 PASS**
+- `tests/test_v80_p6_ui_and_contract.sh`: **8/8 PASS**
+- `tests/test_v78_p4_ui_and_csp.sh`: **7/7 PASS**
+- `tests/test_v80_p5_reconciliation_000.sh`: **100% PASS** (`12/12` Exact `0.000`)
+- `tests/test_pg15_full_erp.sh`: **100% PASS** (`50/50` SQL files + `040..048` idempotent re-runs)
+
+---
+
+# Orbit Boutique Women — v8.2.0 P1 Handoff (STOP-Gate Reached)
+
+- **Active Release Track:** `v8.1.0-libya-fb-growth` (Facebook-First Libya Growth Roadmap)
+- **Completed Phase:** `v8.2-P1` — Meta CAPI (Confirmed-COD Only), Meta Product Catalog Feed, Campaign Links/Budgets, Buy-X-Get-Y & Real-Profit Attribution
+- **Active Branch:** `feat/v8.1.0-libya-fb-growth` (merged `--no-ff` from `feat/v8.2-p1-meta-capi-catalog`)
+- **Latest Tag:** `v8.2.0-P1-meta-capi-catalog`
+- **Previous STOP-Gate Tag:** `v8.1.0-P2-waitlist-carts`
+- **Immutable Accounting Core Tag:** `v8.0.0-accounting-erp-release`
+- **Currency & Timezone:** `LYD` 3dp (`0.000`, `NUMERIC(15,3)`) · `Africa/Tripoli` (`UTC+2`)
+- **Immutable SQL Baseline (`core.sql`, `store.sql`, `001`–`046`):** **0 files modified**
+- **Next Phase (Awaiting Explicit User Approval):** `v8.2-P2` — RFM Customer Intelligence, Market Basket & SEO/GEO Readiness (`supabase/migrations/048_v82_p2_rfm_basket_and_seo_geo.sql`)
+
+## v8.2-P1 Deliverables
+1. **`supabase/migrations/047_v82_p1_meta_capi_catalog_and_campaigns.sql`** (Append-only, 100% idempotent, zero accounting ledger writes)
+   - Created 5 tables with full non-partial FK indexes (`0` unindexed FKs) and strict RLS:
+     - `public.restaurant_marketing_secrets` (strictly `owner`/`manager` via RPC; `anon`/direct reads revoked; holds `meta_pixel_id`, `meta_capi_token`, `meta_test_event_code`, `catalog_feed_token`, `capi_enabled`).
+     - `public.meta_capi_dispatch_log` (`UNIQUE (restaurant_id, order_id, event_name)` strict deduplication + HTTP status/response logging).
+     - `public.marketing_campaigns` (slug, `utm_campaign`, `ad_spend_lyd`, `budget_cap_lyd`, optional `auto_coupon_id`, active window).
+     - `public.campaign_daily_stats` & `public.product_funnel_daily` (Free-Tier daily aggregated `UPSERT` counters; zero per-click raw event bloat).
+   - Extended `public.promo_codes` with `buy_qty`, `get_qty`, `get_discount_pct` and `'buy_x_get_y'` discount type + `_compute_buy_x_get_y_discount` & `_libyan_phone_sha256` helpers.
+   - Upgraded `validate_promo_code(UUID, TEXT, NUMERIC)` and 20-arg `create_odoo_store_order` for Buy-X-Get-Y calculation & campaign budget cap enforcement.
+   - Added 11 RPCs: `save_meta_capi_settings`, `get_meta_capi_settings`, `get_meta_capi_order_payload` (rejects `'pending'`/`'cancelled'`/`'delivery_failed'`; allows confirmed statuses `'accepted'`..`'completed'`), `record_meta_capi_dispatch`, `export_meta_offline_conversions_csv` (hashed Libyan `218` phone + confirmed COD orders), `get_meta_catalog_feed_rows` (zero `cost_price`/`moving_avg_cost`), `upsert_marketing_campaign`, `resolve_campaign_landing` (`anon` rate-limited), `record_product_funnel_event` (`anon` rate-limited daily UPSERT), `get_campaign_profitability_report` (real net profit after IAS 2 COGS, returns, delivery & ad spend + RTO%), and `get_product_funnel_30d`.
+   - Added non-accounting trigger `trg_orders_funnel_confirmed` on `public.orders` (never touches `journal_entries`, `stock_movements`, or `treasuries`).
+2. **Edge Functions (Deno / Supabase Free-Tier)**
+   - `supabase/functions/meta-capi-dispatch/index.ts`: Server-side Meta Conversions API v21.0 dispatcher (Confirmed-COD only, SHA-256 `ph` normalized `218...`, strict `event_id` deduplication, 8s `AbortController` timeout, zero client `fbevents.js`).
+   - `supabase/functions/meta-catalog-feed/index.ts`: Live Meta Commerce Manager CSV product feed (`id,title,description,availability,condition,price,link,image_link,brand,item_group_id`) with CSV injection protection and zero cost leakage.
+3. **Storefront (`js/boutique-core.js`, `js/storefront-app.js`, `js/supabase-client.js`)**
+   - `?camp=<slug>` landing link resolver (`resolveCampaignLanding`) with automatic coupon application and campaign banner.
+   - Buy-X-Get-Y cart discount calculation synced with server-side `create_odoo_store_order`.
+   - `sessionStorage`-deduped `view_item` and `add_to_cart` funnel beacons (`recordProductFunnelEvent`) with zero external tracking scripts.
+4. **Admin Marketing & Meta CAPI (`admin.html`, `js/admin-app.js`, `js/supabase-client.js`)**
+   - Added **التسويق وMeta (`marketing`)** tab in Sidebar & More Drawer, strictly restricted to `owner`/`manager` (`CASHIER_ALLOWED_TABS = ['orders', 'returns', 'shipping']` preserved verbatim).
+   - Includes Meta CAPI settings form, Meta Catalog Feed URL copy, Offline Conversions CSV export (UTF-8 BOM + CSV injection guard), Campaign Builder (`?camp=` link generator), Real-Profit ROI table (Revenue, COGS, Delivery, Ad Spend, Net Profit, RTO%), 30-day Product Funnel table, and 1-click **إرسال CAPI** button on confirmed orders.
+5. **Tests (`tests/test_v82_p1_meta_capi_catalog.sh`, `tests/test_pg15_full_erp.sh`)**
+   - Dedicated `v8.2-P1` verification suite covering static/CSP/Zero-CDN/Zero-Cost/RBAC checks, Edge Function invariants, `047` idempotency, 0 unindexed FKs, live PG 15 E2E (RBAC, CAPI Confirmed-COD + Dedupe, Catalog Feed 0 cost leak, Buy-2-Get-1, Budget Cap, Funnel UPSERT, Real Net Profit `35.000 LYD` / `RTO=50.0%`), and 12/12 exact `0.000` accounting reconciliation.
+
+## v8.2-P1 Verification Gate (100% PASS)
+- `tests/test_v82_p1_meta_capi_catalog.sh`: **7/7 PASS**
+- `tests/audit_static_and_syntax.sh`: **5/5 PASS** (`12/12` JS valid, `0` external CDNs, `0` inline scripts/handlers, `0` cost leak, `0` Telegram traces)
+- `python3 tests/test_contract_drift.py`: **PASS — 0 contract drifts** (`79/79` RPCs, `39/39` selects, `76` anon & `283` staff columns across `49` SQL migrations on live PG 15)
+- `tests/test_v81_p2_waitlist_carts.sh`: **7/7 PASS**
+- `tests/test_v81_p1_ops_cod_risk.sh`: **7/7 PASS**
+- `tests/test_v80_p6_ui_and_contract.sh`: **8/8 PASS**
+- `tests/test_v78_p4_ui_and_csp.sh`: **7/7 PASS**
+- `tests/test_v80_p5_reconciliation_000.sh`: **100% PASS** (`12/12` Exact `0.000`)
+- `tests/test_pg15_full_erp.sh`: **100% PASS** (`49/49` SQL files + `040..047` idempotent re-runs)
+
+---
+
+# Orbit Boutique Women — v8.1.0 P2 Handoff (STOP-Gate Reached)
+
+- **Active Release Track:** `v8.1.0-libya-fb-growth` (Facebook-First Libya Growth Roadmap)
+- **Completed Phase:** `v8.1-P2` — Variant Back-in-Stock Waitlist («أعلميني عند التوفر») & Abandoned Cart Recovery (1h / 24h Libyan WhatsApp Queues)
+- **Active Branch:** `feat/v8.1.0-libya-fb-growth` (merged `--no-ff` from `feat/v8.1-p2-waitlist-carts`)
+- **Latest Tag:** `v8.1.0-P2-waitlist-carts`
+- **Previous STOP-Gate Tag:** `v8.1.0-P1-ops-cod-risk`
+- **Immutable Accounting Core Tag:** `v8.0.0-accounting-erp-release`
+- **Currency & Timezone:** `LYD` 3dp (`0.000`, `NUMERIC(15,3)`) · `Africa/Tripoli` (`UTC+2`)
+- **Immutable SQL Baseline (`core.sql`, `store.sql`, `001`–`045`):** **0 files modified**
+- **Next Phase (Awaiting Explicit User Approval):** `v8.2-P1` — Meta CAPI (Confirmed-COD Only), Meta Catalog Feed & Real-Profit Attribution (`supabase/migrations/047_v82_p1_meta_capi_catalog_and_campaigns.sql`)
+
+## v8.1-P2 Deliverables
+1. **`supabase/migrations/046_v81_p2_waitlist_and_abandoned_carts.sql`** (Append-only, 100% idempotent, zero accounting ledger writes)
+   - Created `public.variant_waitlist` with full non-partial FK indexes (`restaurant_id`, `variant_id`, `converted_order_id`), active deduplication index `uq_variant_waitlist_active_phone`, RLS enabled, `anon` direct access revoked, and staff SELECT policy.
+   - Created `public.abandoned_carts` with `UNIQUE (restaurant_id, session_token)` Free-Tier row-growth protection, full non-partial FK indexes (`restaurant_id`, `recovered_order_id`), phone/status indexes, RLS enabled, `anon` direct access revoked, and staff SELECT policy.
+   - Added 6 RPCs:
+     - `join_variant_waitlist` (`anon`, `authenticated`, rate-limited, Libyan phone normalization, rejects in-stock variants, deduplicates active waiting entries)
+     - `list_restocked_waitlist_matches` (staff-only, matches waiting entries where `stock_qty > 0`, zero cost columns)
+     - `mark_waitlist_entry_status` (staff-only)
+     - `upsert_abandoned_cart` (`anon`, `authenticated`, rate-limited, strips any `cost_price`/`moving_avg_cost` keys, caps items at 30, 1 row per `(restaurant_id, session_token)`)
+     - `mark_abandoned_cart_status` (staff-only)
+     - `list_abandoned_carts_queue` (staff-only, returns `due_1h_count`, `due_24h_count`, `recovered_count`, `recovered_lyd`, `open_potential_lyd`, and categorized `items`)
+   - Added 2 non-accounting triggers: `trg_orders_auto_recover_abandoned_cart` (`AFTER INSERT ON public.orders`) and `trg_order_items_auto_convert_waitlist` (`AFTER INSERT ON public.order_items`).
+2. **Storefront (`index.html`, `js/storefront-app.js`, `js/supabase-client.js`)**
+   - Added `#s3WaitlistBox` («أعلميني عند التوفر») replacing the disabled dead-end button whenever an Odoo variant has `stock_qty <= 0`, with Libyan phone submission via `joinVariantWaitlist`.
+   - Added debounced `scheduleAbandonedCartCapture()` with per-session `session_token` (rotated upon confirmed order) + offline `localStorage` fallback.
+3. **Admin Ops (`admin.html`, `js/admin-app.js`, `js/admin-erp-ops.js`, `js/supabase-client.js`)**
+   - Added **السلات والانتظار (`recovery`)** tab in Sidebar & More Drawer (preserving `CASHIER_ALLOWED_TABS = ['orders', 'returns', 'shipping']` verbatim) with 1h/24h abandoned cart WhatsApp recovery queues, recovered `LYD` KPI, and restocked waitlist management.
+   - Added `#purRestockWaitlistBanner` in Purchases immediately after `postPurchaseInvoice` listing matched waiting customers with 1-click Libyan WhatsApp links (`218...`) and «تم الإبلاغ» buttons.
+   - Exported `buildLibyanWhatsAppUrl`, `buildWaitlistWhatsAppMessage`, and `buildAbandonedCartWhatsAppMessage` on `window.OrbitAdminOpsV81`.
+4. **Tests (`tests/test_v81_p2_waitlist_carts.sh`, `tests/test_pg15_full_erp.sh`)**
+   - Dedicated `v8.1-P2` verification suite covering static/CSP/CDN/cost/RBAC checks, Node.js WhatsApp helper checks, `046` idempotency, 0 unindexed FKs, RLS/anon lockdown, live PG 15 E2E waitlist + restock + abandoned cart UPSERT + auto-recovery + auto-convert, and 12/12 exact `0.000` accounting reconciliation.
+
+## v8.1-P2 Verification Gate (100% PASS)
+- `tests/test_v81_p2_waitlist_carts.sh`: **7/7 PASS**
+- `tests/audit_static_and_syntax.sh`: **5/5 PASS** (`12/12` JS valid, `0` external CDNs, `0` inline scripts/handlers, `0` cost leak, `0` Telegram traces)
+- `python3 tests/test_contract_drift.py`: **PASS — 0 contract drifts** (`68/68` RPCs, `39/39` selects, `76` anon & `283` staff columns across `48` SQL migrations on live PG 15)
+- `tests/test_v81_p1_ops_cod_risk.sh`: **7/7 PASS**
+- `tests/test_v80_p6_ui_and_contract.sh`: **8/8 PASS**
+- `tests/test_v78_p4_ui_and_csp.sh`: **7/7 PASS**
+- `tests/test_v80_p5_reconciliation_000.sh`: **100% PASS** (`12/12` Exact `0.000`)
+- `tests/test_pg15_full_erp.sh`: **100% PASS** (`48/48` SQL files + `040..046` idempotent re-runs)
+
+---
+
+# Orbit Boutique Women — v8.1.0 P1 Handoff (STOP-Gate Reached)
+
+- **Active Release Track:** `v8.1.0-libya-fb-growth` (Facebook-First Libya Growth Roadmap)
+- **Completed Phase:** `v8.1-P1` — Daily Ops Inbox, Messenger/WhatsApp Quick Paste Parser, COD Risk Guard (`0–100`), First-Party FB/UTM Attribution & 5-Step Public Order Tracking
+- **Active Branch:** `feat/v8.1.0-libya-fb-growth` (merged `--no-ff` from `feat/v8.1-p1-ops-cod-risk`)
+- **Latest Tag:** `v8.1.0-P1-ops-cod-risk`
+- **Immutable Baseline / Rollback Tag:** `v8.0.0-accounting-erp-release`
+- **Currency & Timezone:** `LYD` 3dp (`0.000`, `NUMERIC(15,3)`) · `Africa/Tripoli` (`UTC+2`)
+- **Immutable SQL Baseline (`core.sql`, `store.sql`, `001`–`044`):** **0 files modified**
+- **Next Phase (Awaiting Explicit User Approval):** `v8.1-P2` — Variant Waitlist (Back-in-Stock) & Abandoned Cart Recovery (`supabase/migrations/046_v81_p2_waitlist_and_abandoned_carts.sql`)
+
+## v8.1-P1 Deliverables
+1. **`supabase/migrations/045_v81_p1_ops_cod_risk_and_tracking.sql`** (Append-only, 100% idempotent)
+   - Added attribution & COD risk columns to `public.orders` (`fbclid`, `fbc`, `fbp`, `utm_source`, `utm_medium`, `utm_campaign`, `cod_risk_score`, `cod_risk_reasons`) plus composite indexes for phone lookup and open risk inbox queries.
+   - Added `compute_cod_risk_score(p_restaurant_id, p_phone, p_total, p_zone_id)` deterministic `0–100` risk engine (history of cancelled/failed deliveries, high ticket threshold, phone/address quality, repeat-buyer trust bonus) and wired automatic computation inside `create_odoo_store_order` (zero score/reason leakage to `anon`). Preserved both 14-arg (with `pg_advisory_xact_lock`) and 20-arg overloads for 100% backwards compatibility.
+   - Added `get_open_tasks_inbox(p_restaurant_id)` (RBAC-filtered: `owner`/`manager`/`cashier`, hiding `overdue_ar` from `cashier`, zero `cost_price`/`moving_avg_cost`).
+   - Added `lookup_customer_by_phone(p_restaurant_id, p_phone)` returning customer profile, last zone/address, order stats, open AR (`1140`), wallet balance (`2125`), and live COD risk preview.
+   - Upgraded `track_order_public` with 5-step visual status timeline and `ORD-###` lookup gated by `p_phone_last4`, preserving both 2-arg `(UUID, TEXT)` and 3-arg `(UUID, TEXT, TEXT)` overloads with zero PII/cost leaks.
+2. **Storefront (`index.html`, `js/storefront-app.js`, `js/boutique-core.js`, `js/supabase-client.js`)**
+   - First-party `fbclid`/`_fbc`/`_fbp`/`utm_*` capture and forwarding on order submission (zero external scripts/pixels/CDNs).
+   - Arabic-Indic digit normalization (`٠-٩` → `0-9`) on phone and tracking inputs.
+   - Upgraded public tracking modal (`#trackOverlay`) with optional `trackPhoneLast4Inp`, 5-step progress timeline (`renderTrackingTimelineHtml`), and automatic `?track=` deep-link tracking.
+3. **Admin Ops (`js/admin-app.js`, `js/supabase-client.js`)**
+   - **Open Tasks Inbox (`صندوق المهام المفتوحة`)** on Overview and compact strip on Orders with instant one-click tab/filter navigation and strict RBAC.
+   - **Messenger / WhatsApp Quick Paste Parser (`parseMessengerOrderText`)** + automatic phone lookup (`lookup_customer_by_phone`) inside the manual order creation modal.
+   - **COD Risk Guard Badge** (`منخفض` / `متوسط` / `مرتفع`) on order cards + 1-click **طلب عربون (`2120`)** action invoking `recordCustomerDepositAccounting` + 1-click copy tracking link.
+4. **Tests (`tests/test_v81_p1_ops_cod_risk.sh`, `tests/test_pg15_full_erp.sh`, `tests/test_v80_p6_ui_and_contract.sh`)**
+   - Dedicated `v8.1-P1` verification script covering static/CSP/CDN/cost checks, Node.js unit checks (Messenger parser + Arabic-Indic digits), `045` idempotency, live PG 15 E2E tests (FB attribution, COD risk, customer lookup, Open Tasks RBAC, 5-step tracking, 0 PII/cost leak), and 12/12 `0.000` accounting reconciliation.
+
+## v8.1-P1 Verification Gate (100% PASS)
+- `tests/test_v81_p1_ops_cod_risk.sh`: **7/7 PASS**
+- `tests/audit_static_and_syntax.sh`: **5/5 PASS** (`12/12` JS valid, `0` external CDNs, `0` inline scripts/handlers, `0` cost leak, `0` Telegram traces)
+- `python3 tests/test_contract_drift.py`: **PASS — 0 contract drifts** (`62/62` RPCs, `39/39` selects, `76` anon & `283` staff columns across `47` SQL migrations)
+- `tests/test_v80_p6_ui_and_contract.sh`: **8/8 PASS**
+- `tests/test_v78_p4_ui_and_csp.sh`: **7/7 PASS**
+- `tests/test_v80_p5_reconciliation_000.sh`: **100% PASS** (`12/12` Exact `0.000`)
+- `tests/test_v80_p1..p4`: **100% PASS**
+- `tests/test_pg15_full_erp.sh`: **100% PASS** (`47/47` SQL files + idempotent re-runs)
+- `tests/test_v77_p0_regression.sh` & `tests/test_v77_p1_regression.sh`: **100% PASS**
+
+---
+
+# Orbit Boutique Women — Final Release Handoff (`v8.0.0-accounting-erp-release`)
+
+- **Release Track:** `v8.0.0-accounting-erp` (**COMPLETED — Phases `P0`..`P6`**)
+- **Active Branch:** `feat/v8.0.0-accounting-erp` (merged `--no-ff` from `feat/v8.0-p6-dynamic-ui`)
+- **Final Release Tag:** `v8.0.0-accounting-erp-release`
+- **Baseline Rollback Tag:** `v7.8.0-pre-v8-accounting`
+- **Currency & Timezone:** `LYD` 3dp (`0.000`, `NUMERIC(15,3)`) · `Africa/Tripoli` (`UTC+2`)
+- **Database Migrations Touched in P6:** **0** (`001`–`044` preserved untouched)
+
+## P6 Deliverables (Zero-Hardcoding Dynamic Frontend UI & Contract Wiring)
+1. **`js/supabase-client.js`**
+   - Added all **21** `v8.0` RPC wrappers (`seedDefaultTreasuriesAndPaymentMethods`, `upsertTreasury`, `upsertPaymentMethod`, `postTreasuryTransfer`, `settleClearingAccount`, `postPurchaseLandedCost`, `recordSupplierAdvance`, `applySupplierAdvance`, `recordCustomerArPayment`, `getArAgingReport`, `openCashierShift`, `closeCashierShift`, `redeemOrRefundCustomerWallet`, `getCustomerWalletReconciliation`, `postInventoryNrvWritedown`, `recordOperatingExpenseAccounting`, `settleAccruedExpense`, `registerFixedAsset`, `postMonthlyDepreciation`, `disposeFixedAsset`, `runExactReconciliationAudit`) and **9** table fetchers.
+   - Updated all 8 legacy RPC wrappers (`postPurchaseInvoice`, `recordSupplierPayment`, `postOrderSaleAccounting`, `postReturnOrExchangeAccounting`, `settleCourierCodAccounting`, `postOperatingExpense`, `postOpeningBalances`, `postOwnerEquityTransaction`) to pass dynamic `v8.0` parameters with **0 contract drifts** (`59/59` RPCs, `39/39` selects).
+   - Enforced cashier hydration restrictions (`treasuryTransfers`, `supplierAdvances`, `purchaseLandedCosts`, `fixedAssets`, `nrvWritedowns`).
+2. **`js/admin-reports.js`**
+   - Upgraded **Zero-Variance Reconciliation (`0.000`)** to display all **12 axes** + dynamic `treasuries` liquidity table + `run_exact_reconciliation_audit` master audit button.
+   - Added **AR Aging (`GL 1140`)** report (`0 – 30`, `31 – 60`, `61 – 90`, `+90` days) with inline AR collection (`record_customer_ar_payment`) using dynamic payment methods/treasuries.
+   - Upgraded **Income Statement (P&L)** to surface all `v8.0` lines (`4300`, `4310`, `5115`, `5250`, `5280`, `5295`) and **Owner Equity** to dynamic treasuries/payment methods + all 4 equity types.
+   - Verified CSV injection neutralization (`=`, `+`, `-`, `@`, `	`, `
+`) and `0.000` LYD precision.
+3. **`js/admin-erp-ops.js`**
+   - Added **الخزائن والأصول (`renderTreasuries`)** module with 5 sub-tabs (`treasuries`, `methods`, `transfers` + `1129` clearing settlement, `ppe` IAS 16 register/depreciate/dispose, `expenses` dynamic + accrued `2130` settlement), strictly locked behind `canAccessFinancialOps(role)` (`owner`/`manager` only).
+   - Upgraded **Purchases (`renderPurchases`)** with IAS 2.11 Landed Costs (`landed`), Supplier Advances `1150` (`advances`), early-settlement cash discount `4300` (`suppliers`), comprehensive Opening Voucher (`opening`), and dynamic payment methods (`invoices`).
+   - Upgraded **Inventory (`renderInventory`)** with IAS 2.9 NRV Write-Down (`nrv`).
+4. **`js/admin-app.js` & `admin.html`**
+   - Added `treasuries` tab to sidebar & mobile More Drawer while enforcing strict RBAC (`CASHIER_ALLOWED_TABS = ['orders', 'returns', 'shipping']` and hiding disallowed `[data-drawer-nav]` buttons for cashier).
+   - Added **Cashier Shifts & Z-Report Close (`1111 -> 1110`)** card and **Split Payments + 3 Delivery Fee Modes (`store_revenue`, `third_party_courier`, `store_absorbed`)** posting modal in Orders.
+   - Upgraded **Shipping** with dynamic COD settlement payment methods, `deduct_courier_payable` (`2140`) netting, and 3 delivery fee modes + `courier_cost` on Delivery Zones.
+   - Upgraded **Returns** with `item_condition` (`restockable` vs `damaged` `5280`), dynamic refund channels + Customer Wallet (`2125`), and **Customer Wallets** management card (`redeem_or_refund_customer_wallet`).
+5. **`tests/test_v80_p6_ui_and_contract.sh`**
+   - Automated Node.js + static verification suite for Zero-Hardcoding, CSP, RBAC, 12-axis reconciliation, AR Aging, v8.0 P&L, 3 delivery modes, CSV injection neutralization, and zero SQL migration tampering.
+
+## Final Release Verification Gate (100% PASS)
+- `tests/test_v80_p6_ui_and_contract.sh`: **8/8 PASS**
+- `tests/audit_static_and_syntax.sh`: **5/5 PASS** (`12/12` JS valid, `0` external CDNs, `0` inline scripts/handlers, `0` cost leak, `0` Telegram traces)
+- `python3 tests/test_contract_drift.py`: **PASS — 0 contract drifts** (`59/59` RPCs, `39/39` selects, `76` anon & `283` staff columns verified on live PG 15)
+- `tests/test_v78_p4_ui_and_csp.sh`: **7/7 PASS**
+- `tests/test_v80_p5_reconciliation_000.sh`: **100% PASS** (12/12 exact `0.000` reconciliation)
+- `tests/test_v80_p4_ppe_equity_returns.sh`: **100% PASS**
+- `tests/test_v80_p3_pos_shifts.sh`: **100% PASS**
+- `tests/test_v80_p2_purchases_ias2.sh`: **100% PASS**
+- `tests/test_v80_p1_treasuries.sh`: **100% PASS**
+- `tests/test_pg15_full_erp.sh`: **100% PASS** (`46/46` SQL files + idempotent re-runs)
+- `tests/test_v77_p0_regression.sh` & `tests/test_v77_p1_regression.sh`: **100% PASS**
+
+## Production Deployment Guide (`v8.0.0-accounting-erp-release`)
+1. **Database (Supabase SQL Editor / CLI):** Apply migrations `040` → `044` in exact order (`040_v80_p1_treasuries_and_payment_methods.sql` through `044_v80_p5_exact_reconciliation_000.sql`); all 5 migrations are append-only and 100% idempotent.
+2. **Seed Dynamic Defaults:** From Admin → **الخزائن والأصول**, click initialization (or run `seed_default_treasuries_and_payment_methods(restaurant_id)`) to seed default treasuries (`1110`, `1111`, `1120`) and payment methods without hardcoding.
+3. **Static Hosting (Cloudflare Pages / Netlify):** Deploy static assets (`index.html`, `admin.html`, `js/`, `assets/`, `_headers`) — zero build step, zero external CDNs, strict CSP enforced via `_headers`.
+4. **Post-Deploy Verification:** Sign in as `owner`, open **التقارير المالية → المطابقة الصفرية (`0.000`)**, and run **تشغيل التدقيق الشامل (`run_exact_reconciliation_audit`)** to confirm `12/12` axes at `0.000` variance.
+5. **Rollback Plan:** If needed, revert frontend to tag `v7.8.0-pre-v8-accounting`; all `v8.0` migrations preserve backwards-compatible v7.x RPC overloads.
+
+---
+
+# Orbit Boutique Women — v8.0.0 P5 Handoff (STOP-Gate Reached)
+
+- **Active Release Track:** `v8.0.0-accounting-erp`
+- **Completed Phase:** `P5` — Exact `0.000` Subledger-to-GL Reconciliation (12-Way Audit), Full IFRS P&L-to-BS Parity & Compound Multi-Month ERP Stress Proof
+- **Active Branch:** `feat/v8.0.0-accounting-erp` (merged `--no-ff` from `feat/v8.0-p5-reconciliation`)
+- **Latest Tag:** `v8.0.0-P5-reconciliation`
+- **Baseline Rollback Tag:** `v7.8.0-pre-v8-accounting`
+- **Next Phase (Awaiting Explicit User Approval):** `P6` — Zero-Hardcoding Dynamic Frontend UI (`admin-app.js`, `admin-erp-ops.js`, `admin-reports.js`, `supabase-client.js`, `admin.html`) & Final `v8.0.0-accounting-erp-release`
+
+## P5 Deliverables
+- `supabase/migrations/044_v80_p5_exact_reconciliation_000.sql` (Append-only, 100% idempotent, `NUMERIC(15,3)` LYD, `Africa/Tripoli`, strict `0.000` tolerance)
+  - **Part A (`get_income_statement`):** Added `other_revenue` (`4300 PURCHASE_CASH_DISCOUNT`, `4310 GAIN_ON_DISPOSAL`, and any custom `revenue` accounts) plus explicit v8.0 lines (`gateway_fees` `5250`, `cash_short_over` `5115`, `depreciation_expense` `5280`, `loss_on_disposal` `5295`), guaranteeing `get_income_statement.net_profit == get_balance_sheet.current_net_income` with `0.000` variance.
+  - **Part B (`get_reconciliation_report`):** Upgraded from 3-way (`0.005` tolerance) to **12-way exact `0.000` point-in-time reconciliation** (`trial_balance`, `balance_sheet`, `inventory` including `reserved_qty`, split-payment-aware `cod`, `customers_ar`, `suppliers_ap` incl. `cash_discount` & advance applications, `supplier_advances`, `customer_deposits`, `customer_wallets`, `accrued_expenses`, `courier_payable`, `fixed_assets_ppe`) plus dynamic `treasuries` liquidity breakdown.
+  - **Part C (`run_exact_reconciliation_audit`):** Owner/manager master audit RPC asserting `12/12` subledger checks = `0.000`, `pl_vs_bs_net_income_variance = 0.000`, `0` unbalanced JEs, and `0` negative-stock variants.
+  - **Part D (`post_inventory_nrv_writedown`):** Aligned IAS 2.9 NRV write-down with total store-owned inventory (`stock_qty + reserved_qty`) so unposted orders never create GL `1200` drift.
+- `tests/test_v80_p5_reconciliation_000.sh` — Full compound multi-month ERP stress test (`P1`+`P2`+`P3`+`P4`+`P5`) proving `12/12` non-zero subledgers reconcile to `0.000` + historical point-in-time audit (`2026-04-06`) + P&L/BS parity (`86.000 == 86.000`).
+- `tests/test_pg15_full_erp.sh` — Upgraded to apply the full **46-file** SQL chain (`core.sql` -> `store.sql` -> `001..044` + `040..044` idempotent re-runs).
+
+## P5 Verification Gate (100% PASS)
+- `tests/test_v80_p5_reconciliation_000.sh`: **PASS (100% — 12/12 exact `0.000`)**
+- `tests/test_v80_p4_ppe_equity_returns.sh`: **PASS (100%)**
+- `tests/test_v80_p3_pos_shifts.sh`: **PASS (100%)**
+- `tests/test_v80_p2_purchases_ias2.sh`: **PASS (100%)**
+- `tests/test_v80_p1_treasuries.sh`: **PASS (100%)**
+- `tests/audit_static_and_syntax.sh`: **5/5 PASS**
+- `tests/test_contract_drift.py`: **PASS (0 drifts across 38/38 RPCs, 30/30 selects, 46 migrations)**
+- `tests/test_pg15_full_erp.sh`: **100% PASS (46/46 SQL files)**
+- `tests/test_v77_p0_regression.sh` & `tests/test_v77_p1_regression.sh`: **100% PASS**
+- `tests/test_v78_p4_ui_and_csp.sh`: **7/7 PASS**
+
+---
+
+# Orbit Boutique Women — v8.0.0 P4 Handoff (STOP-Gate Reached)
+
+- **Active Release Track:** `v8.0.0-accounting-erp`
+- **Completed Phase:** `P4` — Damaged vs. Restockable Returns, Customer Wallet (`2125`), NRV Write-Down (`IAS 2.9`), Dynamic & Accrued OpEx (`2130`), PPE & Depreciation (`IAS 16`), Comprehensive Opening Voucher & Owner Equity/Drawings
+- **Active Branch:** `feat/v8.0.0-accounting-erp` (merged `--no-ff` from `feat/v8.0-p4-ppe-equity-returns`)
+- **Latest Tag:** `v8.0.0-P4-ppe-equity-returns`
+- **Baseline Rollback Tag:** `v7.8.0-pre-v8-accounting`
+- **Next Phase (Awaiting Explicit User Approval):** `P5` — Exact `0.000` Subledger-to-GL Reconciliation & Full Compound Stress Test (`supabase/migrations/044_v80_p5_exact_reconciliation_000.sql`)
+
+## P4 Deliverables
+- `supabase/migrations/043_v80_p4_returns_nrv_ppe_expenses_equity.sql` (Append-only, 100% idempotent, `NUMERIC(15,3)` LYD, `Africa/Tripoli`, `0` unindexed FKs, zero hardcoded payment channels)
+  - **COA & Core Guards:** Extended `seed_default_coa` with `4310 GAIN_ON_DISPOSAL` and `5295 LOSS_ON_DISPOSAL`; expanded `journal_entries` (`wallet_transaction`, `ppe_acquisition`, `ppe_disposal`, `accrual_settlement`, `equity_capital`), `post_journal_entry` RBAC matrix, and `reverse_journal_entry` operational subledger protection (while preserving `owner_equity` reversibility).
+  - **Returns & Customer Wallet (`2125`):** Added `customer_wallets` & immutable `customer_wallet_transactions`; upgraded `returns` (`item_condition`, `refund_treasury_id`, `wallet_transaction_id`); upgraded `post_return_or_exchange_accounting` (12-arg + 9-arg v7.x backwards-compatible overload preserving `AUD-07` canonical lock order) so damaged returns do not restock (`DR 5110 / CR 5100`) while restockable returns restock (`DR 1200 / CR 5100`) and wallet refunds credit `2125`; added `redeem_or_refund_customer_wallet` and `get_customer_wallet_reconciliation`.
+  - **NRV Write-Down (`IAS 2.9`):** Added immutable `inventory_nrv_writedowns` and `post_inventory_nrv_writedown` (`NRV_WRITEDOWN` with `qty_delta = 0`, `moving_avg_cost` update, `DR 5110 / CR 1200`).
+  - **Dynamic & Accrued OpEx (`2130`):** Extended `operating_expenses` + upgraded `guard_posted_expense`; added immutable `accrued_expense_settlements`; upgraded `post_operating_expense` and added `record_operating_expense_accounting` (dynamic `treasuries`/`payment_methods` + accrual mode `CR 2130`) and `settle_accrued_expense` (`DR 2130 / CR Treasury`).
+  - **PPE & Depreciation (`IAS 16`):** Added `fixed_assets` & immutable `fixed_asset_depreciations`; added `register_fixed_asset`, `post_monthly_depreciation` (straight-line, duplicate-month guard), and `dispose_fixed_asset` (derecognition with `4310` Gain / `5295` Loss).
+  - **Opening Voucher & Owner Equity:** Upgraded `post_opening_balances` (+dynamic `p_treasury_balances`, `p_extra_lines`, `p_ppe_assets` auto-registered in `fixed_assets`) and `post_owner_equity_transaction` (+`current_in`/`current_out` on `2210`, dynamic `p_treasury_id`/`p_payment_method_id`, preserving `AUD-06` non-treasury guard).
+- `tests/test_v80_p4_ppe_equity_returns.sh` — Live PostgreSQL 15 numerical proof (`TB_diff=0.000`, `Inv_diff=0.000`, `Wallet_diff=0.000`, `2125=0.000`, `1200=250.000`, `2130=750.000`, `4310=600.000`, `3100=22300.000`, `3200=500.000`, `2210=200.000`, `0` unindexed FKs, RBAC & immutability verified).
+
+## P4 Verification Gate (100% PASS)
+- `tests/test_v80_p4_ppe_equity_returns.sh`: **PASS (100%)**
+- `tests/test_v80_p3_pos_shifts.sh`: **PASS (100%)**
+- `tests/test_v80_p2_purchases_ias2.sh`: **PASS (100%)**
+- `tests/test_v80_p1_treasuries.sh`: **PASS (100%)**
+- `tests/audit_static_and_syntax.sh`: **5/5 PASS**
+- `tests/test_contract_drift.py`: **PASS (0 drifts across 38/38 RPCs, 30/30 selects, 45 migrations)**
+- `tests/test_pg15_full_erp.sh`: **100% PASS**
+- `tests/test_v77_p0_regression.sh` & `tests/test_v77_p1_regression.sh`: **100% PASS**
+- `tests/test_v78_p4_ui_and_csp.sh`: **7/7 PASS**
+
+---
+
+# Orbit Boutique Women — v8.0.0 P3 Handoff (STOP-Gate Reached)
+
+- **Active Release Track:** `v8.0.0-accounting-erp`
+- **Completed Phase:** `P3` — POS Split Payments, Gateway Fees & Clearing, Flexible Delivery Fees (3 Modes), Tax-Ready Schema, Customers AR Subledger & Aging (`1140`), and Cashier Shifts & Z-Report Close (`1111 -> 1110`)
+- **Active Branch:** `feat/v8.0.0-accounting-erp` (merged `--no-ff` from `feat/v8.0-p3-pos-shifts`)
+- **Latest Tag:** `v8.0.0-P3-pos-shifts`
+- **Baseline Rollback Tag:** `v7.8.0-pre-v8-accounting`
+- **Next Phase (Awaiting Explicit User Approval):** `P4` — Damaged Returns, Customer Wallet (`2125`), NRV Write-Down (IAS 2.9), Dynamic OpEx, PPE Fixed Assets & Depreciation (IAS 16), Opening Voucher & Owner Equity (`supabase/migrations/043_v80_p4_returns_nrv_ppe_expenses_equity.sql`)
+
+## P3 Deliverables
+- `supabase/migrations/042_v80_p3_pos_split_delivery_ar_shifts.sql` (Append-only, 100% idempotent, `NUMERIC(15,3)` LYD, 0 unindexed FKs, zero hardcoded payment channels)
+  - Expanded `journal_entries` (`shift_variance`) & `reverse_journal_entry` subledger guards (`shift_variance`, `order_payments`, `cashier_shifts`).
+  - Expanded `delivery_zones` (`delivery_fee_mode`, `courier_cost`), `orders` (`delivery_fee_mode`, `courier_delivery_cost`, `tax_rate`, `tax_amount`, `ar_due_date`, `ar_paid_amount`, `ar_balance_due`, `shift_id`, `'partial'` `payment_status`), and `courier_settlements` (`courier_fee_deducted`, `net_received`, dynamic `treasury_id`/`payment_method_id`).
+  - Created immutable `order_payments` & `customer_payments` with full FK indexes & RLS; upgraded `cashier_shifts` to `NUMERIC(15,3)` + closed-shift immutability trigger.
+  - Upgraded `post_order_sale_accounting` (split payments, gateway fees `DR 5250`, clearing `DR 1129`, 3 delivery modes `4200`/`2140`/`5210`, tax-ready `2160`, AR `1140`, shift linking) and `settle_courier_cod_accounting` (dynamic treasuries + `p_deduct_courier_payable` netting `DR 2140` vs `CR 1130`).
+  - Added `record_customer_ar_payment`, `get_ar_aging_report` (`0-30`, `31-60`, `61-90`, `90+` + GL `1140` variance), `open_cashier_shift`, and `close_cashier_shift` (`5115 CASH_SHORT_OVER` variance JE + automatic `1111 -> 1110` `shift_sweep` + `Z_REPORT_CLOSE` audit log).
+- `tests/test_v80_p3_pos_shifts.sh` — Live PostgreSQL 15 numerical proof (`TB_diff=0.000`, `AR_diff=0.000`, `1130=0.000`, `2140=0.000`, `1111=50.000`, `5115=1.500`, `5250=3.000`, `5210=12.000`, `4200=15.000`, `4100=800.000`).
+
+## P3 Verification Gate (100% PASS)
+- `tests/test_v80_p3_pos_shifts.sh`: **PASS (100%)**
+- `tests/test_v80_p2_purchases_ias2.sh`: **PASS (100%)**
+- `tests/test_v80_p1_treasuries.sh`: **PASS (100%)**
+- `tests/audit_static_and_syntax.sh`: **5/5 PASS**
+- `tests/test_contract_drift.py`: **PASS (0 drifts across 38/38 RPCs, 30/30 selects, 44 migrations)**
+- `tests/test_pg15_full_erp.sh`: **100% PASS**
+- `tests/test_v77_p0_regression.sh` & `tests/test_v77_p1_regression.sh`: **100% PASS**
+- `tests/test_v78_p4_ui_and_csp.sh`: **7/7 PASS**
+
+---
+
+# Orbit Boutique Women — v8.0.0 P2 Handoff (STOP-Gate Reached)
+
+- **Active Track:** `v8.0.0-accounting-erp`
+- **Completed:** `P0` (`v8.0.0-P0-baseline`), `P1` (`v8.0.0-P1-treasuries`), `P2` (`v8.0.0-P2-landed-costs`)
+- **Next Phase:** `P3` — `supabase/migrations/042_v80_p3_pos_split_delivery_ar_shifts.sql` + `tests/test_v80_p3_pos_shifts.sh`
+- **Master Plan:** `REMEDIATION_PLAN_v8_0.md`
+- **Git Branch:** `feat/v8.0.0-accounting-erp` (merged from `feat/v8.0-p2-landed-costs` via `--no-ff`, last tag: `v8.0.0-P2-landed-costs`, rollback baseline: `v7.8.0-pre-v8-accounting`)
+- **Delivered in P2 (`supabase/migrations/041_v80_p2_landed_costs_and_supplier_advances.sql`):**
+  - Dynamic zero-hardcoding payment resolution (`_resolve_purchase_payment_channel`) wired to `treasuries` & `payment_methods` with 100% backwards compatibility for `'cash'`/`'bank'`/`'credit'`.
+  - Post-invoice landed costs (`purchase_landed_costs`, `purchase_landed_cost_lines`, `post_purchase_landed_cost`) with exact **IAS 2.11 / IAS 2.34 partial-sale split** (`DR 1200 INVENTORY` for remaining batch units + `DR 5100 COGS` for already-sold units, `moving_avg_cost` update, `LANDED_COST_ADJ` audit movement).
+  - Supplier advances subledger (`supplier_advances`, `supplier_advance_applications`, `record_supplier_advance`, `apply_supplier_advance`, plus automatic FIFO advance application inside `post_purchase_invoice`) tracking GL `1150`.
+  - Trade discount (`post_purchase_invoice.p_discount_amount` reducing `1200 INVENTORY`) vs. Cash early-settlement discount (`record_supplier_payment.p_cash_discount` posting `CR 4300 PURCHASE_CASH_DISCOUNT` without altering inventory cost).
+  - Mixed/split payments (`purchase_invoice_payments`, `p_payment_splits`) on both `post_purchase_invoice` and `record_supplier_payment`.
+  - Full FK indexing, immutability triggers, `reverse_journal_entry` subledger guards, `idempotency_key` replay protection, and `PUBLIC`/`anon` privilege revocation.
+- **Verification (100% PASS on PG 15):**
+  - `tests/test_v80_p2_purchases_ias2.sh` (PASS: `041` idempotent, `TB_diff=0.000`, `Inv=3190.000` diff `0.000`, `Adv=0.000` diff `0.000`, `AP=60.000` diff `0.000`, `4300=50.000`, `5100=1170.000`, `1124=3580.000`, RBAC & immutability verified)
+  - `tests/test_v80_p1_treasuries.sh` (PASS)
+  - `tests/audit_static_and_syntax.sh` (5/5 PASS)
+  - `tests/test_contract_drift.py` (0 drifts, 38/38 RPCs, 30/30 selects, 43 migrations)
+  - `tests/test_pg15_full_erp.sh` (100% PASS)
+  - `tests/test_v77_p0_regression.sh` & `tests/test_v77_p1_regression.sh` (100% PASS)
+  - `tests/test_v78_p4_ui_and_csp.sh` (7/7 PASS)
+
+---
+
+# Orbit Boutique Women — v8.0.0 P1 Handoff (STOP-Gate Reached)
+
+- **Active Track:** `v8.0.0-accounting-erp`
+- **Completed:** `P0` (`v8.0.0-P0-baseline`), `P1` (`v8.0.0-P1-treasuries`)
+- **Next Phase:** `P2` — `supabase/migrations/041_v80_p2_landed_costs_and_supplier_advances.sql` + `tests/test_v80_p2_purchases_ias2.sh`
+- **Master Plan:** `REMEDIATION_PLAN_v8_0.md`
+- **Git Branch:** `feat/v8.0.0-accounting-erp` (last tag: `v8.0.0-P1-treasuries`, rollback baseline: `v7.8.0-pre-v8-accounting`)
+- **Verification (100% PASS on PG 15):**
+  - `tests/test_v80_p1_treasuries.sh` (COA=46, 0 rigid payment_method CHECKs, 040 idempotent, `1111->1110` sweep & `1129->1120` clearing settlement `TB_diff=0.000`, RBAC + immutability verified)
+  - `tests/audit_static_and_syntax.sh` (5/5 PASS)
+  - `tests/test_contract_drift.py` (0 drifts, 38/38 RPCs, 30/30 selects)
+  - `tests/test_pg15_full_erp.sh` (100% PASS)
+  - `tests/test_v77_p0_regression.sh` & `tests/test_v77_p1_regression.sh` (100% PASS)
+  - `tests/test_v78_p4_ui_and_csp.sh` (7/7 PASS)
+
+---
+
 # Orbit Boutique Women ERP — Final Hardened Release Handoff (`v7.6.0-hardened-release`)
 
 - **Project:** `orbit_boutique_women`

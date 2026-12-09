@@ -136,12 +136,20 @@ export async function testProviderConnection(
         opts: Record<string, unknown>
       ) => Promise<{ text?: string }>);
 
-    const res = await generateTextFn({
-      model,
-      prompt: "Reply with OK only.",
-      maxTokens: 8,
-      temperature: 0,
-    });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15_000);
+    let res: { text?: string };
+    try {
+      res = await generateTextFn({
+        model,
+        prompt: "Reply with OK only.",
+        maxTokens: 8,
+        temperature: 0,
+        abortSignal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     return {
       ok: true,

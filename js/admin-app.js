@@ -57,13 +57,76 @@
     { id: 'catalog', label: 'الكتالوج والمنتجات', icon: 'package', desc: 'إدارة منتجات متعددة، الخصائص والخيارات، كود الصنف والباركود التلقائي، والاستثناءات' },
     { id: 'purchases', label: 'المشتريات والموردون', icon: 'truck', desc: 'فواتير الشراء، رسملة الشحن والمتوسط المتحرك (IAS 2)، سداد الموردين، وبضاعة أول المدة' },
     { id: 'inventory', label: 'المخزون والجرد', icon: 'clipboard-list', desc: 'كرت الصنف وحركة المخزون بالتكلفة المتوسطة، والجرد الفعلي وتسويات العجز والفائض' },
-    { id: 'reports', label: 'التقارير المالية', icon: 'file-spreadsheet', desc: 'ميزان المراجعة، الأستاذ العام، قائمة الدخل (P&L)، الميزانية العمومية، والمطابقة الثلاثية' },
+    { id: 'reports', label: 'التقارير المالية', icon: 'file-spreadsheet', desc: 'ميزان المراجعة، الأستاذ العام، قائمة الدخل (P&L)، الميزانية العمومية، والمطابقة الصفرية (12 محوراً) وأعمار الذمم' },
+    { id: 'treasuries', label: 'الخزائن والأصول', icon: 'landmark', desc: 'إدارة الخزائن وطرق الدفع الديناميكية، التحويلات، تسوية المقاصة (1129)، الأصول الثابتة (IAS 16)، والمصاريف المستحقة (2130)' },
     { id: 'shipping', label: 'الشحن وعهدة المناديب', icon: 'truck', desc: 'مناطق التوصيل، المناديب، وتصفية عهدة الدفع عند الاستلام' },
     { id: 'returns', label: 'المرتجعات والاستبدال', icon: 'rotate-ccw', desc: 'مرتجع جزئي أو استبدال مقاس مع إعادة المخزون وسجل التدقيق' },
     { id: 'campaigns', label: 'الكوبونات والعروض', icon: 'ticket-percent', desc: 'أكواد خصم بنسبة أو مبلغ ثابت أو توصيل مجاني' },
+    { id: 'recovery', label: 'السلات والانتظار', icon: 'shopping-cart', desc: 'استرجاع السلات المتروكة (1h/24h) وقائمة انتظار المقاسات والألوان' },
     { id: 'appearance', label: 'مظهر الواجهة', icon: 'sparkles', desc: 'تعديل النمط السينمائي (Runway / Arch / Dive) وعناوين الواجهة' },
     { id: 'system', label: 'الربط السحابي والأمان', icon: 'cloud-cog', desc: 'إعدادات Supabase، واتساب، سجل التدقيق، والنسخ الاحتياطي' }
   ];
+
+  const DELIVERY_FEE_MODE_LABELS = {
+    store_revenue: 'إيراد للمتجر (4120)',
+    third_party_courier: 'تحصيل لحساب شركة توصيل (2140)',
+    store_absorbed: 'التوصيل على حساب المتجر (5260)'
+  };
+
+  function buildDynamicPaymentOptions(selectedVal, includeExtras) {
+    const methods = (storeState.paymentMethods || []).filter((m) => m && m.is_active !== false);
+    const extras = includeExtras || [];
+    const baseOpts = methods.length
+      ? methods.map((m) => {
+          const val = String(m.id || m.code || '');
+          const sel = String(selectedVal || '') === val ? 'selected' : '';
+          const feeTxt = Number(m.fee_rate_pct || 0) > 0 ? ` — عمولة ${Number(m.fee_rate_pct).toFixed(2)}%` : '';
+          return `<option value="${escapeHtml(val)}" data-code="${escapeHtml(m.code || '')}" data-treasury-id="${escapeHtml(m.default_treasury_id || '')}" ${sel}>${escapeHtml(m.name_ar || m.name_en || m.code)}${feeTxt}</option>`;
+        }).join('')
+      : `<option value="cash" data-code="cash" ${selectedVal === 'cash' ? 'selected' : ''}>نقداً — الصندوق (1110)</option><option value="bank" data-code="bank" ${selectedVal === 'bank' ? 'selected' : ''}>تحويل مصرفي / تداول (1120)</option>`;
+    const extraHtml = extras.map((ex) => {
+      const sel = String(selectedVal || '') === ex.value ? 'selected' : '';
+      return `<option value="${escapeHtml(ex.value)}" data-code="${escapeHtml(ex.code || ex.value)}" ${sel}>${escapeHtml(ex.label)}</option>`;
+    }).join('');
+    return baseOpts + extraHtml;
+  }
+
+  function buildDynamicTreasuryOptions(selectedId, filterType) {
+    let list = (storeState.treasuries || []).filter((t) => t && t.is_active !== false);
+    if (filterType) list = list.filter((t) => t.treasury_type === filterType);
+    if (!list.length) list = (storeState.treasuries || []).filter((t) => t && t.is_active !== false);
+    if (!list.length) {
+      return '<option value="">الصندوق الرئيسي (1110) — افتراضي</option>';
+    }
+    return list.map((t) => {
+      const sel = String(selectedId || '') === String(t.id) ? 'selected' : '';
+      return `<option value="${escapeHtml(t.id)}" ${sel}>${escapeHtml(t.name_ar || t.name_en || t.code)} (${escapeHtml(t.gl_account_code || '1110')})</option>`;
+    }).join('');
+  }
+
+  function resolvePaymentSelection(rawVal) {
+    const methods = (storeState.paymentMethods || []).filter((m) => m && m.is_active !== false);
+    const found = methods.find((m) => String(m.id) === String(rawVal) || String(m.code) === String(rawVal));
+    if (found) {
+      const code = String(found.code || '').toLowerCase();
+      const channel = (code === 'cash' || code.includes('cash') || found.method_type === 'cash')
+        ? 'cash'
+        : ((code === 'cod' || found.method_type === 'cod') ? 'cod' : 'bank');
+      return {
+        payment_method_id: isUuid(found.id) ? found.id : null,
+        treasury_id: isUuid(found.default_treasury_id) ? found.default_treasury_id : null,
+        legacy_method: channel,
+        label: found.name_ar || found.code || channel
+      };
+    }
+    const v = String(rawVal || 'cash').toLowerCase();
+    return {
+      payment_method_id: null,
+      treasury_id: null,
+      legacy_method: v === 'wallet' ? 'wallet' : (v === 'cod' ? 'cod' : (v === 'bank' ? 'bank' : 'cash')),
+      label: v
+    };
+  }
 
   const STATUS_FLOW = ['pending', 'confirmed', 'preparing', 'shipped', 'delivered'];
   const STATUS_META = {
@@ -385,6 +448,7 @@
     return {
       id: o.id,
       order_number: o.tracking_code || ('OB-' + o.display_number),
+      tracking_code: o.tracking_code || ('OB-' + o.display_number),
       invoice_number: o.invoice_number || '',
       customer_name: o.customer_name || 'زبون',
       customer_phone: o.customer_phone || '',
@@ -404,6 +468,11 @@
       courier_id: o.courier_id || '',
       sales_journal_entry_id: o.sales_journal_entry_id || null,
       cod_due: Math.max(0, Number(o.total_amount || 0) - Number(o.deposit_paid || 0) + Number(o.cod_receivable_adjustment || 0)),
+      cod_risk_score: Number(o.cod_risk_score || 0),
+      cod_risk_reasons: Array.isArray(o.cod_risk_reasons) ? o.cod_risk_reasons : [],
+      fbclid: o.fbclid || '',
+      utm_source: o.utm_source || '',
+      utm_campaign: o.utm_campaign || '',
       note: o.general_notes || '',
       items: (o.order_items || []).map((it) => ({
         id: it.id,
@@ -482,6 +551,13 @@
     if (hasKey('dailySummary') && b.dailySummary && b.dailySummary.ok) {
       uiState.dailySummary = b.dailySummary;
     }
+    if (isCloudStaff() && Supabase && typeof Supabase.getOpenTasksInbox === 'function' && !uiState._openTasksFetching) {
+      uiState._openTasksFetching = true;
+      Supabase.getOpenTasksInbox(uiState.restaurantId)
+        .then((res) => { if (res && res.ok) { uiState.openTasksInbox = res; renderAll(); } })
+        .catch(() => {})
+        .finally(() => { uiState._openTasksFetching = false; });
+    }
     if (hasKey('products') && Array.isArray(b.products) && b.products.length) {
       storeState.products = b.products;
     }
@@ -489,9 +565,16 @@
       storeState.variants = b.variants;
     }
     if (hasKey('deliveryZones') && Array.isArray(b.deliveryZones)) {
-      storeState.deliveryZones = b.deliveryZones.map((z) => ({
-        id: z.id, name: z.name, fee: Number(z.delivery_fee ?? z.fee ?? 0), free_above: Number(z.free_threshold ?? z.free_delivery_threshold ?? 0)
+      const mappedZones = b.deliveryZones.map((z) => ({
+        id: z.id,
+        name: z.name,
+        fee: Number(z.delivery_fee ?? z.fee ?? 0),
+        free_above: Number(z.free_threshold ?? z.free_delivery_threshold ?? 0),
+        delivery_fee_mode: z.delivery_fee_mode || 'store_revenue',
+        courier_cost: Number(z.courier_cost || 0)
       }));
+      storeState.deliveryZones = mappedZones;
+      if (mappedZones.length) storeState.zones = mappedZones;
     }
     if (hasKey('couriers') && Array.isArray(b.couriers)) {
       storeState.couriers = b.couriers.map((c) => ({
@@ -507,8 +590,17 @@
     }
     if (hasKey('expenses') && Array.isArray(b.expenses)) {
       storeState.expenses = b.expenses.map((e) => ({
-        id: e.id, title: e.note || e.description || e.category || 'مصروف', amount: Number(e.amount || 0),
-        date: e.expense_date || (e.created_at || '').slice(0, 10), payment_method: e.payment_method || 'cash'
+        id: e.id,
+        title: e.note || e.description || e.category || 'مصروف',
+        category: e.category || 'مصروفات عامة',
+        amount: Number(e.amount || 0),
+        date: e.expense_date || (e.created_at || '').slice(0, 10),
+        payment_method: e.payment_method || 'cash',
+        payment_method_id: e.payment_method_id || null,
+        treasury_id: e.treasury_id || null,
+        is_accrued: Boolean(e.is_accrued),
+        settled_amount: Number(e.settled_amount || 0),
+        vendor_name: e.vendor_name || ''
       }));
     }
     if (hasKey('suppliers') && Array.isArray(b.suppliers)) storeState.suppliers = b.suppliers;
@@ -520,6 +612,15 @@
         full_name: s.display_name || s.full_name || '—'
       }));
     }
+    if (hasKey('treasuries') && Array.isArray(b.treasuries)) storeState.treasuries = b.treasuries;
+    if (hasKey('paymentMethods') && Array.isArray(b.paymentMethods)) storeState.paymentMethods = b.paymentMethods;
+    if (hasKey('treasuryTransfers') && Array.isArray(b.treasuryTransfers)) storeState.treasuryTransfers = b.treasuryTransfers;
+    if (hasKey('supplierAdvances') && Array.isArray(b.supplierAdvances)) storeState.supplierAdvances = b.supplierAdvances;
+    if (hasKey('purchaseLandedCosts') && Array.isArray(b.purchaseLandedCosts)) storeState.purchaseLandedCosts = b.purchaseLandedCosts;
+    if (hasKey('cashierShifts') && Array.isArray(b.cashierShifts)) storeState.cashierShifts = b.cashierShifts;
+    if (hasKey('customerWallets') && Array.isArray(b.customerWallets)) storeState.customerWallets = b.customerWallets;
+    if (hasKey('fixedAssets') && Array.isArray(b.fixedAssets)) storeState.fixedAssets = b.fixedAssets;
+    if (hasKey('nrvWritedowns') && Array.isArray(b.nrvWritedowns)) storeState.nrvWritedowns = b.nrvWritedowns;
 
     loadedKeys.forEach((k) => {
       uiState._hydratedKeys.add(k);
@@ -868,6 +969,589 @@
     }
   }
 
+  // ---------------- v8.1-P1: OPEN TASKS INBOX, MESSENGER PARSER & COD RISK ----------------
+  function normalizeArabicDigits(str) {
+    return String(str || '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+  }
+
+  function normalizeLibyanLocalPhone(raw) {
+    let digits = normalizeArabicDigits(raw).replace(/\D/g, '');
+    if (!digits) return '';
+    if (digits.startsWith('00218')) digits = '0' + digits.slice(5);
+    else if (digits.startsWith('218')) digits = '0' + digits.slice(3);
+    else if (digits.length === 9 && digits.startsWith('9')) digits = '0' + digits;
+    return digits;
+  }
+
+  function parseMessengerOrderText(rawText, zonesList) {
+    const clean = normalizeArabicDigits(rawText || '').replace(/\r/g, '').trim();
+    const result = { phone: '', name: '', zoneId: '', zoneName: '', address: '' };
+    if (!clean) return result;
+
+    // 1) Extract Libyan phone number (091/092/094/093/095, +2189..., 002189...)
+    const phoneMatch = clean.match(/(?:\+?218|00218|0)?[\s-]*9[1-5][\s-]*\d{3}[\s-]*\d{4}/);
+    if (phoneMatch) {
+      result.phone = normalizeLibyanLocalPhone(phoneMatch[0]);
+    }
+
+    // 2) Match delivery zone against configured store zones or common Libyan cities
+    const zones = Array.isArray(zonesList) ? zonesList : [];
+    const lowerClean = clean.toLowerCase();
+    for (const z of zones) {
+      const zName = String(z && z.name || '').trim();
+      if (!zName) continue;
+      const tokens = zName.split(/[\s—\-،,/()]+/).filter((t) => t.length >= 3);
+      if (lowerClean.includes(zName.toLowerCase()) || tokens.some((tok) => lowerClean.includes(tok.toLowerCase()))) {
+        result.zoneId = z.id || '';
+        result.zoneName = zName;
+        break;
+      }
+    }
+
+    // 3) Parse structured lines (الاسم / العنوان / نقطة دالة) or positional lines
+    const lines = clean.split('\n').map((l) => l.trim()).filter(Boolean);
+    const addrParts = [];
+    for (const line of lines) {
+      const noPhone = phoneMatch ? line.replace(phoneMatch[0], '').trim() : line;
+      if (!noPhone || /^[\s:\-—،,]+$/.test(noPhone)) continue;
+      const nameM = noPhone.match(/^(?:الاسم|اسم الزبونة|اسم العميلة|الزبونة)\s*[:：\-]?\s*(.+)$/);
+      if (nameM && !result.name) {
+        result.name = nameM[1].trim().slice(0, 120);
+        continue;
+      }
+      const addrM = noPhone.match(/^(?:العنوان|المنطقة|المدينة|نقطة دالة|أقرب نقطة دالة|الموقع)\s*[:：\-]?\s*(.+)$/);
+      if (addrM) {
+        addrParts.push(addrM[1].trim());
+        continue;
+      }
+      const phoneLabelOnly = /^(?:رقم الهاتف|الهاتف|الجوال|رقم|هاتف|واتساب)\s*[:：\-]?$/.test(noPhone);
+      if (phoneLabelOnly) continue;
+      if (!result.name && !/\d{6,}/.test(noPhone) && noPhone.length <= 60) {
+        result.name = noPhone.replace(/^(?:الاسم|الزبونة)\s*[:：\-]?\s*/, '').trim();
+      } else {
+        addrParts.push(noPhone);
+      }
+    }
+    result.address = addrParts.join(' — ').slice(0, 280);
+    return result;
+  }
+
+  function getCodRiskBadgeMeta(score) {
+    const s = Math.max(0, Math.min(100, Number(score || 0)));
+    if (s >= 60) return { level: 'high', label: `مخاطر COD مرتفعة (${s})`, cls: 'pill-danger' };
+    if (s >= 30) return { level: 'medium', label: `مخاطر COD متوسطة (${s})`, cls: 'pill-warn' };
+    return { level: 'low', label: `مخاطر منخفضة (${s})`, cls: 'pill-ok' };
+  }
+
+  function getOpenTasksInboxData() {
+    const isCashier = uiState.role === 'cashier';
+    if (isCloudStaff() && uiState.openTasksInbox && uiState.openTasksInbox.ok) {
+      const c = Object.assign({}, uiState.openTasksInbox.counts || {});
+      if (isCashier) { c.overdue_ar = 0; c.overdue_ar_total = 0; }
+      return { ok: true, source: 'cloud', counts: c, items: uiState.openTasksInbox.items || {} };
+    }
+    const orders = storeState.orders || [];
+    const pendingOrders = orders.filter((o) => o.status === 'pending');
+    const deliveredUnsettled = orders.filter((o) => o.status === 'delivered' && (!o.sales_journal_entry_id || (o.payment_method === 'cod' && !o.cod_settled)));
+    const highRiskCod = orders.filter((o) => ['pending', 'confirmed', 'accepted', 'preparing'].includes(o.status) && Number(o.cod_risk_score || 0) >= 60 && Number(o.deposit_paid || 0) <= 0);
+    const lowStock = (storeState.variants || []).filter((v) => v.is_active !== false && !v.is_dynamic && Number(v.stock_qty || 0) <= 5);
+    const openShifts = (storeState.cashierShifts || []).filter((s) => !s.closed_at);
+    const overdueAr = isCashier ? [] : orders.filter((o) => o.status !== 'cancelled' && Number(o.ar_balance_due || 0) > 0);
+    const overdueArTotal = overdueAr.reduce((s, o) => s + Number(o.ar_balance_due || 0), 0);
+    return {
+      ok: true,
+      source: 'local',
+      counts: {
+        pending_orders: pendingOrders.length,
+        delivered_unsettled: deliveredUnsettled.length,
+        high_risk_cod: highRiskCod.length,
+        low_stock: lowStock.length,
+        open_shifts: openShifts.length,
+        overdue_ar: overdueAr.length,
+        overdue_ar_total: Number(overdueArTotal.toFixed(3)),
+        total_actionable: pendingOrders.length + deliveredUnsettled.length + highRiskCod.length + lowStock.length + openShifts.length + overdueAr.length
+      },
+      items: {
+        pending_orders: pendingOrders.slice(0, 10),
+        delivered_unsettled: deliveredUnsettled.slice(0, 10),
+        high_risk_cod: highRiskCod.slice(0, 10),
+        low_stock: lowStock.slice(0, 10),
+        open_shifts: openShifts.slice(0, 5),
+        overdue_ar: overdueAr.slice(0, 10)
+      }
+    };
+  }
+
+  async function refreshOpenTasksInbox(silent) {
+    if (!isCloudStaff() || !Supabase || typeof Supabase.getOpenTasksInbox !== 'function') return;
+    try {
+      const res = await Supabase.getOpenTasksInbox(uiState.restaurantId);
+      if (res && res.ok) {
+        uiState.openTasksInbox = res;
+        if (!silent) renderAll();
+      }
+    } catch (_err) {
+      if (!silent) toast('تعذر تحديث صندوق المهام المفتوحة');
+    }
+  }
+
+  function renderOpenTasksInboxCard(compact) {
+    const inbox = getOpenTasksInboxData();
+    const c = inbox.counts || {};
+    const isCashier = uiState.role === 'cashier';
+    const badges = [
+      { key: 'pending', label: 'طلبات بانتظار التأكيد', count: c.pending_orders || 0, cls: (c.pending_orders > 0 ? 'pill-warn' : 'pill-ok'), jump: 'orders:pending' },
+      { key: 'high_risk', label: 'COD مرتفع بلا عربون', count: c.high_risk_cod || 0, cls: (c.high_risk_cod > 0 ? 'pill-danger' : 'pill-ok'), jump: 'orders:pending' },
+      { key: 'unsettled', label: 'مسلّمة بانتظار التحصيل', count: c.delivered_unsettled || 0, cls: (c.delivered_unsettled > 0 ? 'pill-warn' : 'pill-ok'), jump: 'orders:delivered' },
+      { key: 'low_stock', label: 'مقاسات قريبة من النفاد', count: c.low_stock || 0, cls: (c.low_stock > 0 ? 'pill-danger' : 'pill-ok'), jump: isCashier ? 'orders:all' : 'inventory' },
+      { key: 'shifts', label: 'ورديات مفتوحة', count: c.open_shifts || 0, cls: 'pill-accent', jump: 'orders:all' }
+    ];
+    if (!isCashier) {
+      badges.push({ key: 'overdue_ar', label: 'ذمم متأخرة (1140)', count: c.overdue_ar || 0, cls: (c.overdue_ar > 0 ? 'pill-danger' : 'pill-ok'), jump: 'reports' });
+    }
+    return `
+      <div class="card stack" id="openTasksInboxCard" style="border-color:rgba(212,175,55,0.45);">
+        <div class="row-between">
+          <div class="row-wrap" style="gap:8px; align-items:center;">
+            <strong>صندوق المهام المفتوحة</strong>
+            <span class="pill ${Number(c.total_actionable || 0) > 0 ? 'pill-warn' : 'pill-ok'} mono">${Number(c.total_actionable || 0)} مهمة</span>
+          </div>
+          <button type="button" id="refreshOpenTasksBtn" class="btn-ghost btn-sm">تحديث المهام</button>
+        </div>
+        <div class="row-wrap" style="gap:8px;">
+          ${badges.map((b) => `
+            <button type="button" data-inbox-jump="${b.jump}" class="s2" style="display:flex; align-items:center; gap:8px; padding:${compact ? '6px 10px' : '8px 12px'}; cursor:pointer; border:1px solid var(--border); background:var(--surface2); color:var(--text);">
+              <span style="font-size:12px;">${b.label}</span>
+              <span class="pill ${b.cls} mono">${b.count}</span>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  // ---------------- v8.1-P2: WAITLIST & ABANDONED CARTS HELPERS ----------------
+  function buildLibyanWhatsAppUrl(phone, message) {
+    const local = normalizeLibyanLocalPhone(phone);
+    const digits = local.replace(/\D/g, '');
+    const intl = digits.startsWith('0') ? ('218' + digits.slice(1)) : (digits.startsWith('218') ? digits : ('218' + digits));
+    return `https://wa.me/${intl}?text=${encodeURIComponent(String(message || ''))}`;
+  }
+
+  function buildWaitlistWhatsAppMessage(entry) {
+    const e = entry || {};
+    const name = e.customer_name ? e.customer_name : 'غاليتي';
+    const itemLabel = [e.product_name, e.size, e.color].filter(Boolean).join(' — ') || (e.sku || 'القطعة المطلوبة');
+    const qtyTxt = Number(e.stock_qty || 0) > 0 ? ` (${Number(e.stock_qty)} قطعة متوفرة حالياً)` : '';
+    return `مرحباً ${name} 🌷، يسعدنا إبلاغكِ أن ${itemLabel} توفّرت الآن في ${PROFILE.name}${qtyTxt}. هل ترغبين بحجزها وتأكيد الطلب لكِ؟`;
+  }
+
+  function buildAbandonedCartWhatsAppMessage(cart, tier) {
+    const c = cart || {};
+    const name = c.customer_name ? c.customer_name : 'غاليتي';
+    const items = Array.isArray(c.items) ? c.items : [];
+    const summary = items.slice(0, 3).map((i) => `${i.name || 'قطعة'}${i.variant_label ? ' (' + i.variant_label + ')' : ''} ×${i.qty || 1}`).join('، ');
+    const totalTxt = `${fmt(Number(c.subtotal || 0))} د.ل`;
+    if (tier === '24h') {
+      return `مرحباً ${name} 🌷، ما زالت حقيبة التسوق الخاصة بكِ في ${PROFILE.name} محفوظة (${summary || 'مختاراتكِ'} — الإجمالي ${totalTxt}). تبقى كمية محدودة، هل نساعدكِ في إتمام الطلب قبل نفاد المقاس؟`;
+    }
+    return `مرحباً ${name} 🌷، لاحظنا أنكِ لم تكملي طلبكِ في ${PROFILE.name} (${summary || 'مختاراتكِ'} — الإجمالي ${totalTxt}). إذا احتجتِ أي مساعدة في المقاس أو التوصيل، نحن هنا لخدمتكِ ✨`;
+  }
+
+  async function loadRecoveryData(force) {
+    if (uiState.recoveryLoading && !force) return;
+    uiState.recoveryLoading = true;
+    try {
+      if (isCloudStaff() && Supabase && isUuid(uiState.restaurantId)) {
+        const [cartsRes, wlRes] = await Promise.all([
+          typeof Supabase.listAbandonedCartsQueue === 'function'
+            ? Supabase.listAbandonedCartsQueue(uiState.restaurantId, null)
+            : Promise.resolve(null),
+          typeof Supabase.listRestockedWaitlistMatches === 'function'
+            ? Supabase.listRestockedWaitlistMatches(uiState.restaurantId, true)
+            : Promise.resolve(null)
+        ]);
+        if (cartsRes && cartsRes.ok) uiState.abandonedCartsData = cartsRes;
+        if (wlRes && wlRes.ok) {
+          uiState.waitlistData = wlRes;
+          uiState.restockedWaitlistMatches = (wlRes.items || []).filter((x) => x.status === 'waiting' && x.is_restocked);
+        }
+      } else {
+        // Local preview fallback
+        const localCarts = (() => { try { return JSON.parse(localStorage.getItem('orbit_abandoned_carts_v81') || '[]'); } catch (_) { return []; } })();
+        const nowMs = Date.now();
+        const mappedCarts = localCarts.map((c) => {
+          const ageMin = Math.max(0, Math.floor((nowMs - new Date(c.updated_at || c.created_at || nowMs).getTime()) / 60000));
+          let bucket = 'fresh';
+          if (c.status === 'recovered') bucket = 'recovered';
+          else if (c.status === 'expired') bucket = 'expired';
+          else if ((c.status === 'open' || c.status === 'reminded_1h') && ageMin >= 1440) bucket = 'due_24h';
+          else if (c.status === 'open' && ageMin >= 60) bucket = 'due_1h';
+          else if (c.status === 'reminded_24h') bucket = 'reminded_24h';
+          else if (c.status === 'reminded_1h') bucket = 'reminded_1h';
+          return Object.assign({}, c, { queue_bucket: bucket, age_minutes: ageMin });
+        });
+        uiState.abandonedCartsData = {
+          ok: true,
+          open_count: mappedCarts.filter((c) => c.status === 'open').length,
+          due_1h_count: mappedCarts.filter((c) => c.queue_bucket === 'due_1h').length,
+          due_24h_count: mappedCarts.filter((c) => c.queue_bucket === 'due_24h').length,
+          recovered_count: mappedCarts.filter((c) => c.status === 'recovered').length,
+          recovered_lyd: mappedCarts.filter((c) => c.status === 'recovered').reduce((s, c) => s + Number(c.subtotal || 0), 0),
+          open_potential_lyd: mappedCarts.filter((c) => ['open', 'reminded_1h', 'reminded_24h'].includes(c.status)).reduce((s, c) => s + Number(c.subtotal || 0), 0),
+          items: mappedCarts
+        };
+
+        const localWl = (() => { try { return JSON.parse(localStorage.getItem('orbit_waitlist_v81') || '[]'); } catch (_) { return []; } })();
+        const mappedWl = localWl.map((w) => {
+          const vObj = (storeState.variants || []).find((x) => x.id === w.variant_id);
+          const qty = vObj ? Number(vObj.stock_qty || 0) : Number(w.stock_qty || 0);
+          return Object.assign({}, w, { stock_qty: qty, is_restocked: qty > 0 });
+        });
+        uiState.waitlistData = {
+          ok: true,
+          restocked_waiting_count: mappedWl.filter((x) => x.status === 'waiting' && x.is_restocked).length,
+          total_waiting_count: mappedWl.filter((x) => x.status === 'waiting').length,
+          notified_count: mappedWl.filter((x) => x.status === 'notified').length,
+          converted_count: mappedWl.filter((x) => x.status === 'converted').length,
+          items: mappedWl
+        };
+      }
+      uiState.recoveryLoadedAt = Date.now();
+    } catch (err) {
+      toast('⚠ ' + (err && err.message ? err.message : 'تعذر تحميل بيانات السلات وقائمة الانتظار'));
+    } finally {
+      uiState.recoveryLoading = false;
+      if (uiState.tab === 'recovery') renderAll();
+    }
+  }
+
+  function renderRecovery() {
+    const sub = uiState.recoverySub || 'carts';
+    const cartFilter = uiState.recoveryCartFilter || 'all';
+    const wlFilter = uiState.recoveryWlFilter || 'restocked';
+    const cData = uiState.abandonedCartsData || {
+      open_count: 0, due_1h_count: 0, due_24h_count: 0, recovered_count: 0,
+      recovered_lyd: 0, open_potential_lyd: 0, items: []
+    };
+    const wData = uiState.waitlistData || {
+      restocked_waiting_count: 0, total_waiting_count: 0, notified_count: 0, converted_count: 0, items: []
+    };
+
+    const subBar = `
+      <div class="row-between" style="flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" data-rec-sub="carts" class="${sub === 'carts' ? 'btn-accent' : 'btn-ghost'} btn-sm">السلات المتروكة (1h / 24h) <span class="pill pill-accent mono">${Number(cData.open_count || 0)}</span></button>
+          <button type="button" data-rec-sub="waitlist" class="${sub === 'waitlist' ? 'btn-accent' : 'btn-ghost'} btn-sm">قائمة انتظار المقاسات <span class="pill ${Number(wData.restocked_waiting_count || 0) > 0 ? 'pill-ok' : 'pill-warn'} mono">${Number(wData.restocked_waiting_count || 0)} متوفر</span></button>
+        </div>
+        <button type="button" id="refreshRecoveryBtn" class="btn-ghost btn-sm">تحديث البيانات</button>
+      </div>
+    `;
+
+    if (sub === 'waitlist') {
+      const allWl = Array.isArray(wData.items) ? wData.items : [];
+      const filteredWl = allWl.filter((w) => {
+        if (wlFilter === 'restocked') return w.status === 'waiting' && w.is_restocked;
+        if (wlFilter === 'waiting') return w.status === 'waiting';
+        if (wlFilter === 'notified') return w.status === 'notified';
+        if (wlFilter === 'converted') return w.status === 'converted';
+        return true;
+      });
+      return `
+        <div class="stack">
+          ${subBar}
+          <div class="grid-4">
+            <div class="card" style="border-color:rgba(16,185,129,0.45);">
+              <div class="kpi-label">توفّرت للتواصل الفوري</div>
+              <div class="kpi-val mono" style="color:var(--ok);">${Number(wData.restocked_waiting_count || 0)}</div>
+              <div class="kpi-sub">المخزون أكبر من صفر</div>
+            </div>
+            <div class="card">
+              <div class="kpi-label">إجمالي المنتظرات</div>
+              <div class="kpi-val mono">${Number(wData.total_waiting_count || 0)}</div>
+              <div class="kpi-sub">طلب إشعار عند التوفر</div>
+            </div>
+            <div class="card">
+              <div class="kpi-label">تم إبلاغهن</div>
+              <div class="kpi-val mono">${Number(wData.notified_count || 0)}</div>
+              <div class="kpi-sub">بانتظار إتمام الطلب</div>
+            </div>
+            <div class="card">
+              <div class="kpi-label">تحولت لطلبات</div>
+              <div class="kpi-val mono" style="color:var(--accent);">${Number(wData.converted_count || 0)}</div>
+              <div class="kpi-sub">مبيعات مسترجعة</div>
+            </div>
+          </div>
+          <div class="card stack">
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" data-wl-filter="restocked" class="${wlFilter === 'restocked' ? 'btn-accent' : 'btn-ghost'} btn-sm">توفّرت الآن (stock &gt; 0)</button>
+              <button type="button" data-wl-filter="waiting" class="${wlFilter === 'waiting' ? 'btn-accent' : 'btn-ghost'} btn-sm">كل المنتظرات</button>
+              <button type="button" data-wl-filter="notified" class="${wlFilter === 'notified' ? 'btn-accent' : 'btn-ghost'} btn-sm">تم إبلاغهن</button>
+              <button type="button" data-wl-filter="converted" class="${wlFilter === 'converted' ? 'btn-accent' : 'btn-ghost'} btn-sm">متحولة لطلبات</button>
+              <button type="button" data-wl-filter="all" class="${wlFilter === 'all' ? 'btn-accent' : 'btn-ghost'} btn-sm">الكل</button>
+            </div>
+            ${filteredWl.length ? filteredWl.map((w) => {
+              const itemLabel = [w.product_name, w.size, w.color].filter(Boolean).join(' — ');
+              const waUrl = buildLibyanWhatsAppUrl(w.customer_phone, buildWaitlistWhatsAppMessage(w));
+              const stCls = w.status === 'converted' ? 'pill-ok' : (w.status === 'notified' ? 'pill-accent' : (w.is_restocked ? 'pill-ok' : 'pill-warn'));
+              const stTxt = w.status === 'converted' ? 'تحولت لطلب' : (w.status === 'notified' ? 'تم الإبلاغ' : (w.is_restocked ? 'متوفر للتواصل' : 'بانتظار التوريد'));
+              return `
+                <div class="row-between" style="flex-wrap:wrap; gap:10px; padding:10px 12px; border-radius:12px; background:var(--surface2); border:1px solid var(--border);">
+                  <div class="stack" style="gap:4px;">
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                      <strong>${escapeHtml(w.customer_name || 'عميلة منتظرة')}</strong>
+                      <span class="mono" dir="ltr" style="color:var(--muted);">${escapeHtml(w.customer_phone || '')}</span>
+                      <span class="pill ${stCls}">${stTxt}</span>
+                    </div>
+                    <div style="font-size:12.5px; color:var(--muted);">
+                      ${escapeHtml(itemLabel || w.sku || 'صنف')} · SKU: <span class="mono">${escapeHtml(w.sku || '—')}</span> · السعر: <span class="mono">${fmt(Number(w.price || 0))} د.ل</span> · المخزون: <strong class="mono">${Number(w.stock_qty || 0)}</strong>
+                    </div>
+                  </div>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <a href="${waUrl}" target="_blank" rel="noopener noreferrer" data-wl-wa="${escapeHtml(w.id)}" class="btn-accent btn-sm" style="text-decoration:none;">واتساب: توفّر المقاس</a>
+                    ${w.status === 'waiting' ? `<button type="button" data-wl-status="notified" data-wl-id="${escapeHtml(w.id)}" class="btn-ghost btn-sm">تم الإبلاغ</button>` : ''}
+                    ${w.status !== 'converted' ? `<button type="button" data-wl-status="converted" data-wl-id="${escapeHtml(w.id)}" class="btn-ghost btn-sm">تحولت لطلب</button>` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('') : '<div style="padding:20px; text-align:center; color:var(--muted); font-size:13px;">لا توجد سجلات مطابقة في قائمة الانتظار حالياً.</div>'}
+          </div>
+        </div>
+      `;
+    }
+
+    // Default sub-tab: Abandoned Carts (1h / 24h recovery queues)
+    const allCarts = Array.isArray(cData.items) ? cData.items : [];
+    const filteredCarts = allCarts.filter((c) => {
+      if (cartFilter === 'all') return true;
+      if (cartFilter === 'due_1h') return c.queue_bucket === 'due_1h';
+      if (cartFilter === 'due_24h') return c.queue_bucket === 'due_24h';
+      return c.status === cartFilter;
+    });
+    return `
+      <div class="stack">
+        ${subBar}
+        <div class="grid-4">
+          <div class="card">
+            <div class="kpi-label">سلات مفتوحة</div>
+            <div class="kpi-val mono">${Number(cData.open_count || 0)}</div>
+            <div class="kpi-sub">قيمة محتملة: <span class="mono">${fmt(Number(cData.open_potential_lyd || 0))}</span> د.ل</div>
+          </div>
+          <div class="card" style="border-color:rgba(245,158,11,0.45);">
+            <div class="kpi-label">طابور تذكير 1 ساعة</div>
+            <div class="kpi-val mono" style="color:var(--warn);">${Number(cData.due_1h_count || 0)}</div>
+            <div class="kpi-sub">مضت ساعة بدون إتمام</div>
+          </div>
+          <div class="card" style="border-color:rgba(239,68,68,0.45);">
+            <div class="kpi-label">طابور تذكير 24 ساعة</div>
+            <div class="kpi-val mono" style="color:var(--danger);">${Number(cData.due_24h_count || 0)}</div>
+            <div class="kpi-sub">فرصة أخيرة قبل انتهاء السلة</div>
+          </div>
+          <div class="card" style="border-color:rgba(16,185,129,0.55);">
+            <div class="kpi-label">إجمالي مسترجع (LYD)</div>
+            <div class="kpi-val mono" style="color:var(--ok);">${fmt(Number(cData.recovered_lyd || 0))} <span style="font-size:12px;">د.ل</span></div>
+            <div class="kpi-sub">${Number(cData.recovered_count || 0)} سلة مسترجعة</div>
+          </div>
+        </div>
+        <div class="card stack">
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" data-cart-filter="all" class="${cartFilter === 'all' ? 'btn-accent' : 'btn-ghost'} btn-sm">الكل</button>
+            <button type="button" data-cart-filter="due_1h" class="${cartFilter === 'due_1h' ? 'btn-accent' : 'btn-ghost'} btn-sm">جاهزة لتذكير 1h</button>
+            <button type="button" data-cart-filter="due_24h" class="${cartFilter === 'due_24h' ? 'btn-accent' : 'btn-ghost'} btn-sm">جاهزة لتذكير 24h</button>
+            <button type="button" data-cart-filter="open" class="${cartFilter === 'open' ? 'btn-accent' : 'btn-ghost'} btn-sm">مفتوحة</button>
+            <button type="button" data-cart-filter="reminded_1h" class="${cartFilter === 'reminded_1h' ? 'btn-accent' : 'btn-ghost'} btn-sm">تم التذكير 1h</button>
+            <button type="button" data-cart-filter="reminded_24h" class="${cartFilter === 'reminded_24h' ? 'btn-accent' : 'btn-ghost'} btn-sm">تم التذكير 24h</button>
+            <button type="button" data-cart-filter="recovered" class="${cartFilter === 'recovered' ? 'btn-accent' : 'btn-ghost'} btn-sm">مسترجعة</button>
+            <button type="button" data-cart-filter="expired" class="${cartFilter === 'expired' ? 'btn-accent' : 'btn-ghost'} btn-sm">منتهية</button>
+          </div>
+          ${filteredCarts.length ? filteredCarts.map((c) => {
+            const items = Array.isArray(c.items) ? c.items : [];
+            const itemsSummary = items.map((i) => `${escapeHtml(i.name || 'قطعة')}${i.variant_label ? ' (' + escapeHtml(i.variant_label) + ')' : ''} ×${Number(i.qty || 1)}`).join(' · ');
+            const tier = (c.queue_bucket === 'due_24h' || c.status === 'reminded_1h') ? '24h' : '1h';
+            const nextStatus = tier === '24h' ? 'reminded_24h' : 'reminded_1h';
+            const waUrl = buildLibyanWhatsAppUrl(c.customer_phone, buildAbandonedCartWhatsAppMessage(c, tier));
+            const stMap = {
+              open: { cls: 'pill-warn', txt: 'مفتوحة' },
+              reminded_1h: { cls: 'pill-accent', txt: 'تذكير 1h' },
+              reminded_24h: { cls: 'pill-accent', txt: 'تذكير 24h' },
+              recovered: { cls: 'pill-ok', txt: 'مسترجعة ✓' },
+              expired: { cls: 'pill-danger', txt: 'منتهية' }
+            };
+            const st = stMap[c.status] || stMap.open;
+            const ageMin = Number(c.age_minutes || 0);
+            const ageTxt = ageMin >= 60 ? `${Math.floor(ageMin / 60)} ساعة` : `${ageMin} دقيقة`;
+            return `
+              <div class="row-between" style="flex-wrap:wrap; gap:10px; padding:10px 12px; border-radius:12px; background:var(--surface2); border:1px solid var(--border);">
+                <div class="stack" style="gap:4px;">
+                  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <strong>${escapeHtml(c.customer_name || 'عميلة محتملة')}</strong>
+                    <span class="mono" dir="ltr" style="color:var(--muted);">${escapeHtml(c.customer_phone || '—')}</span>
+                    <span class="pill ${st.cls}">${st.txt}</span>
+                    <span class="pill pill-accent mono">${fmt(Number(c.subtotal || 0))} د.ل</span>
+                    ${c.campaign_code ? `<span class="pill mono">${escapeHtml(c.campaign_code)}</span>` : ''}
+                  </div>
+                  <div style="font-size:12.5px; color:var(--muted);">${itemsSummary || '—'} · منذ ${ageTxt}</div>
+                </div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                  ${c.customer_phone && c.status !== 'recovered' && c.status !== 'expired' ? `<a href="${waUrl}" target="_blank" rel="noopener noreferrer" data-cart-wa="${escapeHtml(c.id)}" data-cart-next="${nextStatus}" class="btn-accent btn-sm" style="text-decoration:none;">واتساب تذكير ${tier}</a>` : ''}
+                  ${c.status !== 'recovered' ? `<button type="button" data-cart-status="recovered" data-cart-id="${escapeHtml(c.id)}" class="btn-ghost btn-sm">تم الاسترجاع</button>` : ''}
+                  ${c.status !== 'expired' && c.status !== 'recovered' ? `<button type="button" data-cart-status="expired" data-cart-id="${escapeHtml(c.id)}" class="btn-ghost btn-sm">منتهية</button>` : ''}
+                </div>
+              </div>
+            `;
+          }).join('') : '<div style="padding:20px; text-align:center; color:var(--muted); font-size:13px;">لا توجد سلات متروكة مطابقة حالياً.</div>'}
+        </div>
+      </div>
+    `;
+  }
+
+  function bindRecoveryEvents() {
+    if (!uiState.recoveryLoadedAt && !uiState.recoveryLoading) {
+      loadRecoveryData(false);
+    }
+    const refBtn = document.getElementById('refreshRecoveryBtn');
+    if (refBtn) refBtn.addEventListener('click', () => loadRecoveryData(true));
+    document.querySelectorAll('[data-rec-sub]').forEach((b) => {
+      b.addEventListener('click', () => {
+        uiState.recoverySub = b.dataset.recSub;
+        renderAll();
+      });
+    });
+    document.querySelectorAll('[data-cart-filter]').forEach((b) => {
+      b.addEventListener('click', () => {
+        uiState.recoveryCartFilter = b.dataset.cartFilter;
+        renderAll();
+      });
+    });
+    document.querySelectorAll('[data-wl-filter]').forEach((b) => {
+      b.addEventListener('click', () => {
+        uiState.recoveryWlFilter = b.dataset.wlFilter;
+        renderAll();
+      });
+    });
+
+    async function updateCartStatus(cartId, status) {
+      try {
+        if (isCloudStaff() && Supabase && typeof Supabase.markAbandonedCartStatus === 'function' && isUuid(uiState.restaurantId) && isUuid(cartId)) {
+          await Supabase.markAbandonedCartStatus(uiState.restaurantId, cartId, status, null);
+        } else {
+          const list = JSON.parse(localStorage.getItem('orbit_abandoned_carts_v81') || '[]');
+          const row = list.find((x) => x.id === cartId);
+          if (row) { row.status = status; row.updated_at = new Date().toISOString(); }
+          localStorage.setItem('orbit_abandoned_carts_v81', JSON.stringify(list));
+        }
+        toast('✓ تم تحديث حالة السلة المتروكة');
+        await loadRecoveryData(true);
+      } catch (err) {
+        toast('⚠ ' + (err && err.message ? err.message : 'تعذر تحديث حالة السلة'));
+      }
+    }
+
+    async function updateWaitlistStatus(wlId, status) {
+      try {
+        if (isCloudStaff() && Supabase && typeof Supabase.markWaitlistEntryStatus === 'function' && isUuid(uiState.restaurantId) && isUuid(wlId)) {
+          await Supabase.markWaitlistEntryStatus(uiState.restaurantId, wlId, status, null);
+        } else {
+          const list = JSON.parse(localStorage.getItem('orbit_waitlist_v81') || '[]');
+          const row = list.find((x) => x.id === wlId);
+          if (row) { row.status = status; row.notified_at = new Date().toISOString(); }
+          localStorage.setItem('orbit_waitlist_v81', JSON.stringify(list));
+        }
+        toast('✓ تم تحديث حالة قائمة الانتظار');
+        await loadRecoveryData(true);
+      } catch (err) {
+        toast('⚠ ' + (err && err.message ? err.message : 'تعذر تحديث قائمة الانتظار'));
+      }
+    }
+
+    document.querySelectorAll('[data-cart-wa]').forEach((a) => {
+      a.addEventListener('click', () => {
+        const cid = a.dataset.cartWa;
+        const nxt = a.dataset.cartNext || 'reminded_1h';
+        if (cid) updateCartStatus(cid, nxt);
+      });
+    });
+    document.querySelectorAll('[data-cart-status]').forEach((btn) => {
+      btn.addEventListener('click', () => updateCartStatus(btn.dataset.cartId, btn.dataset.cartStatus));
+    });
+    document.querySelectorAll('[data-wl-wa]').forEach((a) => {
+      a.addEventListener('click', () => {
+        const wid = a.dataset.wlWa;
+        if (wid) updateWaitlistStatus(wid, 'notified');
+      });
+    });
+    document.querySelectorAll('[data-wl-status]').forEach((btn) => {
+      btn.addEventListener('click', () => updateWaitlistStatus(btn.dataset.wlId, btn.dataset.wlStatus));
+    });
+  }
+
+  if (typeof window !== 'undefined') {
+  
+  function formatMetaOfflineCsv(rows) {
+    const sanitize = (v) => {
+      let s = String(v == null ? '' : v);
+      if (/^[=+\-@\t\r]/.test(s) && !/^-\d+(\.\d+)?$/.test(s)) s = "'" + s;
+      if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+      return s;
+    };
+    const cols = ['event_name', 'event_time', 'currency', 'value', 'order_id', 'event_id', 'phone'];
+    const lines = [cols.join(',')];
+    (Array.isArray(rows) ? rows : []).forEach((r) => {
+      lines.push([
+        sanitize(r.event_name || 'Purchase'),
+        sanitize(r.event_time || ''),
+        sanitize(r.currency || 'LYD'),
+        sanitize(Number(r.value || 0).toFixed(3)),
+        sanitize(r.order_id || ''),
+        sanitize(r.event_id || ''),
+        sanitize(r.phone_sha256 || '')
+      ].join(','));
+    });
+    return '\uFEFF' + lines.join('\r\n') + '\r\n';
+  }
+
+  function formatRfmAudienceCsv(rows) {
+    const sanitize = (v) => {
+      let s = String(v == null ? '' : v);
+      if (/^[=+\-@\t\r]/.test(s) && !/^-\d+(\.\d+)?$/.test(s)) s = "'" + s;
+      if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+      return s;
+    };
+    const cols = ['phone', 'country', 'segment', 'rfm_code', 'value_lyd', 'orders_count', 'recency_days'];
+    const lines = [cols.join(',')];
+    (Array.isArray(rows) ? rows : []).forEach((r) => {
+      lines.push([
+        sanitize(r.phone_sha256 || ''),
+        sanitize(r.country || 'LY'),
+        sanitize(r.segment || ''),
+        sanitize(r.rfm_code || ''),
+        sanitize(Number(r.value_lyd || 0).toFixed(3)),
+        sanitize(Number(r.orders_count || 0)),
+        sanitize(Number(r.recency_days || 0))
+      ].join(','));
+    });
+    return '\uFEFF' + lines.join('\r\n') + '\r\n';
+  }
+
+  const V82_RFM_SEGMENTS = {
+    champions: { label: 'الأبطال (Champions)', tone: 'ok' },
+    loyal: { label: 'وفيات (Loyal)', tone: 'accent' },
+    potential: { label: 'واعدات (Potential)', tone: 'muted' },
+    new_customers: { label: 'جدد (New)', tone: 'accent' },
+    at_risk: { label: 'معرضات للفقدان (At-Risk)', tone: 'warn' },
+    dormant: { label: 'خاملات (Dormant)', tone: 'danger' }
+  };
+
+  window.OrbitAdminOpsV81 = {
+      parseMessengerOrderText,
+      getCodRiskBadgeMeta,
+      normalizeLibyanLocalPhone,
+      buildLibyanWhatsAppUrl,
+      buildWaitlistWhatsAppMessage,
+      buildAbandonedCartWhatsAppMessage
+    };
+  }
+
   // ---------------- VIEW RENDERERS ----------------
   function renderOverview() {
     const fin = computeFinance();
@@ -895,6 +1579,8 @@
           <div class="kpi-sub">عهدة المناديب: <span class="mono">${fmt(fin.codPending)}</span> د.ل</div>
         </div>
       </div>
+
+      ${renderOpenTasksInboxCard(false)}
 
       <div class="grid-2">
         <div class="card stack">
@@ -1110,10 +1796,11 @@
     const rangeEnd = Math.min(page * PAGE_SIZE + pageOrders.length, totalCount);
 
     const toolbar = `
+      ${renderOpenTasksInboxCard(true)}
       <div class="card ord-toolbar">
         <div class="ord-toolbar-top">
           <input id="ordSearchInp" class="inp" value="${escapeHtml(uiState.ordersSearch || '')}" placeholder="ابحث برقم الهاتف، اسم الزبونة، أو رقم الطلب..." />
-          <button type="button" id="openManualOrderBtn" class="btn-accent">+ طلب يدوي سريع (واتساب/محل)</button>
+          <button type="button" id="openManualOrderBtn" class="btn-accent">+ طلب يدوي سريع (ماسنجر/واتساب/محل)</button>
         </div>
         <div class="ord-pills" id="ordStatusPills">
           ${statusTabs.map((t) => `
@@ -1154,8 +1841,64 @@
       </div>
     `).join('') : '';
 
+    const openShift = (storeState.cashierShifts || []).find((s) => s.status === 'open') || null;
+    const shiftCardHtml = `
+      <div class="card stack" id="cashierShiftCard" style="border-color:rgba(16,185,129,0.35);">
+        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+          <div>
+            <strong>وردية الكاشير وإغلاق Z-Report (1111 → 1110)</strong>
+            <div style="font-size:11.5px; color:var(--muted);">
+              ${openShift
+                ? `وردية مفتوحة: <strong class="mono">${escapeHtml(openShift.shift_number || openShift.id)}</strong> — الكاشير: ${escapeHtml(openShift.cashier_name || '—')} · عهدة افتتاحية: <strong class="mono">${fmt(openShift.opening_float || 0)} د.ل</strong>`
+                : 'لا توجد وردية مفتوحة حالياً — افتح وردية لربط مبيعات الصندوق (1111) وإقفال Z-Report.'}
+            </div>
+          </div>
+          <span class="pill ${openShift ? 'pill-ok' : 'pill-warn'}">${openShift ? 'وردية مفتوحة' : 'مغلقة'}</span>
+        </div>
+        ${openShift ? `
+          <div class="grid-3">
+            <div>
+              <label class="field-label">النقد المعدود فعلياً (د.ل)</label>
+              <input id="shiftCountedCashInp" type="number" min="0" step="0.001" class="inp mono" placeholder="0.000" />
+            </div>
+            <div>
+              <label class="field-label">العهدة المبقاة بالدرج (د.ل)</label>
+              <input id="shiftRetainedFloatInp" type="number" min="0" step="0.001" value="${Number(openShift.opening_float || 0).toFixed(3)}" class="inp mono" />
+            </div>
+            <div>
+              <label class="field-label">خزينة التوريد (Sweep 1110)</label>
+              <select id="shiftSweepTreasurySel" class="inp">${buildDynamicTreasuryOptions('', 'cash_vault')}</select>
+            </div>
+          </div>
+          <div class="row-wrap" style="gap:8px; align-items:center;">
+            <input id="shiftReceivedByInp" class="inp" style="flex:1; min-width:160px;" placeholder="اسم المستلم (المدير / أمين الخزينة)" />
+            <button type="button" id="closeCashierShiftBtn" data-shift-id="${escapeHtml(openShift.id)}" class="btn-accent btn-sm">إغلاق الوردية وترحيل Z-Report</button>
+          </div>
+        ` : `
+          <div class="grid-3">
+            <div>
+              <label class="field-label">اسم الكاشير</label>
+              <input id="shiftCashierNameInp" class="inp" value="${escapeHtml(uiState.staffName || '')}" placeholder="اسم الكاشير" />
+            </div>
+            <div>
+              <label class="field-label">العهدة الافتتاحية (د.ل)</label>
+              <input id="shiftOpeningFloatInp" type="number" min="0" step="0.001" value="0.000" class="inp mono" />
+            </div>
+            <div>
+              <label class="field-label">درج الصندوق (1111)</label>
+              <select id="shiftDrawerTreasurySel" class="inp">${buildDynamicTreasuryOptions('', 'cash_drawer')}</select>
+            </div>
+          </div>
+          <div>
+            <button type="button" id="openCashierShiftBtn" class="btn-accent btn-sm">فتح وردية كاشير جديدة</button>
+          </div>
+        `}
+      </div>
+    `;
+
     return `
       <div class="stack">
+        ${shiftCardHtml}
         ${toolbar}
         ${ordersErrorBanner}
         ${pagerBar}
@@ -1179,6 +1922,11 @@
                   <strong class="mono">${escapeHtml(o.order_number)}</strong>
                   <span class="pill ${st.cls}">${st.text}</span>
                   ${o.channel ? `<span class="pill pill-accent">${escapeHtml(o.channel)}</span>` : ''}
+                  ${Number(o.cod_risk_score || 0) > 0 ? (() => {
+                    const rm = getCodRiskBadgeMeta(o.cod_risk_score);
+                    const titleReasons = Array.isArray(o.cod_risk_reasons) && o.cod_risk_reasons.length ? o.cod_risk_reasons.join(' · ') : '';
+                    return `<span class="pill ${rm.cls} mono" title="${escapeHtml(titleReasons)}">${escapeHtml(rm.label)}</span>`;
+                  })() : ''}
                   ${Number(o.deposit_paid || 0) > 0 ? `<span class="pill pill-accent mono">عربون: ${fmt(o.deposit_paid)} د.ل</span>` : ''}
                   ${o.invoice_number ? `<span class="pill pill-ok mono">فاتورة ${escapeHtml(o.invoice_number)}</span>` : ''}
                 </div>
@@ -1195,11 +1943,15 @@
               </div>
               <div class="ord-actions-primary">
                 ${next && o.status !== 'delivery_failed' && o.status !== 'failed_delivery' && o.status !== 'cancelled' ? `<button type="button" data-adv-ord="${o.id}" class="btn-accent">ترقية إلى: ${STATUS_META[next].text}</button>` : (o.status === 'delivered' ? '<span class="pill pill-ok">مكتمل ومسلّم</span>' : '')}
+                ${Number(o.cod_risk_score || 0) >= 60 && Number(o.deposit_paid || 0) <= 0 && ['pending', 'confirmed', 'accepted', 'preparing'].includes(o.status)
+                  ? `<button type="button" data-req-deposit-ord="${escapeHtml(o.id)}" class="btn-ghost btn-sm" style="border-color:var(--danger); color:var(--danger);">طلب عربون (2120)</button>`
+                  : ''}
                 <a href="${escapeHtml(waUrl)}" target="_blank" rel="noopener noreferrer" data-wa-ord="${escapeHtml(o.id)}" class="ord-wa-btn">تأكيد واتساب</a>
+                <button type="button" data-copy-track="${escapeHtml(o.tracking_code || o.order_number)}" class="btn-ghost btn-sm" title="نسخ رابط التتبع العام للزبونة">رابط التتبع</button>
                 <details class="ord-more-menu">
                   <summary class="btn-ghost" title="إجراءات إضافية" aria-label="إجراءات إضافية">⋮</summary>
                   <div class="ord-more-panel">
-                    ${!o.invoice_number ? `<button type="button" data-post-ord="${o.id}" class="btn-ghost btn-sm">ترحيل الفاتورة محاسبياً</button>` : ''}
+                    ${!o.invoice_number ? `<button type="button" data-post-ord="${o.id}" class="btn-ghost btn-sm">ترحيل الفاتورة محاسبياً</button><button type="button" data-post-split-ord="${o.id}" class="btn-ghost btn-sm">ترحيل بدفع مقسّم / أوضاع التوصيل</button>` : ''}
                     <select data-assign-courier="${o.id}" class="inp" style="width:auto; min-height:44px; font-size:12px" title="تعيين مندوب التوصيل">
                       <option value="">— تعيين مندوب —</option>
                       ${(storeState.couriers || []).map((c) => `<option value="${c.id}" ${o.courier_id === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
@@ -1540,10 +2292,15 @@
         <div class="card stack">
           <div class="row-between">
             <strong>المناديب وتصفية عهدة التحصيل (COD)</strong>
-            <select id="codSettleMethodSel" class="inp" style="width:auto; min-height:36px; font-size:12px">
-              <option value="cash">إيداع بالصندوق (كاش)</option>
-              <option value="bank">إيداع بالمصرف / تداول</option>
-            </select>
+            <div class="row-wrap" style="gap:8px; align-items:center;">
+              <select id="codSettleMethodSel" class="inp" style="width:auto; min-height:36px; font-size:12px">
+                ${buildDynamicPaymentOptions('cash')}
+              </select>
+              <label class="row-wrap" style="font-size:11.5px; cursor:pointer; gap:4px;">
+                <input id="codDeductCourierPayableChk" type="checkbox" />
+                <span>خصم مستحقات شركة التوصيل (2140)</span>
+              </label>
+            </div>
           </div>
           ${storeState.couriers.map((c) => {
             const cOrders = (storeState.orders || []).filter((o) =>
@@ -1596,18 +2353,31 @@
         </div>
 
         <div class="card stack">
-          <strong>مناطق التوصيل</strong>
-          ${storeState.zones.map((z) => `
-            <div class="s2 row-between" style="font-size:12.5px">
-              <span>${escapeHtml(z.name)}</span>
+          <strong>مناطق التوصيل وأوضاع رسوم التوصيل (v8.0)</strong>
+          ${storeState.zones.map((z) => {
+            const modeKey = z.delivery_fee_mode || 'store_revenue';
+            const modeLabel = DELIVERY_FEE_MODE_LABELS[modeKey] || modeKey;
+            return `
+            <div class="s2 row-between" style="font-size:12.5px; gap:8px; flex-wrap:wrap;">
+              <div>
+                <strong>${escapeHtml(z.name)}</strong>
+                <div style="font-size:11px; color:var(--muted);">${escapeHtml(modeLabel)}${Number(z.courier_cost || 0) > 0 ? ` · تكلفة المندوب: ${fmt(z.courier_cost)} د.ل` : ''}</div>
+              </div>
               <strong class="mono" style="color:var(--accent)">${fmt(z.fee)} د.ل</strong>
             </div>
-          `).join('')}
-          <div class="row-wrap">
-            <input id="zNameInp" class="inp" style="flex:1" placeholder="اسم المنطقة" />
-            <input id="zFeeInp" type="number" min="0" class="inp" style="width:90px" placeholder="السعر" />
-            <button type="button" id="addZoneBtn" class="btn-accent">إضافة</button>
+          `;
+          }).join('')}
+          <div class="grid-2">
+            <input id="zNameInp" class="inp" placeholder="اسم المنطقة" />
+            <input id="zFeeInp" type="number" min="0" step="0.001" class="inp mono" placeholder="رسوم الزبونة (د.ل)" />
+            <select id="zModeSel" class="inp">
+              <option value="store_revenue">${DELIVERY_FEE_MODE_LABELS.store_revenue}</option>
+              <option value="third_party_courier">${DELIVERY_FEE_MODE_LABELS.third_party_courier}</option>
+              <option value="store_absorbed">${DELIVERY_FEE_MODE_LABELS.store_absorbed}</option>
+            </select>
+            <input id="zCourierCostInp" type="number" min="0" step="0.001" value="0.000" class="inp mono" placeholder="تكلفة شركة التوصيل (د.ل)" />
           </div>
+          <button type="button" id="addZoneBtn" class="btn-accent">إضافة منطقة توصيل</button>
         </div>
       </div>
     `;
@@ -1662,28 +2432,81 @@
               </div>
             ` : ''}
           </div>
-          <div class="grid-2">
+          <div class="grid-3">
             <div>
-              <label class="field-label">طريقة التسوية المالية</label>
+              <label class="field-label">حالة القطعة المرتجعة (IAS 2)</label>
+              <select id="retConditionSel" class="inp">
+                <option value="restockable">سليمة — إعادة للمخزون (1160)</option>
+                <option value="damaged">تالفة — إثبات خسارة تالف (5280)</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label">طريقة التسوية المالية (ديناميكية)</label>
               <select id="retRefundMethodSel" class="inp">
-                <option value="cash">رد نقدي من الصندوق</option>
-                <option value="bank">رد بتحويل مصرفي</option>
-                <option value="cod">تسوية على عهدة المندوب (COD)</option>
+                ${buildDynamicPaymentOptions('cash', [
+                  { value: 'wallet', code: 'wallet', label: 'إيداع بمحفظة الزبونة (2125)' },
+                  { value: 'cod', code: 'cod', label: 'تسوية على عهدة المندوب (COD)' }
+                ])}
               </select>
             </div>
             <div>
               <label class="field-label">سبب المرتجع أو الاستبدال</label>
-              <input id="retReasonInp" class="inp" placeholder="مثال: مقاس غير مناسب / تبديل لون" value="من لوحة التحكم" />
+              <input id="retReasonInp" class="inp" placeholder="مثال: مقاس غير مناسب / تالف" value="من لوحة التحكم" />
             </div>
           </div>
           <label class="row-wrap" style="font-size:12.5px; cursor:pointer">
             <input id="retRestockChk" type="checkbox" checked />
-            <span>إعادة القطعة المرتجعة إلى المخزون تلقائياً</span>
+            <span>إعادة القطعة السليمة إلى المخزون تلقائياً (تُعطّل تلقائياً للتالف)</span>
           </label>
           <div>
             <button type="button" id="execRetBtn" class="btn-accent">تنفيذ العملية وتوثيقها في سجل التدقيق</button>
           </div>
         ` : '<div style="font-size:12.5px; color:var(--muted)">لا توجد بنود طلبات متاحة للإرجاع.</div>'}
+      </div>
+
+      <div class="card stack">
+        <strong>محفظة الزبونات — رصيد دائن (GL 2125)</strong>
+        <div class="grid-2">
+          <div>
+            <label class="field-label">رقم هاتف الزبونة</label>
+            <input id="walletPhoneInp" class="inp mono" placeholder="091xxxxxxx" />
+          </div>
+          <div>
+            <label class="field-label">نوع الحركة</label>
+            <select id="walletModeSel" class="inp">
+              <option value="cash_refund">صرف الرصيد للزبونة (نقدي/مصرفي)</option>
+              <option value="order_redemption">استخدام الرصيد لسداد طلب</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label">المبلغ (د.ل)</label>
+            <input id="walletAmtInp" type="number" min="0.001" step="0.001" class="inp mono" placeholder="0.000" />
+          </div>
+          <div>
+            <label class="field-label">طريقة الصرف / الخزينة</label>
+            <select id="walletPayMethodSel" class="inp">${buildDynamicPaymentOptions('cash')}</select>
+          </div>
+        </div>
+        <div class="row-wrap" style="gap:8px; align-items:center;">
+          <input id="walletOrderIdInp" class="inp mono" style="flex:1;" placeholder="معرّف الطلب UUID (عند استخدام الرصيد لطلب فقط)" />
+          <button type="button" id="execWalletBtn" class="btn-accent btn-sm">تنفيذ حركة المحفظة (2125)</button>
+        </div>
+        ${(storeState.customerWallets || []).length ? `
+          <div class="table-wrap">
+            <table class="tbl">
+              <thead><tr><th>الزبونة</th><th>الهاتف</th><th class="num">الرصيد المتاح (د.ل)</th></tr></thead>
+              <tbody>
+                ${(storeState.customerWallets || []).slice(0, 12).map((w) => `
+                  <tr>
+                    <td>${escapeHtml(w.customer_name || '—')}</td>
+                    <td class="mono">${escapeHtml(w.customer_phone || '—')}</td>
+                    <td class="num mono"><strong>${fmt(w.balance || 0)}</strong></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : '<div style="font-size:12px; color:var(--muted);">لا توجد أرصدة محافظ زبونات مسجلة حالياً.</div>'}
       </div>
 
       <div class="card stack">
@@ -1743,6 +2566,7 @@
               <option value="percent"${editing && editing.type === 'percent' ? ' selected' : ''}>نسبة خصم %</option>
               <option value="fixed"${editing && editing.type === 'fixed' ? ' selected' : ''}>مبلغ ثابت (د.ل)</option>
               <option value="free_delivery"${editing && (editing.type === 'free_delivery' || editing.type === 'freeship') ? ' selected' : ''}>توصيل مجاني</option>
+              <option value="buy_x_get_y"${editing && editing.type === 'buy_x_get_y' ? ' selected' : ''}>اشترِ X واحصل على Y (عروض الباقة)</option>
             </select>
           </div>
           <div>
@@ -1767,12 +2591,26 @@
             <button type="button" id="addCpBtn" class="btn-accent" style="width:100%; min-height:44px">${editing ? 'تحديث الكوبون' : 'حفظ الكوبون'}</button>
           </div>
         </div>
+        <div class="grid-3" id="cpBxgyRow" style="${editing && editing.type === 'buy_x_get_y' ? '' : 'display:none;'}">
+          <div>
+            <label class="field-label">اشترِ عدد قطع (X)</label>
+            <input id="cpBuyQty" type="number" min="1" step="1" class="inp mono" value="${editing && editing.buy_qty ? Number(editing.buy_qty) : 2}" />
+          </div>
+          <div>
+            <label class="field-label">واحصل على عدد قطع (Y)</label>
+            <input id="cpGetQty" type="number" min="1" step="1" class="inp mono" value="${editing && editing.get_qty ? Number(editing.get_qty) : 1}" />
+          </div>
+          <div>
+            <label class="field-label">نسبة الخصم على القطعة Y (%)</label>
+            <input id="cpGetPct" type="number" min="1" max="100" step="1" class="inp mono" value="${editing && editing.get_discount_pct != null ? Number(editing.get_discount_pct) : 100}" />
+          </div>
+        </div>
       </div>
 
       <div class="card stack" id="couponsListBox">
         <strong>أداء الكوبونات وروابط المؤثرات (?promo=)</strong>
         ${allStats.length ? allStats.map(({ cp, st }) => {
-          const desc = cp.type === 'percent' ? `${cp.value}%` : cp.type === 'fixed' ? `${fmt(cp.value)} د.ل` : 'توصيل مجاني';
+          const desc = cp.type === 'percent' ? `${cp.value}%` : cp.type === 'fixed' ? `${fmt(cp.value)} د.ل` : cp.type === 'buy_x_get_y' ? `اشترِ ${cp.buy_qty || 2} واحصل على ${cp.get_qty || 1} (${cp.get_discount_pct || 100}%)` : 'توصيل مجاني';
           const pct = cp.maxUses ? Math.min(100, Math.round((st.uses / Number(cp.maxUses)) * 100)) : 0;
           const promoUrl = buildPromoShareUrl(cp.code);
           return `
@@ -1819,6 +2657,211 @@
           `;
         }).join('') : '<div style="font-size:12.5px; color:var(--muted)">لا توجد كوبونات مسجلة بعد.</div>'}
       </div>
+
+      ${!isCashierRole() ? `
+      <div class="card stack" id="v82MetaCapiCard">
+        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+          <div>
+            <strong>إعدادات Meta CAPI (الطلبات المؤكدة فقط) وتغذية كتالوج ميتا</strong>
+            <div style="font-size:11.5px; color:var(--muted); margin-top:2px;">يرسل حدث Purchase من الخادم فقط عند تأكيد أو تسليم الطلب (تشفير SHA-256 لأرقام ليبيا +218) — بدون أي كود خارجي أو تسريب تكلفة.</div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="v82ExportOfflineCsvBtn" class="btn-ghost btn-sm" style="min-height:40px">تصدير تحويلات ميتا أوفلاين (CSV)</button>
+            <button type="button" id="v82CopyCatalogCsvBtn" class="btn-ghost btn-sm" style="min-height:40px">نسخ رابط كتالوج ميتا CSV</button>
+            <button type="button" id="v82CopyCatalogXmlBtn" class="btn-ghost btn-sm" style="min-height:40px">نسخ رابط كتالوج XML</button>
+          </div>
+        </div>
+        <div class="grid-4">
+          <div>
+            <label class="field-label">Meta Pixel ID</label>
+            <input id="v82PixelIdInp" class="inp mono" dir="ltr" placeholder="123456789012345" />
+          </div>
+          <div>
+            <label class="field-label">CAPI Access Token (كتابة فقط — محمي)</label>
+            <input id="v82CapiTokenInp" type="password" class="inp mono" dir="ltr" placeholder="اتركه فارغاً للإبقاء على الرمز المحفوظ" />
+          </div>
+          <div>
+            <label class="field-label">Test Event Code (اختياري)</label>
+            <input id="v82TestCodeInp" class="inp mono" dir="ltr" placeholder="TEST12345" />
+          </div>
+          <div>
+            <label class="field-label">رابط المتجر الأساسي للكتالوج</label>
+            <input id="v82StoreUrlInp" class="inp mono" dir="ltr" placeholder="https://your-boutique.pages.dev" />
+          </div>
+        </div>
+        <div class="row-between" style="flex-wrap:wrap; gap:10px;">
+          <div style="display:flex; gap:14px; align-items:center; flex-wrap:wrap; font-size:12.5px;">
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" id="v82CapiEnabledChk" />
+              <span>تفعيل الإرسال التلقائي عبر Meta CAPI للطلبات المؤكدة فقط</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" id="v82CatalogEnabledChk" checked />
+              <span>تفعيل تغذية كتالوج ميتا (Meta Commerce Feed)</span>
+            </label>
+            <span id="v82CapiStatusBadge" class="pill">جاري التحميل...</span>
+          </div>
+          <button type="button" id="v82SaveCapiBtn" class="btn-accent btn-sm" style="min-height:40px">حفظ إعدادات ميتا</button>
+        </div>
+      </div>
+
+      <div class="card stack" id="v82CampaignsCard">
+        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+          <div>
+            <strong>حملات فيسبوك وإنستغرام والربحية الحقيقية (COGS 5100 + نسبة المرتجع RTO%)</strong>
+            <div style="font-size:11.5px; color:var(--muted); margin-top:2px;">روابط قصيرة (?camp=CODE) تطبّق الكوبون تلقائياً وتحسب صافي الربح الفعلي بعد تكلفة البضاعة والشحن والإنفاق الإعلاني.</div>
+          </div>
+          <button type="button" id="v82RefreshCampaignsBtn" class="btn-ghost btn-sm" style="min-height:38px">تحديث التقارير</button>
+        </div>
+        <div class="grid-4">
+          <div>
+            <label class="field-label">رمز الرابط القصير (?camp=)</label>
+            <input id="v82CampCode" class="inp mono" dir="ltr" placeholder="EID26" />
+          </div>
+          <div>
+            <label class="field-label">اسم الحملة</label>
+            <input id="v82CampName" class="inp" placeholder="حملة عبايات العيد - فيسبوك" />
+          </div>
+          <div>
+            <label class="field-label">الكوبون التلقائي (اختياري)</label>
+            <select id="v82CampCoupon" class="inp">
+              <option value="">بدون كوبون تلقائي</option>
+              ${(storeState.coupons || []).filter((c) => isUuid(c.id)).map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.code)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="field-label">سقف ميزانية الخصم (د.ل، 0=مفتوح)</label>
+            <input id="v82CampBudget" type="number" min="0" step="0.001" value="0" class="inp mono" />
+          </div>
+        </div>
+        <div class="grid-4">
+          <div>
+            <label class="field-label">الإنفاق الإعلاني (د.ل)</label>
+            <input id="v82CampSpendLyd" type="number" min="0" step="0.001" value="0" class="inp mono" />
+          </div>
+          <div>
+            <label class="field-label">الإنفاق الإعلاني ($ USD)</label>
+            <input id="v82CampSpendUsd" type="number" min="0" step="0.001" value="0" class="inp mono" />
+          </div>
+          <div>
+            <label class="field-label">سعر الصرف (د.ل / $)</label>
+            <input id="v82CampFx" type="number" min="0.0001" step="0.0001" value="6.1500" class="inp mono" />
+          </div>
+          <div style="display:flex; align-items:flex-end;">
+            <button type="button" id="v82SaveCampBtn" class="btn-accent" style="width:100%; min-height:42px">حفظ الحملة</button>
+          </div>
+        </div>
+        <div id="v82CampaignProfitTableWrap" class="table-wrap" style="font-size:12.5px; color:var(--muted)">جاري تحميل تقرير ربحية الحملات...</div>
+      </div>
+
+      <div class="card stack" id="v82FunnelCard">
+        <strong>قمع تحويل المنتجات (آخر 30 يوماً — تجميع يومي)</strong>
+        <div id="v82FunnelTableWrap" class="table-wrap" style="font-size:12.5px; color:var(--muted)">جاري تحميل قمع تحويل المنتجات...</div>
+      </div>
+
+      <div class="card stack" id="v82RfmCard">
+        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+          <div>
+            <strong>ذكاء العملاء (RFM 1–5) وجمهور ميتا المشفّر (Custom / Lookalike)</strong>
+            <div style="font-size:11.5px; color:var(--muted); margin-top:2px;">تصنيف تلقائي (الأبطال، الوفيات، الجدد، معرضات للفقدان، الخاملات) مربوط بذمم العملاء (1140) والمحفظة (2125) — للمالك والمدير فقط.</div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <select id="v82RfmSegFilter" class="inp" style="min-width:170px; min-height:38px;">
+              <option value="all">كل الشرائح (All)</option>
+              <option value="champions">الأبطال (Champions)</option>
+              <option value="loyal">وفيات (Loyal)</option>
+              <option value="new_customers">جدد (New)</option>
+              <option value="at_risk">معرضات للفقدان (At-Risk)</option>
+              <option value="dormant">خاملات (Dormant)</option>
+              <option value="potential">واعدات (Potential)</option>
+            </select>
+            <button type="button" id="v82RefreshRfmBtn" class="btn-ghost btn-sm" style="min-height:38px">تحديث RFM</button>
+            <button type="button" id="v82ExportRfmCsvBtn" class="btn-accent btn-sm" style="min-height:38px">تصدير جمهور ميتا (SHA-256 CSV)</button>
+          </div>
+        </div>
+        <div id="v82RfmSummaryWrap" class="grid-4" style="font-size:12px;"></div>
+        <div id="v82RfmTableWrap" class="table-wrap" style="font-size:12.5px; color:var(--muted)">جاري تحميل تحليل RFM...</div>
+      </div>
+
+      <div class="card stack" id="v82BasketCard">
+        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+          <div>
+            <strong>تحليل سلة المشتريات المرتبطة (Market Basket — اقتراح الباقات Bundles)</strong>
+            <div style="font-size:11.5px; color:var(--muted); margin-top:2px;">يكتشف أزواج القطع التي تشتريها العميلات معاً مع نسبة الثقة ومعامل الرفع (Lift) وسعر الباقة المقترح (-10%).</div>
+          </div>
+          <button type="button" id="v82RefreshBasketBtn" class="btn-ghost btn-sm" style="min-height:38px">تحديث السلة المرتبطة</button>
+        </div>
+        <div id="v82BasketTableWrap" class="table-wrap" style="font-size:12.5px; color:var(--muted)">جاري تحميل تحليل سلة المشتريات...</div>
+      </div>
+
+      <div class="card stack" id="v82SeoGeoCard">
+        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+          <div>
+            <strong>جاهزية SEO / GEO (schema.org JSON-LD وملف /llms.txt وسياسات ليبيا)</strong>
+            <div style="font-size:11.5px; color:var(--muted); margin-top:2px;">تهيئة بيانات المتجر المهيكلة لمحركات البحث والذكاء الاصطناعي بدون أي تسريب لتكلفة الشراء أو بيانات العملاء.</div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="v82FillLibyaPoliciesBtn" class="btn-ghost btn-sm" style="min-height:38px">تعبئة قوالب ليبيا</button>
+            <button type="button" id="v82CopyLlmsUrlBtn" class="btn-ghost btn-sm" style="min-height:38px">نسخ رابط /llms.txt</button>
+          </div>
+        </div>
+        <div class="grid-4">
+          <div>
+            <label class="field-label">الشعار التعريفي للمتجر (Tagline)</label>
+            <input id="v82SeoTagline" class="inp" placeholder="أزياء نسائية وعبايات فاخرة في ليبيا" />
+          </div>
+          <div>
+            <label class="field-label">المدينة الرئيسية</label>
+            <input id="v82SeoCity" class="inp" placeholder="طرابلس" />
+          </div>
+          <div>
+            <label class="field-label">الرابط الرسمي (Canonical URL)</label>
+            <input id="v82SeoCanonical" class="inp mono" dir="ltr" placeholder="https://orbit-boutique.pages.dev" />
+          </div>
+          <div>
+            <label class="field-label">واتساب خدمة العميلات العام</label>
+            <input id="v82SeoWhatsapp" class="inp mono" dir="ltr" placeholder="0910000000" />
+          </div>
+        </div>
+        <div>
+          <label class="field-label">الوصف التعريفي لمحركات البحث (Meta Description)</label>
+          <input id="v82SeoMetaDesc" class="inp" placeholder="تسوقي أحدث العبايات والأزياء النسائية الفاخرة مع توصيل سريع داخل ليبيا والدفع عند الاستلام." />
+        </div>
+        <div class="grid-2">
+          <div>
+            <label class="field-label">سياسة التوصيل في ليبيا</label>
+            <textarea id="v82PolDelivery" class="inp" rows="3" placeholder="التوصيل داخل طرابلس خلال 24 ساعة..."></textarea>
+          </div>
+          <div>
+            <label class="field-label">سياسة الاستبدال والاسترجاع</label>
+            <textarea id="v82PolReturn" class="inp" rows="3" placeholder="الاستبدال خلال 48 ساعة..."></textarea>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div>
+            <label class="field-label">سياسة الخصوصية</label>
+            <textarea id="v82PolPrivacy" class="inp" rows="2" placeholder="تُستخدم بيانات التواصل للتوصيل فقط..."></textarea>
+          </div>
+          <div>
+            <label class="field-label">ملخص طرق الدفع وملاحظات /llms.txt</label>
+            <textarea id="v82PolPayment" class="inp" rows="2" placeholder="الدفع عند الاستلام (نقداً) أو عربون عبر المحافظ المحلية"></textarea>
+          </div>
+        </div>
+        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+          <div style="display:flex; gap:14px; flex-wrap:wrap; font-size:12.5px;">
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" id="v82LlmsEnabledChk" checked />
+              <span>تفعيل ملف /llms.txt للذكاء الاصطناعي (GEO)</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" id="v82JsonLdEnabledChk" checked />
+              <span>تفعيل بيانات schema.org JSON-LD للمتجر والمنتجات</span>
+            </label>
+          </div>
+          <button type="button" id="v82SaveSeoPoliciesBtn" class="btn-accent btn-sm" style="min-height:40px">حفظ إعدادات SEO والسياسات</button>
+        </div>
+      </div>
+      ` : ''}
     `;
   }
 
@@ -2107,6 +3150,27 @@
   }
 
   function bindEvents() {
+    const refreshInboxBtn = document.getElementById('refreshOpenTasksBtn');
+    if (refreshInboxBtn) {
+      refreshInboxBtn.addEventListener('click', () => refreshOpenTasksInbox(false));
+    }
+    document.querySelectorAll('[data-inbox-jump]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = String(btn.dataset.inboxJump || '');
+        if (target.startsWith('orders:')) {
+          const st = target.split(':')[1] || 'all';
+          uiState.tab = 'orders';
+          uiState.ordersStatusFilter = st;
+          uiState.ordersPage = 0;
+          if (isCloudStaff()) loadOrdersPage(0);
+          else renderAll();
+        } else if (target) {
+          uiState.tab = target;
+          renderAll();
+        }
+      });
+    });
+
     if (uiState.tab === 'overview') {
       const tgl = document.getElementById('toggleExpBtn');
       const form = document.getElementById('expForm');
@@ -2233,15 +3297,27 @@
         modal.innerHTML = `
           <div class="card modal-card stack">
             <div class="row-between">
-              <strong>+ طلب يدوي سريع (واتساب / محل)</strong>
+              <strong>+ طلب يدوي سريع (ماسنجر / واتساب / محل)</strong>
               <button type="button" id="closeManualOrderBtn" class="btn-ghost btn-sm">إغلاق</button>
+            </div>
+            <div class="s2 stack" style="gap:6px; padding:10px;">
+              <div class="row-between">
+                <span style="font-size:12px; font-weight:600;">لصق رسالة ماسنجر / واتساب (استخراج تلقائي للاسم والهاتف والمدينة)</span>
+                <button type="button" id="parseMessengerBtn" class="btn-ghost btn-sm">استخراج البيانات</button>
+              </div>
+              <textarea id="manOrdPasteBox" class="inp" rows="2" placeholder="الصق رسالة الزبونة هنا (مثال: سارة محمد — 0912345678 — طرابلس حي الأندلس)..."></textarea>
             </div>
             <div class="grid-2">
               <input id="manOrdName" class="inp" placeholder="اسم الزبونة *" />
-              <input id="manOrdPhone" class="inp mono" placeholder="رقم الهاتف (091xxxxxxx) *" />
+              <div style="display:flex; gap:6px;">
+                <input id="manOrdPhone" class="inp mono" style="flex:1" placeholder="رقم الهاتف (091xxxxxxx) *" />
+                <button type="button" id="lookupCustPhoneBtn" class="btn-ghost btn-sm" title="جلب سجل العميلة تلقائياً">فحص</button>
+              </div>
             </div>
+            <div id="manOrdCustInsight" class="s2 hidden" style="font-size:12px; padding:8px 10px;"></div>
             <div class="grid-2">
               <select id="manOrdChannel" class="inp">
+                <option value="رسالة فيسبوك / ماسنجر">رسالة فيسبوك / ماسنجر</option>
                 <option value="طلب واتساب">طلب واتساب</option>
                 <option value="مبيعات المحل">بيع مباشر بالمحل (POS)</option>
               </select>
@@ -2274,6 +3350,80 @@
         const closeMod = () => modal.classList.add('hidden');
         document.getElementById('closeManualOrderBtn').addEventListener('click', closeMod);
         document.getElementById('cancelManualOrderBtn').addEventListener('click', closeMod);
+
+        const runCustomerPhoneLookup = async () => {
+          const phoneVal = normalizeLibyanLocalPhone((document.getElementById('manOrdPhone') && document.getElementById('manOrdPhone').value) || '');
+          const insightEl = document.getElementById('manOrdCustInsight');
+          if (!phoneVal || phoneVal.length < 7 || !insightEl) return;
+          insightEl.classList.remove('hidden');
+          insightEl.textContent = 'جاري فحص سجل العميلة وتقييم مخاطر COD...';
+          try {
+            let res = null;
+            if (isCloudStaff() && Supabase && typeof Supabase.lookupCustomerByPhone === 'function') {
+              res = await Supabase.lookupCustomerByPhone(uiState.restaurantId, phoneVal);
+            } else {
+              const hist = (storeState.orders || []).filter((o) => normalizeLibyanLocalPhone(o.customer_phone) === phoneVal);
+              const latest = hist[0];
+              const deliv = hist.filter((o) => o.status === 'delivered').length;
+              const fail = hist.filter((o) => ['delivery_failed', 'failed_delivery', 'cancelled'].includes(o.status)).length;
+              res = {
+                ok: true,
+                found: Boolean(latest),
+                customer: latest ? {
+                  name: latest.customer_name || '',
+                  last_zone_name: latest.delivery_zone || '',
+                  last_address: latest.delivery_address || '',
+                  orders_count: hist.length,
+                  delivered_count: deliv,
+                  failed_count: fail,
+                  ar_balance: 0,
+                  wallet_balance: 0
+                } : null,
+                cod_risk: { score: fail >= 2 ? 70 : (fail === 1 ? 35 : (deliv >= 2 ? 0 : 10)), reasons: [] }
+              };
+            }
+            if (res && res.ok) {
+              const c = res.customer;
+              if (c) {
+                const nameInp = document.getElementById('manOrdName');
+                const addrInp = document.getElementById('manOrdAddress');
+                const zSel = document.getElementById('manOrdZone');
+                if (nameInp && !nameInp.value.trim() && c.name) nameInp.value = c.name;
+                if (addrInp && !addrInp.value.trim() && c.last_address) addrInp.value = c.last_address;
+                if (zSel && c.last_zone_id) {
+                  const opt = Array.from(zSel.options).find((op) => op.value === c.last_zone_id);
+                  if (opt) { zSel.value = c.last_zone_id; updateSummary(); }
+                }
+              }
+              const riskScore = Number((res.cod_risk && res.cod_risk.score) || 0);
+              const rm = getCodRiskBadgeMeta(riskScore);
+              insightEl.innerHTML = c
+                ? `<div class="row-between" style="flex-wrap:wrap; gap:6px;"><span>سجل العميلة: <strong>${c.orders_count}</strong> طلبات (مستلم ${c.delivered_count} · فاشل ${c.failed_count}) · ذمة 1140: <span class="mono">${fmt(c.ar_balance || 0)}</span> · محفظة 2125: <span class="mono">${fmt(c.wallet_balance || 0)}</span></span><span class="pill ${rm.cls} mono">${escapeHtml(rm.label)}</span></div>`
+                : `<div class="row-between" style="flex-wrap:wrap; gap:6px;"><span>عميلة جديدة (لا يوجد سجل طلبات سابق لهذا الرقم)</span><span class="pill ${rm.cls} mono">${escapeHtml(rm.label)}</span></div>`;
+            }
+          } catch (_lkErr) {
+            insightEl.textContent = 'تعذر فحص سجل العميلة حالياً.';
+          }
+        };
+
+        const parseBtn = document.getElementById('parseMessengerBtn');
+        if (parseBtn) parseBtn.addEventListener('click', () => {
+          const raw = (document.getElementById('manOrdPasteBox') && document.getElementById('manOrdPasteBox').value) || '';
+          const parsed = parseMessengerOrderText(raw, zones);
+          if (parsed.name) document.getElementById('manOrdName').value = parsed.name;
+          if (parsed.phone) document.getElementById('manOrdPhone').value = parsed.phone;
+          if (parsed.address) document.getElementById('manOrdAddress').value = parsed.address;
+          if (parsed.zoneId) {
+            const zSel = document.getElementById('manOrdZone');
+            if (zSel) { zSel.value = parsed.zoneId; updateSummary(); }
+          }
+          toast(parsed.phone ? `✓ تم استخراج البيانات (${parsed.phone})` : 'تم تحليل النص — يرجى التأكد من رقم الهاتف');
+          if (parsed.phone) runCustomerPhoneLookup();
+        });
+        const lookupBtn = document.getElementById('lookupCustPhoneBtn');
+        if (lookupBtn) lookupBtn.addEventListener('click', runCustomerPhoneLookup);
+        const manPhoneInp = document.getElementById('manOrdPhone');
+        if (manPhoneInp) manPhoneInp.addEventListener('blur', runCustomerPhoneLookup);
 
         const updateSummary = () => {
           const vSel = document.getElementById('manOrdVariant');
@@ -2424,6 +3574,198 @@
           renderAll();
         }));
       });
+      const openShiftBtn = document.getElementById('openCashierShiftBtn');
+      if (openShiftBtn) openShiftBtn.addEventListener('click', () => _guard().withButtonLock(openShiftBtn, async () => {
+        const cashier_name = ((document.getElementById('shiftCashierNameInp') && document.getElementById('shiftCashierNameInp').value) || '').trim() || 'كاشير';
+        const opening_float = Number(Number((document.getElementById('shiftOpeningFloatInp') && document.getElementById('shiftOpeningFloatInp').value) || 0).toFixed(3));
+        const drawerIdRaw = (document.getElementById('shiftDrawerTreasurySel') && document.getElementById('shiftDrawerTreasurySel').value) || '';
+        const drawer_treasury_id = isUuid(drawerIdRaw) ? drawerIdRaw : null;
+        if (isCloudStaff() && Supabase && typeof Supabase.openCashierShift === 'function') {
+          try {
+            const scope = `open-shift:${cashier_name}:${opening_float}:${new Date().toISOString().slice(0, 10)}`;
+            await Supabase.openCashierShift({
+              restaurant_id: uiState.restaurantId,
+              cashier_name,
+              opening_float,
+              drawer_treasury_id,
+              idempotency_key: _guard().getActionIdempotencyKey(scope, 'shift_open')
+            });
+            _guard().clearActionIdempotencyKey(scope);
+            await hydrateAdminFromCloud({ keys: ['cashierShifts', 'treasuries'] });
+            toast('✓ تم فتح وردية الكاشير بنجاح');
+            renderAll();
+          } catch (err) {
+            toast('⚠ ' + (err.message || 'تعذر فتح الوردية سحابياً'));
+          }
+          return;
+        }
+        storeState.cashierShifts = storeState.cashierShifts || [];
+        storeState.cashierShifts.unshift({
+          id: 'shift_' + Date.now(),
+          shift_number: 'SHF-' + String(storeState.cashierShifts.length + 1).padStart(4, '0'),
+          cashier_name,
+          opening_float,
+          status: 'open',
+          opened_at: new Date().toISOString()
+        });
+        persist();
+        toast('✓ تم فتح وردية الكاشير محلياً');
+        renderAll();
+      }));
+
+      const closeShiftBtn = document.getElementById('closeCashierShiftBtn');
+      if (closeShiftBtn) closeShiftBtn.addEventListener('click', () => _guard().withButtonLock(closeShiftBtn, async () => {
+        const shiftId = closeShiftBtn.dataset.shiftId;
+        const counted_cash = Number(Number((document.getElementById('shiftCountedCashInp') && document.getElementById('shiftCountedCashInp').value) || 0).toFixed(3));
+        const closing_float_retained = Number(Number((document.getElementById('shiftRetainedFloatInp') && document.getElementById('shiftRetainedFloatInp').value) || 0).toFixed(3));
+        const sweepRaw = (document.getElementById('shiftSweepTreasurySel') && document.getElementById('shiftSweepTreasurySel').value) || '';
+        const sweep_treasury_id = isUuid(sweepRaw) ? sweepRaw : null;
+        const received_by_name = ((document.getElementById('shiftReceivedByInp') && document.getElementById('shiftReceivedByInp').value) || '').trim();
+        if (isCloudStaff() && isUuid(shiftId) && Supabase && typeof Supabase.closeCashierShift === 'function') {
+          try {
+            const scope = `close-shift:${shiftId}:${counted_cash}:${closing_float_retained}`;
+            const res = await Supabase.closeCashierShift({
+              shift_id: shiftId,
+              counted_cash,
+              closing_float_retained,
+              sweep_treasury_id,
+              received_by_name,
+              idempotency_key: _guard().getActionIdempotencyKey(scope, 'shift_close')
+            });
+            _guard().clearActionIdempotencyKey(scope);
+            await hydrateAdminFromCloud({ keys: ['cashierShifts', 'treasuries'] });
+            const diffTxt = res && res.variance != null ? ` (الفرق: ${fmt(res.variance)} د.ل)` : '';
+            toast(`✓ تم إغلاق الوردية وترحيل Z-Report بنجاح${diffTxt}`);
+            renderAll();
+          } catch (err) {
+            toast('⚠ ' + (err.message || 'تعذر إغلاق الوردية سحابياً'));
+          }
+          return;
+        }
+        const sh = (storeState.cashierShifts || []).find((s) => s.id === shiftId);
+        if (sh) {
+          sh.status = 'closed';
+          sh.counted_cash = counted_cash;
+          sh.closing_float_retained = closing_float_retained;
+          sh.closed_at = new Date().toISOString();
+          persist();
+          toast('✓ تم إغلاق الوردية محلياً');
+          renderAll();
+        }
+      }));
+
+      document.querySelectorAll('[data-post-split-ord]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const ord = (storeState.orders || []).find((o) => o.id === btn.dataset.postSplitOrd);
+          if (!ord || ord.invoice_number) return;
+          const netDue = Math.max(0, Number((Number(ord.total || 0) - Number(ord.deposit_paid || 0)).toFixed(3)));
+          const openShift = (storeState.cashierShifts || []).find((s) => s.status === 'open') || null;
+          let modal = document.getElementById('splitPostOrderModal');
+          if (!modal) {
+            modal = document.createElement('div');
+            modal.id = 'splitPostOrderModal';
+            modal.className = 'modal-backdrop hidden';
+            document.body.appendChild(modal);
+          }
+          modal.innerHTML = `
+            <div class="card modal-card stack">
+              <div class="row-between">
+                <strong>ترحيل فاتورة ${escapeHtml(ord.order_number)} — دفع مقسّم وأوضاع التوصيل</strong>
+                <button type="button" id="closeSplitPostBtn" class="btn-ghost btn-sm">إغلاق</button>
+              </div>
+              <div class="s2 mono" style="font-size:12px;">إجمالي الطلب: ${fmt(ord.total)} د.ل · العربون: ${fmt(ord.deposit_paid || 0)} د.ل · الصافي المطلوب: <strong>${fmt(netDue)} د.ل</strong></div>
+              <div class="grid-2">
+                <div>
+                  <label class="field-label">طريقة الدفع الأولى</label>
+                  <select id="splitPm1Sel" class="inp">${buildDynamicPaymentOptions('', [{ value: 'cod', code: 'cod', label: 'الدفع عند الاستلام (عهدة مندوب 1130)' }, { value: 'ar', code: 'ar', label: 'ذمم عملاء / آجل (1140)' }])}</select>
+                </div>
+                <div>
+                  <label class="field-label">المبلغ الأول (د.ل)</label>
+                  <input id="splitAmt1Inp" type="number" min="0" step="0.001" value="${netDue.toFixed(3)}" class="inp mono" />
+                </div>
+                <div>
+                  <label class="field-label">طريقة الدفع الثانية (اختياري للدفع المقسّم)</label>
+                  <select id="splitPm2Sel" class="inp"><option value="">— بدون تقسيم —</option>${buildDynamicPaymentOptions('', [{ value: 'ar', code: 'ar', label: 'ذمم عملاء / آجل (1140)' }])}</select>
+                </div>
+                <div>
+                  <label class="field-label">المبلغ الثاني (د.ل)</label>
+                  <input id="splitAmt2Inp" type="number" min="0" step="0.001" value="0.000" class="inp mono" />
+                </div>
+              </div>
+              <div class="grid-2">
+                <div>
+                  <label class="field-label">وضع رسوم التوصيل (v8.0)</label>
+                  <select id="splitDeliveryModeSel" class="inp">
+                    <option value="store_revenue">${DELIVERY_FEE_MODE_LABELS.store_revenue}</option>
+                    <option value="third_party_courier">${DELIVERY_FEE_MODE_LABELS.third_party_courier}</option>
+                    <option value="store_absorbed">${DELIVERY_FEE_MODE_LABELS.store_absorbed}</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="field-label">تكلفة شركة التوصيل الفعلية (د.ل)</label>
+                  <input id="splitCourierCostInp" type="number" min="0" step="0.001" value="${Number(ord.shipping || 0).toFixed(3)}" class="inp mono" />
+                </div>
+              </div>
+              <div class="row-wrap" style="justify-content:flex-end; gap:8px;">
+                <button type="button" id="confirmSplitPostBtn" class="btn-accent">ترحيل القيد المحاسبي</button>
+              </div>
+            </div>
+          `;
+          modal.classList.remove('hidden');
+          const closeMod = () => modal.classList.add('hidden');
+          document.getElementById('closeSplitPostBtn').addEventListener('click', closeMod);
+          const confirmBtn = document.getElementById('confirmSplitPostBtn');
+          confirmBtn.addEventListener('click', () => _guard().withButtonLock(confirmBtn, async () => {
+            const pm1Val = document.getElementById('splitPm1Sel').value;
+            const amt1 = Number(Number(document.getElementById('splitAmt1Inp').value || 0).toFixed(3));
+            const pm2Val = document.getElementById('splitPm2Sel').value;
+            const amt2 = Number(Number(document.getElementById('splitAmt2Inp').value || 0).toFixed(3));
+            const delivery_fee_mode = document.getElementById('splitDeliveryModeSel').value || 'store_revenue';
+            const courier_delivery_cost = Number(Number(document.getElementById('splitCourierCostInp').value || 0).toFixed(3));
+            const payments = [];
+            if (amt1 > 0) {
+              const r1 = resolvePaymentSelection(pm1Val);
+              payments.push({
+                payment_method_id: r1.payment_method_id,
+                treasury_id: r1.treasury_id,
+                channel: pm1Val === 'ar' ? 'ar' : r1.legacy_method,
+                amount: amt1
+              });
+            }
+            if (pm2Val && amt2 > 0) {
+              const r2 = resolvePaymentSelection(pm2Val);
+              payments.push({
+                payment_method_id: r2.payment_method_id,
+                treasury_id: r2.treasury_id,
+                channel: pm2Val === 'ar' ? 'ar' : r2.legacy_method,
+                amount: amt2
+              });
+            }
+            let invNo = `INV-${new Date().getFullYear()}-${String((storeState.orders.filter((x) => x.invoice_number).length) + 1).padStart(6, '0')}`;
+            if (uiState.authMode === 'cloud') {
+              if (!Supabase || !isUuid(ord.id)) return toast('⚠ معرف الطلب غير متزامن (UUID)');
+              try {
+                const res = await Supabase.postOrderSaleAccounting(ord.id, null, ord.payment_method || null, {
+                  payments: payments.length ? payments : null,
+                  delivery_fee_mode,
+                  courier_delivery_cost,
+                  shift_id: (openShift && isUuid(openShift.id)) ? openShift.id : null
+                });
+                if (res && res.invoice_number) invNo = res.invoice_number;
+              } catch (err) {
+                return toast('⚠ ' + (err.message || 'تعذر ترحيل الفاتورة سحابياً'));
+              }
+            }
+            ord.invoice_number = invNo;
+            ord.delivery_fee_mode = delivery_fee_mode;
+            closeMod();
+            persist();
+            toast(`✓ تم ترحيل الفاتورة ${invNo} (${DELIVERY_FEE_MODE_LABELS[delivery_fee_mode] || delivery_fee_mode})`);
+            renderAll();
+          }));
+        });
+      });
+
       const op = document.getElementById('ordPrevBtn');
       if (op) op.addEventListener('click', () => { loadOrdersPage(Math.max(0, (uiState.ordersPage || 0) - 1)); });
       const on = document.getElementById('ordNextBtn');
@@ -2543,6 +3885,61 @@
           renderAll();
         }));
       });
+      document.querySelectorAll('[data-copy-track]').forEach((b) => {
+        b.addEventListener('click', async () => {
+          const code = String(b.dataset.copyTrack || '').trim();
+          if (!code) return;
+          const url = `${window.location.origin}/?track=${encodeURIComponent(code)}`;
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(url);
+              toast(`✓ تم نسخ رابط التتبع: ${code}`);
+              return;
+            }
+          } catch (_cpErr) {}
+          toast(`رابط التتبع: ${url}`);
+        });
+      });
+
+      document.querySelectorAll('[data-req-deposit-ord]').forEach((b) => {
+        b.addEventListener('click', () => _guard().withButtonLock(b, async () => {
+          const o = (storeState.orders || []).find((x) => x.id === b.dataset.reqDepositOrd);
+          if (!o) return;
+          const suggested = Number(Math.max(10, Number(o.total || 0) * 0.25).toFixed(3));
+          const rawAmt = typeof window.prompt === 'function'
+            ? window.prompt(`الطلب ${o.order_number} مصنف عالي الخطورة (${o.cod_risk_score}/100).\nأدخل مبلغ العربون المستلم لتسجيله في حساب (2120) د.ل:`, String(suggested))
+            : String(suggested);
+          if (rawAmt == null) return;
+          const amt = Number(Number(rawAmt || 0).toFixed(3));
+          if (!Number.isFinite(amt) || amt <= 0) return toast('مبلغ العربون غير صالح');
+          if (amt > Number(o.total || 0)) return toast('مبلغ العربون لا يمكن أن يتجاوز إجمالي الطلب');
+          if (isCloudStaff() && isUuid(o.id)) {
+            try {
+              await Supabase.recordCustomerDepositAccounting({
+                restaurant_id: uiState.restaurantId,
+                order_id: o.id,
+                amount: amt,
+                treasury_account_code: '1110',
+                note: `عربون حماية COD (2120) للطلب ${o.order_number}`,
+                idempotency_key: _guard().getActionIdempotencyKey('cod-dep:' + o.id + ':' + amt, 'cod-dep')
+              });
+              _guard().clearActionIdempotencyKey('cod-dep:' + o.id + ':' + amt);
+              o.deposit_paid = Number((Number(o.deposit_paid || 0) + amt).toFixed(3));
+              toast(`✓ تم تسجيل عربون ${fmt(amt)} د.ل في حساب 2120 للطلب ${o.order_number}`);
+              refreshOpenTasksInbox(true);
+              renderAll();
+            } catch (err) {
+              toast(err.message || 'تعذر تسجيل العربون محاسبياً');
+            }
+            return;
+          }
+          o.deposit_paid = Number((Number(o.deposit_paid || 0) + amt).toFixed(3));
+          persist();
+          toast(`✓ تم تسجيل عربون ${fmt(amt)} د.ل (2120) محلياً`);
+          renderAll();
+        }));
+      });
+
       document.querySelectorAll('[data-dep-add]').forEach((b) => {
         b.addEventListener('click', () => _guard().withButtonLock(b, async () => {
           const o = storeState.orders.find((x) => x.id === b.dataset.depAdd);
@@ -3237,13 +4634,18 @@
                 _guard().clearActionIdempotencyKey(bankScope);
               } else {
                 const courierOrderIds = validOrders.map((o) => o.id);
-                const channel = payMethod === 'bank' ? 'bank' : 'cash';
+                const resolvedCodPm = resolvePaymentSelection(payMethod);
+                const channel = resolvedCodPm.legacy_method === 'bank' ? 'bank' : 'cash';
+                const deductCourierPayable = Boolean(document.getElementById('codDeductCourierPayableChk') && document.getElementById('codDeductCourierPayableChk').checked);
                 const idemScope = `cod_settle:${c.id}:${channel}:${courierOrderIds.slice().sort().join(',')}`;
                 await Supabase.settleCourierCodAccounting({
                   restaurant_id: uiState.restaurantId,
                   courier_id: c.id,
                   order_ids: courierOrderIds,
                   payment_method: channel,
+                  payment_method_id: resolvedCodPm.payment_method_id,
+                  treasury_id: resolvedCodPm.treasury_id,
+                  deduct_courier_payable: deductCourierPayable,
                   notes: `تصفية عهدة ${c.name}${splitNote}`,
                   idempotency_key: _guard().getActionIdempotencyKey(idemScope, 'cod')
                 });
@@ -3301,7 +4703,9 @@
       const az = document.getElementById('addZoneBtn');
       if (az) az.addEventListener('click', () => _guard().withButtonLock(az, async () => {
         const name = document.getElementById('zNameInp').value.trim();
-        const fee = Number(document.getElementById('zFeeInp').value || 0);
+        const fee = Number(Number(document.getElementById('zFeeInp').value || 0).toFixed(3));
+        const delivery_fee_mode = (document.getElementById('zModeSel') && document.getElementById('zModeSel').value) || 'store_revenue';
+        const courier_cost = Number(Number((document.getElementById('zCourierCostInp') && document.getElementById('zCourierCostInp').value) || 0).toFixed(3));
         if (!name) { toast('أدخل اسم المنطقة'); return; }
         if (isCloudStaff()) {
           try {
@@ -3309,6 +4713,8 @@
               restaurant_id: uiState.restaurantId,
               name,
               fee,
+              delivery_fee_mode,
+              courier_cost,
               is_active: true
             });
             await hydrateAdminFromCloud();
@@ -3319,7 +4725,7 @@
           }
           return;
         }
-        storeState.zones.push({ id: 'z' + Date.now(), name, fee, eta: 'حسب المندوب' });
+        storeState.zones.push({ id: 'z' + Date.now(), name, fee, delivery_fee_mode, courier_cost, eta: 'حسب المندوب' });
         persist(); toast('✓ تمت إضافة منطقة التوصيل'); renderAll();
       }));
     } else if (uiState.tab === 'returns') {
@@ -3330,15 +4736,26 @@
         syncExcVis();
         modeSel.addEventListener('change', syncExcVis);
       }
+      const condSel = document.getElementById('retConditionSel');
+      const restockChk = document.getElementById('retRestockChk');
+      if (condSel && restockChk) {
+        condSel.addEventListener('change', () => {
+          if (condSel.value === 'damaged') restockChk.checked = false;
+          else restockChk.checked = true;
+        });
+      }
       const btn = document.getElementById('execRetBtn');
       if (btn) btn.addEventListener('click', () => _guard().withButtonLock(btn, async () => {
         const itemId = document.getElementById('retItemSel').value;
         const mode = document.getElementById('retModeSel').value;
         const qty = Number(document.getElementById('retQtyInp').value || 1);
-        const restock = document.getElementById('retRestockChk').checked;
+        const item_condition = (document.getElementById('retConditionSel') && document.getElementById('retConditionSel').value) || 'restockable';
+        const restock = item_condition === 'damaged' ? false : Boolean(document.getElementById('retRestockChk').checked);
         const excEl = document.getElementById('retExcVarSel');
         const exchangeVarId = excEl ? excEl.value : null;
-        const refundMethod = (document.getElementById('retRefundMethodSel') && document.getElementById('retRefundMethodSel').value) || 'cash';
+        const refundRaw = (document.getElementById('retRefundMethodSel') && document.getElementById('retRefundMethodSel').value) || 'cash';
+        const resolvedRef = resolvePaymentSelection(refundRaw);
+        const refundMethod = refundRaw === 'wallet' ? 'wallet' : (refundRaw === 'cod' ? 'cod' : resolvedRef.legacy_method);
         const reason = (document.getElementById('retReasonInp') && document.getElementById('retReasonInp').value.trim()) || 'من لوحة التحكم';
         if (isCloudStaff() && isUuid(itemId)) {
           try {
@@ -3347,10 +4764,13 @@
               mode,
               qty,
               restock,
+              item_condition,
               exchange_variant_id: mode === 'exchange' ? exchangeVarId : null,
               refund_method: refundMethod,
+              refund_payment_method_id: resolvedRef.payment_method_id,
+              refund_treasury_id: resolvedRef.treasury_id,
               reason,
-              idempotency_key: _guard().getActionIdempotencyKey('ret:' + itemId + ':' + mode + ':' + qty, 'ret')
+              idempotency_key: _guard().getActionIdempotencyKey('ret:' + itemId + ':' + mode + ':' + qty + ':' + item_condition, 'ret')
             });
             _guard().clearActionIdempotencyKey('ret:' + itemId + ':' + mode + ':' + qty);
             await hydrateAdminFromCloud();
@@ -3374,6 +4794,48 @@
           toast(res.mode === 'exchange' ? `✓ تم الاستبدال (فرق السعر: ${fmt(res.price_diff)} د.ل)` : `✓ تم المرتجع بقيمة ${fmt(res.refund_amount)} د.ل`);
           renderAll();
         } catch (e) { toast(e.message); }
+      }));
+
+      const walletBtn = document.getElementById('execWalletBtn');
+      if (walletBtn) walletBtn.addEventListener('click', () => _guard().withButtonLock(walletBtn, async () => {
+        const customer_phone = ((document.getElementById('walletPhoneInp') && document.getElementById('walletPhoneInp').value) || '').trim();
+        const mode = (document.getElementById('walletModeSel') && document.getElementById('walletModeSel').value) || 'cash_refund';
+        const amount = Number(Number((document.getElementById('walletAmtInp') && document.getElementById('walletAmtInp').value) || 0).toFixed(3));
+        const pmRaw = (document.getElementById('walletPayMethodSel') && document.getElementById('walletPayMethodSel').value) || 'cash';
+        const resolvedW = resolvePaymentSelection(pmRaw);
+        const orderIdRaw = ((document.getElementById('walletOrderIdInp') && document.getElementById('walletOrderIdInp').value) || '').trim();
+        if (!customer_phone || amount <= 0) return toast('أدخل رقم هاتف الزبونة ومبلغاً أكبر من الصفر');
+        if (isCloudStaff() && Supabase && typeof Supabase.redeemOrRefundCustomerWallet === 'function') {
+          try {
+            const scope = `wallet:${customer_phone}:${mode}:${amount}`;
+            await Supabase.redeemOrRefundCustomerWallet({
+              restaurant_id: uiState.restaurantId,
+              customer_phone,
+              mode,
+              amount,
+              order_id: isUuid(orderIdRaw) ? orderIdRaw : null,
+              payment_method: resolvedW.legacy_method,
+              payment_method_id: resolvedW.payment_method_id,
+              treasury_id: resolvedW.treasury_id,
+              notes: mode === 'cash_refund' ? 'صرف رصيد محفظة الزبونة' : 'استخدام رصيد محفظة لسداد طلب',
+              idempotency_key: _guard().getActionIdempotencyKey(scope, 'wallet')
+            });
+            _guard().clearActionIdempotencyKey(scope);
+            await hydrateAdminFromCloud({ keys: ['customerWallets'] });
+            toast('✓ تم تنفيذ حركة محفظة الزبونة (2125) سحابياً');
+            renderAll();
+          } catch (err) {
+            toast('⚠ ' + (err.message || 'تعذر تنفيذ حركة المحفظة'));
+          }
+          return;
+        }
+        storeState.customerWallets = storeState.customerWallets || [];
+        const w = storeState.customerWallets.find((x) => x.customer_phone === customer_phone);
+        if (!w || Number(w.balance || 0) < amount) return toast('⚠ رصيد المحفظة غير كافٍ');
+        w.balance = Number((Number(w.balance) - amount).toFixed(3));
+        persist();
+        toast('✓ تم تحديث محفظة الزبونة محلياً');
+        renderAll();
       }));
     } else if (uiState.tab === 'campaigns') {
       const cancelEditBtn = document.getElementById('cancelEditCpBtn');
@@ -3401,13 +4863,19 @@
             if (isCloudStaff() && isUuid(target.id)) {
               try {
                 const dbType = type === 'freeship' ? 'free_delivery' : type;
+                const buyQty = dbType === 'buy_x_get_y' ? Math.max(1, Number((document.getElementById('cpBuyQty') && document.getElementById('cpBuyQty').value) || 2)) : 0;
+                const getQty = dbType === 'buy_x_get_y' ? Math.max(1, Number((document.getElementById('cpGetQty') && document.getElementById('cpGetQty').value) || 1)) : 0;
+                const getPct = dbType === 'buy_x_get_y' ? Math.min(100, Math.max(1, Number((document.getElementById('cpGetPct') && document.getElementById('cpGetPct').value) || 100))) : 100;
                 await Supabase.updateStaffRow('promo_codes', target.id, {
                   code,
                   discount_type: dbType,
-                  discount_value: dbType === 'free_delivery' ? 0 : val,
+                  discount_value: (dbType === 'free_delivery' || dbType === 'buy_x_get_y') ? 0 : val,
                   min_order_amount: minOrder,
                   max_uses: maxUses,
-                  expires_at: expiresAt
+                  expires_at: expiresAt,
+                  buy_qty: buyQty,
+                  get_qty: getQty,
+                  get_discount_pct: getPct
                 });
                 await hydrateAdminFromCloud();
                 uiState.editingCouponId = null;
@@ -3430,14 +4898,20 @@
         if (isCloudStaff()) {
           try {
             const dbType = type === 'freeship' ? 'free_delivery' : type;
+            const buyQty = dbType === 'buy_x_get_y' ? Math.max(1, Number((document.getElementById('cpBuyQty') && document.getElementById('cpBuyQty').value) || 2)) : 0;
+            const getQty = dbType === 'buy_x_get_y' ? Math.max(1, Number((document.getElementById('cpGetQty') && document.getElementById('cpGetQty').value) || 1)) : 0;
+            const getPct = dbType === 'buy_x_get_y' ? Math.min(100, Math.max(1, Number((document.getElementById('cpGetPct') && document.getElementById('cpGetPct').value) || 100))) : 100;
             await Supabase.insertStaffRow('promo_codes', {
               restaurant_id: uiState.restaurantId,
               code,
               discount_type: dbType,
-              discount_value: dbType === 'free_delivery' ? 0 : val,
+              discount_value: (dbType === 'free_delivery' || dbType === 'buy_x_get_y') ? 0 : val,
               min_order_amount: minOrder,
               max_uses: maxUses,
               expires_at: expiresAt,
+              buy_qty: buyQty,
+              get_qty: getQty,
+              get_discount_pct: getPct,
               is_active: true
             });
             await hydrateAdminFromCloud();
@@ -3527,6 +5001,251 @@
           renderAll();
         });
       });
+      if (!isCashierRole()) {
+        const rid = isCloudStaff() ? (DB.getCloudRestaurantId ? DB.getCloudRestaurantId() : null) : null;
+        let cachedRfmCustomers = [];
+
+        const renderRfmTable = (segFilter) => {
+          const wrap = document.getElementById('v82RfmTableWrap');
+          if (!wrap) return;
+          const rows = (segFilter && segFilter !== 'all')
+            ? cachedRfmCustomers.filter((c) => c.segment === segFilter)
+            : cachedRfmCustomers;
+          if (!rows.length) {
+            wrap.innerHTML = '<div style="padding:10px; color:var(--muted);">لا توجد بيانات عميلات مطابقة لهذه الشريحة بعد.</div>';
+            return;
+          }
+          wrap.innerHTML = `
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th>العميلة</th>
+                  <th>الهاتف</th>
+                  <th>الشريحة</th>
+                  <th>RFM</th>
+                  <th>الطلبات</th>
+                  <th>الإنفاق (د.ل)</th>
+                  <th>ذمم (1140)</th>
+                  <th>المحفظة (2125)</th>
+                  <th>تواصل</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows.map((c) => {
+                  const meta = V82_RFM_SEGMENTS[c.segment] || { label: c.segment, tone: 'muted' };
+                  const waMsg = `مرحباً ${c.customer_name || ''}، يسعدنا تواصلكِ مع أوربت بوتيك النسائي.`;
+                  const waUrl = buildLibyanWhatsAppUrl(c.phone, waMsg);
+                  return `<tr>
+                    <td><strong>${esc(c.customer_name || 'عميلة')}</strong>${c.last_city ? `<div style="font-size:11px; color:var(--muted)">${esc(c.last_city)}</div>` : ''}</td>
+                    <td class="mono" dir="ltr">${esc(c.phone || '')}</td>
+                    <td><span class="pill">${esc(meta.label)}</span></td>
+                    <td class="mono">${esc(c.rfm_code || '')}</td>
+                    <td class="mono">${Number(c.frequency || 0)}</td>
+                    <td class="mono">${fmt(c.monetary_lyd || 0)}</td>
+                    <td class="mono">${fmt(c.ar_balance_lyd || 0)}</td>
+                    <td class="mono">${fmt(c.wallet_balance_lyd || 0)}</td>
+                    <td>${waUrl ? `<a class="btn-ghost btn-sm" href="${esc(waUrl)}" target="_blank" rel="noopener noreferrer">واتساب</a>` : '—'}</td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>`;
+        };
+
+        const loadV82Rfm = async () => {
+          const sumWrap = document.getElementById('v82RfmSummaryWrap');
+          const tblWrap = document.getElementById('v82RfmTableWrap');
+          if (!rid || typeof Supabase.getCustomerRfmSegments !== 'function') {
+            if (tblWrap) tblWrap.innerHTML = '<div style="padding:10px; color:var(--muted);">يتطلب تحليل RFM السحابي اتصال Supabase بحساب المالك أو المدير.</div>';
+            return;
+          }
+          try {
+            const res = await Supabase.getCustomerRfmSegments(rid, 365, 200);
+            if (!res || !res.ok) throw new Error((res && res.error) || 'تعذر تحميل RFM');
+            cachedRfmCustomers = Array.isArray(res.customers) ? res.customers : [];
+            const summary = res.segment_summary || {};
+            if (sumWrap) {
+              const keys = ['champions', 'loyal', 'new_customers', 'at_risk'];
+              sumWrap.innerHTML = keys.map((k) => {
+                const m = V82_RFM_SEGMENTS[k];
+                const d = summary[k] || { count: 0, monetary_lyd: 0 };
+                return `<div class="s2" style="padding:10px; border-radius:10px;">
+                  <div style="color:var(--muted); font-size:11px;">${esc(m.label)}</div>
+                  <div class="mono" style="font-size:16px; font-weight:700; margin-top:2px;">${Number(d.count || 0)} عميلة</div>
+                  <div class="mono" style="font-size:11.5px; color:var(--accent);">${fmt(d.monetary_lyd || 0)} د.ل</div>
+                </div>`;
+              }).join('');
+            }
+            const segSel = document.getElementById('v82RfmSegFilter');
+            renderRfmTable(segSel ? segSel.value : 'all');
+          } catch (err) {
+            if (tblWrap) tblWrap.innerHTML = `<div style="padding:10px; color:var(--danger);">⚠ ${esc(err.message || 'تعذر تحميل RFM')}</div>`;
+          }
+        };
+
+        const loadV82Basket = async () => {
+          const wrap = document.getElementById('v82BasketTableWrap');
+          if (!wrap) return;
+          if (!rid || typeof Supabase.getMarketBasketPairs !== 'function') {
+            wrap.innerHTML = '<div style="padding:10px; color:var(--muted);">يتطلب تحليل سلة المشتريات اتصال Supabase بحساب المالك أو المدير.</div>';
+            return;
+          }
+          try {
+            const res = await Supabase.getMarketBasketPairs(rid, 180, 1, 20);
+            const pairs = (res && Array.isArray(res.pairs)) ? res.pairs : [];
+            if (!pairs.length) {
+              wrap.innerHTML = '<div style="padding:10px; color:var(--muted);">لا توجد أزواج منتجات مشتراة معاً بعد.</div>';
+              return;
+            }
+            wrap.innerHTML = `
+              <table class="tbl">
+                <thead>
+                  <tr>
+                    <th>المنتج الأول</th>
+                    <th>المنتج الثاني</th>
+                    <th>مرات الشراء معاً</th>
+                    <th>الدعم %</th>
+                    <th>الثقة (أ←ب)</th>
+                    <th>الرفع (Lift)</th>
+                    <th>السعر المجمع</th>
+                    <th>باقة مقترحة (-10%)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${pairs.map((pr) => `<tr>
+                    <td>${esc(pr.product_a_name)}</td>
+                    <td>${esc(pr.product_b_name)}</td>
+                    <td class="mono">${Number(pr.co_occurrences || 0)}</td>
+                    <td class="mono">${Number(pr.support_pct || 0).toFixed(2)}%</td>
+                    <td class="mono">${Number(pr.confidence_a_to_b_pct || 0).toFixed(2)}%</td>
+                    <td class="mono">${Number(pr.lift || 0).toFixed(2)}x</td>
+                    <td class="mono">${fmt(pr.combined_price_lyd || 0)} د.ل</td>
+                    <td class="mono" style="color:var(--ok); font-weight:700;">${fmt(pr.suggested_bundle_price_lyd || 0)} د.ل</td>
+                  </tr>`).join('')}
+                </tbody>
+              </table>`;
+          } catch (err) {
+            wrap.innerHTML = `<div style="padding:10px; color:var(--danger);">⚠ ${esc(err.message || 'تعذر تحميل تحليل السلة')}</div>`;
+          }
+        };
+
+        const loadV82SeoPolicies = async () => {
+          if (!rid || typeof Supabase.getPublicStoreSeoAndPolicies !== 'function') return;
+          try {
+            const res = await Supabase.getPublicStoreSeoAndPolicies(rid);
+            if (!res || !res.ok) return;
+            const setVal = (id, v) => { const el = document.getElementById(id); if (el && v != null) el.value = String(v); };
+            setVal('v82SeoTagline', res.store_tagline || '');
+            setVal('v82SeoCity', res.store_city || 'طرابلس');
+            setVal('v82SeoCanonical', res.canonical_url || '');
+            setVal('v82SeoWhatsapp', res.whatsapp_public || '');
+            setVal('v82SeoMetaDesc', res.meta_description || '');
+            setVal('v82PolDelivery', res.delivery_policy || '');
+            setVal('v82PolReturn', res.return_exchange_policy || '');
+            setVal('v82PolPrivacy', res.privacy_policy || '');
+            setVal('v82PolPayment', res.payment_methods_summary || '');
+            const llmsChk = document.getElementById('v82LlmsEnabledChk');
+            const jldChk = document.getElementById('v82JsonLdEnabledChk');
+            if (llmsChk) llmsChk.checked = res.llms_enabled !== false;
+            if (jldChk) jldChk.checked = res.jsonld_enabled !== false;
+          } catch (err) { console.debug('[OrbitAdmin] SEO policy load:', err); }
+        };
+
+        const rfmSegSel = document.getElementById('v82RfmSegFilter');
+        if (rfmSegSel) rfmSegSel.addEventListener('change', () => renderRfmTable(rfmSegSel.value));
+
+        const refreshRfmBtn = document.getElementById('v82RefreshRfmBtn');
+        if (refreshRfmBtn) refreshRfmBtn.addEventListener('click', () => loadV82Rfm());
+
+        const exportRfmBtn = document.getElementById('v82ExportRfmCsvBtn');
+        if (exportRfmBtn) exportRfmBtn.addEventListener('click', async () => {
+          if (!rid || typeof Supabase.exportRfmMetaAudienceCsv !== 'function') {
+            toast('⚠ يتطلب تصدير جمهور ميتا اتصال Supabase');
+            return;
+          }
+          try {
+            const seg = (document.getElementById('v82RfmSegFilter') || {}).value || 'all';
+            const res = await Supabase.exportRfmMetaAudienceCsv(rid, seg, 365);
+            const rows = (res && Array.isArray(res.rows)) ? res.rows : [];
+            if (!rows.length) {
+              toast('لا توجد عميلات في هذه الشريحة للتصدير');
+              return;
+            }
+            const csvText = formatRfmAudienceCsv(rows);
+            const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `orbit_meta_rfm_${seg}_${new Date().toISOString().slice(0, 10)}.csv`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            toast(`✓ تم تصدير ${rows.length} سجل جمهور ميتا مشفّر (SHA-256)`);
+          } catch (err) {
+            toast('⚠ ' + (err.message || 'تعذر تصدير جمهور ميتا'));
+          }
+        });
+
+        const refreshBasketBtn = document.getElementById('v82RefreshBasketBtn');
+        if (refreshBasketBtn) refreshBasketBtn.addEventListener('click', () => loadV82Basket());
+
+        const fillLibyaBtn = document.getElementById('v82FillLibyaPoliciesBtn');
+        if (fillLibyaBtn) fillLibyaBtn.addEventListener('click', () => {
+          const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+          setVal('v82SeoTagline', 'أزياء نسائية وعبايات فاخرة في ليبيا');
+          setVal('v82SeoCity', 'طرابلس');
+          setVal('v82SeoMetaDesc', 'تسوقي أحدث العبايات والأزياء النسائية الفاخرة في ليبيا مع توصيل سريع والدفع عند الاستلام بالدينار الليبي.');
+          setVal('v82PolDelivery', 'التوصيل متاح داخل طرابلس خلال 24 ساعة، وإلى باقي المدن الليبية خلال 48–72 ساعة مع إمكانية الدفع عند الاستلام.');
+          setVal('v82PolReturn', 'يحق للعميلة الاستبدال خلال 48 ساعة من الاستلام بشرط بقاء القطعة بحالتها الأصلية ومع البطاقة، وتُضاف قيمة المرتجع كرصيد محفظة أو استبدال مقاس.');
+          setVal('v82PolPrivacy', 'تُستخدم بيانات الاسم ورقم الهاتف والعنوان حصراً لتأكيد الطلب وتوصيله داخل ليبيا ولا تتم مشاركتها مع أي أطراف غير مصرح لها.');
+          setVal('v82PolPayment', 'الدفع عند الاستلام (نقداً) أو عربون عبر المحافظ المحلية');
+          toast('✓ تم تعبئة قوالب السياسات الليبية الافتراضية');
+        });
+
+        const copyLlmsBtn = document.getElementById('v82CopyLlmsUrlBtn');
+        if (copyLlmsBtn) copyLlmsBtn.addEventListener('click', async () => {
+          const baseUrl = (document.getElementById('v82SeoCanonical') || {}).value || window.location.origin;
+          const url = (rid && typeof Supabase.getLlmsTxtUrl === 'function')
+            ? Supabase.getLlmsTxtUrl(rid, baseUrl)
+            : (String(baseUrl).replace(/\/+$/, '') + '/llms.txt');
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(url);
+          } catch (_cpErr) {}
+          toast('✓ تم نسخ رابط /llms.txt بنجاح');
+        });
+
+        const saveSeoBtn = document.getElementById('v82SaveSeoPoliciesBtn');
+        if (saveSeoBtn) saveSeoBtn.addEventListener('click', _guard().withButtonLock(saveSeoBtn, async () => {
+          if (!rid || typeof Supabase.upsertStorePoliciesAndSeo !== 'function') {
+            toast('⚠ يتطلب حفظ إعدادات SEO والسياسات اتصال Supabase');
+            return;
+          }
+          try {
+            const getV = (id) => String((document.getElementById(id) || {}).value || '').trim();
+            await Supabase.upsertStorePoliciesAndSeo({
+              restaurant_id: rid,
+              store_tagline: getV('v82SeoTagline'),
+              meta_description: getV('v82SeoMetaDesc'),
+              store_city: getV('v82SeoCity'),
+              canonical_url: getV('v82SeoCanonical'),
+              whatsapp_public: getV('v82SeoWhatsapp'),
+              delivery_policy: getV('v82PolDelivery'),
+              return_exchange_policy: getV('v82PolReturn'),
+              privacy_policy: getV('v82PolPrivacy'),
+              payment_methods_summary: getV('v82PolPayment'),
+              llms_enabled: Boolean((document.getElementById('v82LlmsEnabledChk') || {}).checked),
+              jsonld_enabled: Boolean((document.getElementById('v82JsonLdEnabledChk') || {}).checked)
+            });
+            toast('✓ تم حفظ إعدادات SEO/GEO وسياسات المتجر سحابياً');
+          } catch (err) {
+            toast('⚠ ' + (err.message || 'تعذر حفظ إعدادات SEO والسياسات'));
+          }
+        }));
+
+        loadV82Rfm();
+        loadV82Basket();
+        loadV82SeoPolicies();
+      }
     } else if (uiState.tab === 'appearance') {
       const readDraftAppearanceCfg = () => {
         const cfg = getStorefrontConfig();
@@ -3900,6 +5619,10 @@
       b.style.display = canSee ? '' : 'none';
       b.classList.toggle('active', canSee && b.dataset.mob === uiState.tab);
     });
+    document.querySelectorAll('[data-drawer-nav]').forEach((b) => {
+      const canSee = allowedIds.has(b.dataset.drawerNav);
+      b.style.display = canSee ? '' : 'none';
+    });
 
     const viewMap = {
       overview: renderOverview,
@@ -3908,9 +5631,11 @@
       purchases: () => (ErpOps ? ErpOps.renderPurchases(storeState, uiState) : ''),
       inventory: () => (ErpOps ? ErpOps.renderInventory(storeState, uiState) : ''),
       reports: () => (Reports ? Reports.renderReports(storeState, uiState) : ''),
+      treasuries: () => (ErpOps ? ErpOps.renderTreasuries(storeState, uiState) : ''),
       shipping: renderShipping,
       returns: renderReturns,
       campaigns: renderCampaigns,
+      recovery: renderRecovery,
       appearance: renderAppearance,
       system: renderSystem
     };
@@ -3947,8 +5672,11 @@
       retryOrdBtn.addEventListener('click', () => loadOrdersPage(uiState.ordersPage || 0));
     }
     bindEvents();
-    if (ErpOps && (uiState.tab === 'purchases' || uiState.tab === 'inventory')) {
+    if (ErpOps && (uiState.tab === 'purchases' || uiState.tab === 'inventory' || uiState.tab === 'treasuries')) {
       ErpOps.bindEvents({ storeState, uiState, Supabase, isUuid, persist, toast, renderAll });
+    }
+    if (uiState.tab === 'recovery') {
+      bindRecoveryEvents();
     }
     if (Reports && uiState.tab === 'reports') {
       Reports.bindEvents({ storeState, uiState, Supabase, isUuid, persist, toast, renderAll });
