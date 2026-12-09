@@ -1174,7 +1174,7 @@
   // ==========================================================================
   function renderTreasuries(storeState, uiState) {
     ensureErpState(storeState);
-    if (uiState && uiState.role && !canAccessFinancialOps(uiState.role)) {
+    if (uiState && (uiState.role === 'cashier' || (uiState.authMode === 'cloud' && uiState.role && !canAccessFinancialOps(uiState.role)))) {
       return '<div class="card"><strong style="color:var(--danger);">غير مصرح بالوصول — هذه الشاشة مخصصة للمالك والمدير فقط.</strong></div>';
     }
     if (uiState && uiState.authMode === 'cloud' && uiState._tabLoading && uiState._tabLoading.treasuries) {

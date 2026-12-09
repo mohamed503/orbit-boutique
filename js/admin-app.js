@@ -47,6 +47,10 @@
     return uiState.authMode === 'cloud' && Boolean(Supabase && uiState.restaurantId && isUuid(uiState.restaurantId));
   }
 
+  function isCashierRole() {
+    return uiState.role === 'cashier';
+  }
+
   function isUuid(val) {
     return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(val || ''));
   }
