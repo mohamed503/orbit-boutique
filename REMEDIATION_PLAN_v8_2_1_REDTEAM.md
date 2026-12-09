@@ -38,7 +38,7 @@
 
 ---
 
-## Phase 3 — P2 Hardening (`RT-08`) — NEXT TASK (Pending Execution)
+## Phase 3 — P2 Hardening (`RT-08`) — COMPLETED & VERIFIED (`v8.2.1-redteam-release`)
 
 Create append-only idempotent migration **`supabase/migrations/051_v821_p2_redteam_hardening.sql`**, patch the two Edge Functions below, and create **`tests/test_v821_p2_regression.sh`**.
 
