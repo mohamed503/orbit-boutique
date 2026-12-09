@@ -574,7 +574,7 @@
           wlLabel.textContent = [v.size, v.color, v.sku].filter(Boolean).join(' · ') || 'هذا الخيار';
         }
         if (wlMsg) { wlMsg.style.display = 'none'; wlMsg.textContent = ''; }
-        const mem = loadCustomerMemory();
+        const mem = (typeof state._loadCustomerMemory === 'function') ? state._loadCustomerMemory() : null;
         const wlPhoneEl = document.getElementById('waitlistPhoneInp');
         const wlNameEl = document.getElementById('waitlistNameInp');
         if (wlPhoneEl && !wlPhoneEl.value && mem && mem.phone) wlPhoneEl.value = mem.phone;
@@ -1572,6 +1572,21 @@
   document.addEventListener('DOMContentLoaded', async () => {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setNetBanner('أنتِ غير متصلة بالإنترنت حالياً — يتم عرض التشكيلة المحفوظة.', false);
+    }
+    const isCloudConfigured = Boolean(window.OrbitSupabaseClient && typeof window.OrbitSupabaseClient.isConfigured === 'function' && window.OrbitSupabaseClient.isConfigured());
+    if (!isCloudConfigured && window.OrbitLocalPreviewLoader && typeof window.OrbitLocalPreviewLoader.ensureLoaded === 'function') {
+      try {
+        await window.OrbitLocalPreviewLoader.ensureLoaded();
+        cfg = DB.getConfig();
+        products = DB.getProducts();
+        coupons = DB.getCoupons();
+        zones = DB.getZones();
+        state.detailProd = products[0] || state.detailProd;
+        if (state.detailProd && state.detailProd.id) state.liked = new Set([state.detailProd.id]);
+        state.selectedZoneId = (zones[0] && zones[0].id) || state.selectedZoneId;
+      } catch (localLoadErr) {
+        if (typeof console !== 'undefined' && console.debug) console.debug('[OrbitLocalPreview] Loader skipped:', localLoadErr && localLoadErr.message ? localLoadErr.message : localLoadErr);
+      }
     }
     bindEvents();
     applyStoreConfig();

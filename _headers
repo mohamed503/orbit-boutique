@@ -10,3 +10,12 @@
 
 /assets/images/*
   Cache-Control: public, max-age=31536000, immutable
+
+/js/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/assets/*.css
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/assets/vendor/*
+  Cache-Control: public, max-age=31536000, immutable
