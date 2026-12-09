@@ -1,15 +1,15 @@
 {
   "project": "orbit_boutique_women",
-  "active_track": "v7.6.0-redteam-remediation",
-  "current_phase": "PHASE_4_COMPLETED",
-  "next_task": "RELEASE_COMPLETE",
+  "active_track": "v8.0.0-accounting-erp",
+  "current_phase": "P1_COMPLETED",
+  "next_task": "P2_PURCHASES_LANDED_COSTS_AND_ADVANCES",
   "execution_mode": "single-step-with-stop-gate",
   "phase_delivery_policy": "package-full-zip-at-every-phase-end",
-  "last_tag": "v7.6.0-hardened-release",
-  "baseline_tag": "v7.5.0-hardened-release",
-  "updated_at": "2026-12-08",
+  "last_tag": "v8.0.0-P1-treasuries",
+  "baseline_tag": "v7.8.0-pre-v8-accounting",
+  "updated_at": "2026-12-09",
   "audit_report": "AUDIT_REPORT_v4.0.0.md",
-  "remediation_plan": "REMEDIATION_PLAN_v7_6.md",
+  "remediation_plan": "REMEDIATION_PLAN_v8_0.md",
   "sql_migration_order": [
     "supabase/core.sql",
     "supabase/store.sql",
@@ -51,7 +51,8 @@
     "supabase/migrations/036_v77_p0_accounting_integrity.sql",
     "supabase/migrations/037_v77_p1_rls_locks_and_cod.sql",
     "supabase/migrations/038_v77_p2_ops_and_defense_in_depth.sql",
-    "supabase/migrations/039_v78_ai_copilot_foundation.sql"
+    "supabase/migrations/039_v78_ai_copilot_foundation.sql",
+    "supabase/migrations/040_v80_p1_treasuries_and_payment_methods.sql"
   ],
   "completed_tracks": {
     "v3.0.0-production-ready": {
@@ -679,6 +680,50 @@
         "AUD-15"
       ],
       "verification": "test_v76_redteam_regression.sh (100% PASS: 033..035 idempotent + AUD-01..15 DB & Frontend), test_pg15_full_erp.sh (100% PASS: 37/37 SQL files + 028..035 idempotent + full IFRS/IAS 2 E2E & adversarial suite), test_contract_drift.py (0 drifts: 38/38 RPCs, 29/29 selects, 37 migrations), audit_static_and_syntax.sh (5/5 PASS, 11/11 JS valid), test_v75_redteam_regression.sh (ALL PASS)"
+    }
+  },
+  "v8_0_phases": {
+    "P0": {
+      "title": "Baseline Tag, Master Plan & Green Proof",
+      "status": "completed",
+      "stop_gate_tag": "v8.0.0-P0-baseline",
+      "deliverables": [
+        "REMEDIATION_PLAN_v8_0.md",
+        "PROGRESS.json"
+      ]
+    },
+    "P1": {
+      "title": "Dynamic Treasuries, Payment Methods, COA IFRS Expansion & Zero-Hardcoding",
+      "status": "completed",
+      "branch": "feat/v8.0-p1-treasuries",
+      "stop_gate_tag": "v8.0.0-P1-treasuries",
+      "migration": "supabase/migrations/040_v80_p1_treasuries_and_payment_methods.sql",
+      "test_suite": "tests/test_v80_p1_treasuries.sh",
+      "verification": "test_v80_p1_treasuries.sh (PASS: 040 idempotent, COA=46, 0 rigid CHECKs, 1111->1110 sweep & 1129->1120 clearing settlement TB_diff=0.000, RBAC+Immutability), audit_static_and_syntax.sh (5/5), test_contract_drift.py (0 drifts), test_pg15_full_erp.sh (100%), test_v77_p0/p1 (100%), test_v78_p4 (7/7)."
+    },
+    "P2": {
+      "title": "Purchases, Post-Invoice Landed Costs (IAS 2.11) & Supplier Advances",
+      "status": "pending",
+      "migration": "supabase/migrations/041_v80_p2_landed_costs_and_supplier_advances.sql"
+    },
+    "P3": {
+      "title": "POS Split Payments, Flexible Delivery Fees, AR Aging & Cashier Shifts (Z-Report)",
+      "status": "pending",
+      "migration": "supabase/migrations/042_v80_p3_pos_split_delivery_ar_shifts.sql"
+    },
+    "P4": {
+      "title": "Damaged Returns, Wallet, NRV Write-down, Dynamic OpEx, PPE (IAS 16), Opening Voucher & Equity",
+      "status": "pending",
+      "migration": "supabase/migrations/043_v80_p4_returns_nrv_ppe_expenses_equity.sql"
+    },
+    "P5": {
+      "title": "Exact 0.000 Subledger-to-GL Reconciliation & Full Compound Stress Test",
+      "status": "pending",
+      "migration": "supabase/migrations/044_v80_p5_exact_reconciliation_000.sql"
+    },
+    "P6": {
+      "title": "Zero-Hardcoding Dynamic Frontend UI & Final Release",
+      "status": "pending"
     }
   }
 }
