@@ -447,6 +447,7 @@
     return {
       id: o.id,
       order_number: o.tracking_code || ('OB-' + o.display_number),
+      tracking_code: o.tracking_code || ('OB-' + o.display_number),
       invoice_number: o.invoice_number || '',
       customer_name: o.customer_name || 'زبون',
       customer_phone: o.customer_phone || '',
@@ -466,6 +467,11 @@
       courier_id: o.courier_id || '',
       sales_journal_entry_id: o.sales_journal_entry_id || null,
       cod_due: Math.max(0, Number(o.total_amount || 0) - Number(o.deposit_paid || 0) + Number(o.cod_receivable_adjustment || 0)),
+      cod_risk_score: Number(o.cod_risk_score || 0),
+      cod_risk_reasons: Array.isArray(o.cod_risk_reasons) ? o.cod_risk_reasons : [],
+      fbclid: o.fbclid || '',
+      utm_source: o.utm_source || '',
+      utm_campaign: o.utm_campaign || '',
       note: o.general_notes || '',
       items: (o.order_items || []).map((it) => ({
         id: it.id,
@@ -543,6 +549,13 @@
     }
     if (hasKey('dailySummary') && b.dailySummary && b.dailySummary.ok) {
       uiState.dailySummary = b.dailySummary;
+    }
+    if (isCloudStaff() && Supabase && typeof Supabase.getOpenTasksInbox === 'function' && !uiState._openTasksFetching) {
+      uiState._openTasksFetching = true;
+      Supabase.getOpenTasksInbox(uiState.restaurantId)
+        .then((res) => { if (res && res.ok) { uiState.openTasksInbox = res; renderAll(); } })
+        .catch(() => {})
+        .finally(() => { uiState._openTasksFetching = false; });
     }
     if (hasKey('products') && Array.isArray(b.products) && b.products.length) {
       storeState.products = b.products;
@@ -955,6 +968,175 @@
     }
   }
 
+  // ---------------- v8.1-P1: OPEN TASKS INBOX, MESSENGER PARSER & COD RISK ----------------
+  function normalizeArabicDigits(str) {
+    return String(str || '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+  }
+
+  function normalizeLibyanLocalPhone(raw) {
+    let digits = normalizeArabicDigits(raw).replace(/\D/g, '');
+    if (!digits) return '';
+    if (digits.startsWith('00218')) digits = '0' + digits.slice(5);
+    else if (digits.startsWith('218')) digits = '0' + digits.slice(3);
+    else if (digits.length === 9 && digits.startsWith('9')) digits = '0' + digits;
+    return digits;
+  }
+
+  function parseMessengerOrderText(rawText, zonesList) {
+    const clean = normalizeArabicDigits(rawText || '').replace(/\r/g, '').trim();
+    const result = { phone: '', name: '', zoneId: '', zoneName: '', address: '' };
+    if (!clean) return result;
+
+    // 1) Extract Libyan phone number (091/092/094/093/095, +2189..., 002189...)
+    const phoneMatch = clean.match(/(?:\+?218|00218|0)?[\s-]*9[1-5][\s-]*\d{3}[\s-]*\d{4}/);
+    if (phoneMatch) {
+      result.phone = normalizeLibyanLocalPhone(phoneMatch[0]);
+    }
+
+    // 2) Match delivery zone against configured store zones or common Libyan cities
+    const zones = Array.isArray(zonesList) ? zonesList : [];
+    const lowerClean = clean.toLowerCase();
+    for (const z of zones) {
+      const zName = String(z && z.name || '').trim();
+      if (!zName) continue;
+      const tokens = zName.split(/[\s—\-،,/()]+/).filter((t) => t.length >= 3);
+      if (lowerClean.includes(zName.toLowerCase()) || tokens.some((tok) => lowerClean.includes(tok.toLowerCase()))) {
+        result.zoneId = z.id || '';
+        result.zoneName = zName;
+        break;
+      }
+    }
+
+    // 3) Parse structured lines (الاسم / العنوان / نقطة دالة) or positional lines
+    const lines = clean.split('\n').map((l) => l.trim()).filter(Boolean);
+    const addrParts = [];
+    for (const line of lines) {
+      const noPhone = phoneMatch ? line.replace(phoneMatch[0], '').trim() : line;
+      if (!noPhone || /^[\s:\-—،,]+$/.test(noPhone)) continue;
+      const nameM = noPhone.match(/^(?:الاسم|اسم الزبونة|اسم العميلة|الزبونة)\s*[:：\-]?\s*(.+)$/);
+      if (nameM && !result.name) {
+        result.name = nameM[1].trim().slice(0, 120);
+        continue;
+      }
+      const addrM = noPhone.match(/^(?:العنوان|المنطقة|المدينة|نقطة دالة|أقرب نقطة دالة|الموقع)\s*[:：\-]?\s*(.+)$/);
+      if (addrM) {
+        addrParts.push(addrM[1].trim());
+        continue;
+      }
+      const phoneLabelOnly = /^(?:رقم الهاتف|الهاتف|الجوال|رقم|هاتف|واتساب)\s*[:：\-]?$/.test(noPhone);
+      if (phoneLabelOnly) continue;
+      if (!result.name && !/\d{6,}/.test(noPhone) && noPhone.length <= 60) {
+        result.name = noPhone.replace(/^(?:الاسم|الزبونة)\s*[:：\-]?\s*/, '').trim();
+      } else {
+        addrParts.push(noPhone);
+      }
+    }
+    result.address = addrParts.join(' — ').slice(0, 280);
+    return result;
+  }
+
+  function getCodRiskBadgeMeta(score) {
+    const s = Math.max(0, Math.min(100, Number(score || 0)));
+    if (s >= 60) return { level: 'high', label: `مخاطر COD مرتفعة (${s})`, cls: 'pill-danger' };
+    if (s >= 30) return { level: 'medium', label: `مخاطر COD متوسطة (${s})`, cls: 'pill-warn' };
+    return { level: 'low', label: `مخاطر منخفضة (${s})`, cls: 'pill-ok' };
+  }
+
+  function getOpenTasksInboxData() {
+    const isCashier = uiState.role === 'cashier';
+    if (isCloudStaff() && uiState.openTasksInbox && uiState.openTasksInbox.ok) {
+      const c = Object.assign({}, uiState.openTasksInbox.counts || {});
+      if (isCashier) { c.overdue_ar = 0; c.overdue_ar_total = 0; }
+      return { ok: true, source: 'cloud', counts: c, items: uiState.openTasksInbox.items || {} };
+    }
+    const orders = storeState.orders || [];
+    const pendingOrders = orders.filter((o) => o.status === 'pending');
+    const deliveredUnsettled = orders.filter((o) => o.status === 'delivered' && (!o.sales_journal_entry_id || (o.payment_method === 'cod' && !o.cod_settled)));
+    const highRiskCod = orders.filter((o) => ['pending', 'confirmed', 'accepted', 'preparing'].includes(o.status) && Number(o.cod_risk_score || 0) >= 60 && Number(o.deposit_paid || 0) <= 0);
+    const lowStock = (storeState.variants || []).filter((v) => v.is_active !== false && !v.is_dynamic && Number(v.stock_qty || 0) <= 5);
+    const openShifts = (storeState.cashierShifts || []).filter((s) => !s.closed_at);
+    const overdueAr = isCashier ? [] : orders.filter((o) => o.status !== 'cancelled' && Number(o.ar_balance_due || 0) > 0);
+    const overdueArTotal = overdueAr.reduce((s, o) => s + Number(o.ar_balance_due || 0), 0);
+    return {
+      ok: true,
+      source: 'local',
+      counts: {
+        pending_orders: pendingOrders.length,
+        delivered_unsettled: deliveredUnsettled.length,
+        high_risk_cod: highRiskCod.length,
+        low_stock: lowStock.length,
+        open_shifts: openShifts.length,
+        overdue_ar: overdueAr.length,
+        overdue_ar_total: Number(overdueArTotal.toFixed(3)),
+        total_actionable: pendingOrders.length + deliveredUnsettled.length + highRiskCod.length + lowStock.length + openShifts.length + overdueAr.length
+      },
+      items: {
+        pending_orders: pendingOrders.slice(0, 10),
+        delivered_unsettled: deliveredUnsettled.slice(0, 10),
+        high_risk_cod: highRiskCod.slice(0, 10),
+        low_stock: lowStock.slice(0, 10),
+        open_shifts: openShifts.slice(0, 5),
+        overdue_ar: overdueAr.slice(0, 10)
+      }
+    };
+  }
+
+  async function refreshOpenTasksInbox(silent) {
+    if (!isCloudStaff() || !Supabase || typeof Supabase.getOpenTasksInbox !== 'function') return;
+    try {
+      const res = await Supabase.getOpenTasksInbox(uiState.restaurantId);
+      if (res && res.ok) {
+        uiState.openTasksInbox = res;
+        if (!silent) renderAll();
+      }
+    } catch (_err) {
+      if (!silent) toast('تعذر تحديث صندوق المهام المفتوحة');
+    }
+  }
+
+  function renderOpenTasksInboxCard(compact) {
+    const inbox = getOpenTasksInboxData();
+    const c = inbox.counts || {};
+    const isCashier = uiState.role === 'cashier';
+    const badges = [
+      { key: 'pending', label: 'طلبات بانتظار التأكيد', count: c.pending_orders || 0, cls: (c.pending_orders > 0 ? 'pill-warn' : 'pill-ok'), jump: 'orders:pending' },
+      { key: 'high_risk', label: 'COD مرتفع بلا عربون', count: c.high_risk_cod || 0, cls: (c.high_risk_cod > 0 ? 'pill-danger' : 'pill-ok'), jump: 'orders:pending' },
+      { key: 'unsettled', label: 'مسلّمة بانتظار التحصيل', count: c.delivered_unsettled || 0, cls: (c.delivered_unsettled > 0 ? 'pill-warn' : 'pill-ok'), jump: 'orders:delivered' },
+      { key: 'low_stock', label: 'مقاسات قريبة من النفاد', count: c.low_stock || 0, cls: (c.low_stock > 0 ? 'pill-danger' : 'pill-ok'), jump: isCashier ? 'orders:all' : 'inventory' },
+      { key: 'shifts', label: 'ورديات مفتوحة', count: c.open_shifts || 0, cls: 'pill-accent', jump: 'orders:all' }
+    ];
+    if (!isCashier) {
+      badges.push({ key: 'overdue_ar', label: 'ذمم متأخرة (1140)', count: c.overdue_ar || 0, cls: (c.overdue_ar > 0 ? 'pill-danger' : 'pill-ok'), jump: 'reports' });
+    }
+    return `
+      <div class="card stack" id="openTasksInboxCard" style="border-color:rgba(212,175,55,0.45);">
+        <div class="row-between">
+          <div class="row-wrap" style="gap:8px; align-items:center;">
+            <strong>صندوق المهام المفتوحة</strong>
+            <span class="pill ${Number(c.total_actionable || 0) > 0 ? 'pill-warn' : 'pill-ok'} mono">${Number(c.total_actionable || 0)} مهمة</span>
+          </div>
+          <button type="button" id="refreshOpenTasksBtn" class="btn-ghost btn-sm">تحديث المهام</button>
+        </div>
+        <div class="row-wrap" style="gap:8px;">
+          ${badges.map((b) => `
+            <button type="button" data-inbox-jump="${b.jump}" class="s2" style="display:flex; align-items:center; gap:8px; padding:${compact ? '6px 10px' : '8px 12px'}; cursor:pointer; border:1px solid var(--border); background:var(--surface2); color:var(--text);">
+              <span style="font-size:12px;">${b.label}</span>
+              <span class="pill ${b.cls} mono">${b.count}</span>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  if (typeof window !== 'undefined') {
+    window.OrbitAdminOpsV81 = {
+      parseMessengerOrderText,
+      getCodRiskBadgeMeta,
+      normalizeLibyanLocalPhone
+    };
+  }
+
   // ---------------- VIEW RENDERERS ----------------
   function renderOverview() {
     const fin = computeFinance();
@@ -982,6 +1164,8 @@
           <div class="kpi-sub">عهدة المناديب: <span class="mono">${fmt(fin.codPending)}</span> د.ل</div>
         </div>
       </div>
+
+      ${renderOpenTasksInboxCard(false)}
 
       <div class="grid-2">
         <div class="card stack">
@@ -1197,10 +1381,11 @@
     const rangeEnd = Math.min(page * PAGE_SIZE + pageOrders.length, totalCount);
 
     const toolbar = `
+      ${renderOpenTasksInboxCard(true)}
       <div class="card ord-toolbar">
         <div class="ord-toolbar-top">
           <input id="ordSearchInp" class="inp" value="${escapeHtml(uiState.ordersSearch || '')}" placeholder="ابحث برقم الهاتف، اسم الزبونة، أو رقم الطلب..." />
-          <button type="button" id="openManualOrderBtn" class="btn-accent">+ طلب يدوي سريع (واتساب/محل)</button>
+          <button type="button" id="openManualOrderBtn" class="btn-accent">+ طلب يدوي سريع (ماسنجر/واتساب/محل)</button>
         </div>
         <div class="ord-pills" id="ordStatusPills">
           ${statusTabs.map((t) => `
@@ -1322,6 +1507,11 @@
                   <strong class="mono">${escapeHtml(o.order_number)}</strong>
                   <span class="pill ${st.cls}">${st.text}</span>
                   ${o.channel ? `<span class="pill pill-accent">${escapeHtml(o.channel)}</span>` : ''}
+                  ${Number(o.cod_risk_score || 0) > 0 ? (() => {
+                    const rm = getCodRiskBadgeMeta(o.cod_risk_score);
+                    const titleReasons = Array.isArray(o.cod_risk_reasons) && o.cod_risk_reasons.length ? o.cod_risk_reasons.join(' · ') : '';
+                    return `<span class="pill ${rm.cls} mono" title="${escapeHtml(titleReasons)}">${escapeHtml(rm.label)}</span>`;
+                  })() : ''}
                   ${Number(o.deposit_paid || 0) > 0 ? `<span class="pill pill-accent mono">عربون: ${fmt(o.deposit_paid)} د.ل</span>` : ''}
                   ${o.invoice_number ? `<span class="pill pill-ok mono">فاتورة ${escapeHtml(o.invoice_number)}</span>` : ''}
                 </div>
@@ -1338,7 +1528,11 @@
               </div>
               <div class="ord-actions-primary">
                 ${next && o.status !== 'delivery_failed' && o.status !== 'failed_delivery' && o.status !== 'cancelled' ? `<button type="button" data-adv-ord="${o.id}" class="btn-accent">ترقية إلى: ${STATUS_META[next].text}</button>` : (o.status === 'delivered' ? '<span class="pill pill-ok">مكتمل ومسلّم</span>' : '')}
+                ${Number(o.cod_risk_score || 0) >= 60 && Number(o.deposit_paid || 0) <= 0 && ['pending', 'confirmed', 'accepted', 'preparing'].includes(o.status)
+                  ? `<button type="button" data-req-deposit-ord="${escapeHtml(o.id)}" class="btn-ghost btn-sm" style="border-color:var(--danger); color:var(--danger);">طلب عربون (2120)</button>`
+                  : ''}
                 <a href="${escapeHtml(waUrl)}" target="_blank" rel="noopener noreferrer" data-wa-ord="${escapeHtml(o.id)}" class="ord-wa-btn">تأكيد واتساب</a>
+                <button type="button" data-copy-track="${escapeHtml(o.tracking_code || o.order_number)}" class="btn-ghost btn-sm" title="نسخ رابط التتبع العام للزبونة">رابط التتبع</button>
                 <details class="ord-more-menu">
                   <summary class="btn-ghost" title="إجراءات إضافية" aria-label="إجراءات إضافية">⋮</summary>
                   <div class="ord-more-panel">
@@ -2321,6 +2515,27 @@
   }
 
   function bindEvents() {
+    const refreshInboxBtn = document.getElementById('refreshOpenTasksBtn');
+    if (refreshInboxBtn) {
+      refreshInboxBtn.addEventListener('click', () => refreshOpenTasksInbox(false));
+    }
+    document.querySelectorAll('[data-inbox-jump]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = String(btn.dataset.inboxJump || '');
+        if (target.startsWith('orders:')) {
+          const st = target.split(':')[1] || 'all';
+          uiState.tab = 'orders';
+          uiState.ordersStatusFilter = st;
+          uiState.ordersPage = 0;
+          if (isCloudStaff()) loadOrdersPage(0);
+          else renderAll();
+        } else if (target) {
+          uiState.tab = target;
+          renderAll();
+        }
+      });
+    });
+
     if (uiState.tab === 'overview') {
       const tgl = document.getElementById('toggleExpBtn');
       const form = document.getElementById('expForm');
@@ -2447,15 +2662,27 @@
         modal.innerHTML = `
           <div class="card modal-card stack">
             <div class="row-between">
-              <strong>+ طلب يدوي سريع (واتساب / محل)</strong>
+              <strong>+ طلب يدوي سريع (ماسنجر / واتساب / محل)</strong>
               <button type="button" id="closeManualOrderBtn" class="btn-ghost btn-sm">إغلاق</button>
+            </div>
+            <div class="s2 stack" style="gap:6px; padding:10px;">
+              <div class="row-between">
+                <span style="font-size:12px; font-weight:600;">لصق رسالة ماسنجر / واتساب (استخراج تلقائي للاسم والهاتف والمدينة)</span>
+                <button type="button" id="parseMessengerBtn" class="btn-ghost btn-sm">استخراج البيانات</button>
+              </div>
+              <textarea id="manOrdPasteBox" class="inp" rows="2" placeholder="الصق رسالة الزبونة هنا (مثال: سارة محمد — 0912345678 — طرابلس حي الأندلس)..."></textarea>
             </div>
             <div class="grid-2">
               <input id="manOrdName" class="inp" placeholder="اسم الزبونة *" />
-              <input id="manOrdPhone" class="inp mono" placeholder="رقم الهاتف (091xxxxxxx) *" />
+              <div style="display:flex; gap:6px;">
+                <input id="manOrdPhone" class="inp mono" style="flex:1" placeholder="رقم الهاتف (091xxxxxxx) *" />
+                <button type="button" id="lookupCustPhoneBtn" class="btn-ghost btn-sm" title="جلب سجل العميلة تلقائياً">فحص</button>
+              </div>
             </div>
+            <div id="manOrdCustInsight" class="s2 hidden" style="font-size:12px; padding:8px 10px;"></div>
             <div class="grid-2">
               <select id="manOrdChannel" class="inp">
+                <option value="رسالة فيسبوك / ماسنجر">رسالة فيسبوك / ماسنجر</option>
                 <option value="طلب واتساب">طلب واتساب</option>
                 <option value="مبيعات المحل">بيع مباشر بالمحل (POS)</option>
               </select>
@@ -2488,6 +2715,80 @@
         const closeMod = () => modal.classList.add('hidden');
         document.getElementById('closeManualOrderBtn').addEventListener('click', closeMod);
         document.getElementById('cancelManualOrderBtn').addEventListener('click', closeMod);
+
+        const runCustomerPhoneLookup = async () => {
+          const phoneVal = normalizeLibyanLocalPhone((document.getElementById('manOrdPhone') && document.getElementById('manOrdPhone').value) || '');
+          const insightEl = document.getElementById('manOrdCustInsight');
+          if (!phoneVal || phoneVal.length < 7 || !insightEl) return;
+          insightEl.classList.remove('hidden');
+          insightEl.textContent = 'جاري فحص سجل العميلة وتقييم مخاطر COD...';
+          try {
+            let res = null;
+            if (isCloudStaff() && Supabase && typeof Supabase.lookupCustomerByPhone === 'function') {
+              res = await Supabase.lookupCustomerByPhone(uiState.restaurantId, phoneVal);
+            } else {
+              const hist = (storeState.orders || []).filter((o) => normalizeLibyanLocalPhone(o.customer_phone) === phoneVal);
+              const latest = hist[0];
+              const deliv = hist.filter((o) => o.status === 'delivered').length;
+              const fail = hist.filter((o) => ['delivery_failed', 'failed_delivery', 'cancelled'].includes(o.status)).length;
+              res = {
+                ok: true,
+                found: Boolean(latest),
+                customer: latest ? {
+                  name: latest.customer_name || '',
+                  last_zone_name: latest.delivery_zone || '',
+                  last_address: latest.delivery_address || '',
+                  orders_count: hist.length,
+                  delivered_count: deliv,
+                  failed_count: fail,
+                  ar_balance: 0,
+                  wallet_balance: 0
+                } : null,
+                cod_risk: { score: fail >= 2 ? 70 : (fail === 1 ? 35 : (deliv >= 2 ? 0 : 10)), reasons: [] }
+              };
+            }
+            if (res && res.ok) {
+              const c = res.customer;
+              if (c) {
+                const nameInp = document.getElementById('manOrdName');
+                const addrInp = document.getElementById('manOrdAddress');
+                const zSel = document.getElementById('manOrdZone');
+                if (nameInp && !nameInp.value.trim() && c.name) nameInp.value = c.name;
+                if (addrInp && !addrInp.value.trim() && c.last_address) addrInp.value = c.last_address;
+                if (zSel && c.last_zone_id) {
+                  const opt = Array.from(zSel.options).find((op) => op.value === c.last_zone_id);
+                  if (opt) { zSel.value = c.last_zone_id; updateSummary(); }
+                }
+              }
+              const riskScore = Number((res.cod_risk && res.cod_risk.score) || 0);
+              const rm = getCodRiskBadgeMeta(riskScore);
+              insightEl.innerHTML = c
+                ? `<div class="row-between" style="flex-wrap:wrap; gap:6px;"><span>سجل العميلة: <strong>${c.orders_count}</strong> طلبات (مستلم ${c.delivered_count} · فاشل ${c.failed_count}) · ذمة 1140: <span class="mono">${fmt(c.ar_balance || 0)}</span> · محفظة 2125: <span class="mono">${fmt(c.wallet_balance || 0)}</span></span><span class="pill ${rm.cls} mono">${escapeHtml(rm.label)}</span></div>`
+                : `<div class="row-between" style="flex-wrap:wrap; gap:6px;"><span>عميلة جديدة (لا يوجد سجل طلبات سابق لهذا الرقم)</span><span class="pill ${rm.cls} mono">${escapeHtml(rm.label)}</span></div>`;
+            }
+          } catch (_lkErr) {
+            insightEl.textContent = 'تعذر فحص سجل العميلة حالياً.';
+          }
+        };
+
+        const parseBtn = document.getElementById('parseMessengerBtn');
+        if (parseBtn) parseBtn.addEventListener('click', () => {
+          const raw = (document.getElementById('manOrdPasteBox') && document.getElementById('manOrdPasteBox').value) || '';
+          const parsed = parseMessengerOrderText(raw, zones);
+          if (parsed.name) document.getElementById('manOrdName').value = parsed.name;
+          if (parsed.phone) document.getElementById('manOrdPhone').value = parsed.phone;
+          if (parsed.address) document.getElementById('manOrdAddress').value = parsed.address;
+          if (parsed.zoneId) {
+            const zSel = document.getElementById('manOrdZone');
+            if (zSel) { zSel.value = parsed.zoneId; updateSummary(); }
+          }
+          toast(parsed.phone ? `✓ تم استخراج البيانات (${parsed.phone})` : 'تم تحليل النص — يرجى التأكد من رقم الهاتف');
+          if (parsed.phone) runCustomerPhoneLookup();
+        });
+        const lookupBtn = document.getElementById('lookupCustPhoneBtn');
+        if (lookupBtn) lookupBtn.addEventListener('click', runCustomerPhoneLookup);
+        const manPhoneInp = document.getElementById('manOrdPhone');
+        if (manPhoneInp) manPhoneInp.addEventListener('blur', runCustomerPhoneLookup);
 
         const updateSummary = () => {
           const vSel = document.getElementById('manOrdVariant');
@@ -2949,6 +3250,61 @@
           renderAll();
         }));
       });
+      document.querySelectorAll('[data-copy-track]').forEach((b) => {
+        b.addEventListener('click', async () => {
+          const code = String(b.dataset.copyTrack || '').trim();
+          if (!code) return;
+          const url = `${window.location.origin}/?track=${encodeURIComponent(code)}`;
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(url);
+              toast(`✓ تم نسخ رابط التتبع: ${code}`);
+              return;
+            }
+          } catch (_cpErr) {}
+          toast(`رابط التتبع: ${url}`);
+        });
+      });
+
+      document.querySelectorAll('[data-req-deposit-ord]').forEach((b) => {
+        b.addEventListener('click', () => _guard().withButtonLock(b, async () => {
+          const o = (storeState.orders || []).find((x) => x.id === b.dataset.reqDepositOrd);
+          if (!o) return;
+          const suggested = Number(Math.max(10, Number(o.total || 0) * 0.25).toFixed(3));
+          const rawAmt = typeof window.prompt === 'function'
+            ? window.prompt(`الطلب ${o.order_number} مصنف عالي الخطورة (${o.cod_risk_score}/100).\nأدخل مبلغ العربون المستلم لتسجيله في حساب (2120) د.ل:`, String(suggested))
+            : String(suggested);
+          if (rawAmt == null) return;
+          const amt = Number(Number(rawAmt || 0).toFixed(3));
+          if (!Number.isFinite(amt) || amt <= 0) return toast('مبلغ العربون غير صالح');
+          if (amt > Number(o.total || 0)) return toast('مبلغ العربون لا يمكن أن يتجاوز إجمالي الطلب');
+          if (isCloudStaff() && isUuid(o.id)) {
+            try {
+              await Supabase.recordCustomerDepositAccounting({
+                restaurant_id: uiState.restaurantId,
+                order_id: o.id,
+                amount: amt,
+                treasury_account_code: '1110',
+                note: `عربون حماية COD (2120) للطلب ${o.order_number}`,
+                idempotency_key: _guard().getActionIdempotencyKey('cod-dep:' + o.id + ':' + amt, 'cod-dep')
+              });
+              _guard().clearActionIdempotencyKey('cod-dep:' + o.id + ':' + amt);
+              o.deposit_paid = Number((Number(o.deposit_paid || 0) + amt).toFixed(3));
+              toast(`✓ تم تسجيل عربون ${fmt(amt)} د.ل في حساب 2120 للطلب ${o.order_number}`);
+              refreshOpenTasksInbox(true);
+              renderAll();
+            } catch (err) {
+              toast(err.message || 'تعذر تسجيل العربون محاسبياً');
+            }
+            return;
+          }
+          o.deposit_paid = Number((Number(o.deposit_paid || 0) + amt).toFixed(3));
+          persist();
+          toast(`✓ تم تسجيل عربون ${fmt(amt)} د.ل (2120) محلياً`);
+          renderAll();
+        }));
+      });
+
       document.querySelectorAll('[data-dep-add]').forEach((b) => {
         b.addEventListener('click', () => _guard().withButtonLock(b, async () => {
           const o = storeState.orders.find((x) => x.id === b.dataset.depAdd);

@@ -590,7 +590,13 @@
           delivery_fee: Number(orderInput.deliveryFee || 0),
           order_note: orderInput.coupon ? `كوبون: ${orderInput.coupon}` : '',
           items: rpcItems,
-          idempotency_key: orderInput.idempotencyKey || null
+          idempotency_key: orderInput.idempotencyKey || null,
+          fbclid: orderInput.fbclid || null,
+          fbc: orderInput.fbc || null,
+          fbp: orderInput.fbp || null,
+          utm_source: orderInput.utm_source || null,
+          utm_medium: orderInput.utm_medium || null,
+          utm_campaign: orderInput.utm_campaign || null
         });
 
         // Invalidate stale storefront caches and refresh public stock counts in background

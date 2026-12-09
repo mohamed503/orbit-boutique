@@ -1,15 +1,15 @@
 {
   "project": "orbit_boutique_women",
-  "active_track": "v8.0.0-accounting-erp",
-  "current_phase": "P6_COMPLETED",
-  "next_task": "RELEASED_v8.0.0_ACCOUNTING_ERP",
+  "active_track": "v8.1.0-libya-fb-growth",
+  "current_phase": "P1_COMPLETED",
+  "next_task": "v8.1-P2: Variant Waitlist & Abandoned Cart Recovery (046)",
   "execution_mode": "single-step-with-stop-gate",
   "phase_delivery_policy": "package-full-zip-at-every-phase-end",
-  "last_tag": "v8.0.0-accounting-erp-release",
-  "baseline_tag": "v7.8.0-pre-v8-accounting",
+  "last_tag": "v8.1.0-P1-ops-cod-risk",
+  "baseline_tag": "v8.0.0-accounting-erp-release",
   "updated_at": "2026-12-09",
   "audit_report": "AUDIT_REPORT_v4.0.0.md",
-  "remediation_plan": "REMEDIATION_PLAN_v8_0.md",
+  "remediation_plan": "ROADMAP_v8_1_LIBYA_FB.md",
   "sql_migration_order": [
     "supabase/core.sql",
     "supabase/store.sql",
@@ -56,7 +56,8 @@
     "supabase/migrations/041_v80_p2_landed_costs_and_supplier_advances.sql",
     "supabase/migrations/042_v80_p3_pos_split_delivery_ar_shifts.sql",
     "supabase/migrations/043_v80_p4_returns_nrv_ppe_expenses_equity.sql",
-    "supabase/migrations/044_v80_p5_exact_reconciliation_000.sql"
+    "supabase/migrations/044_v80_p5_exact_reconciliation_000.sql",
+    "supabase/migrations/045_v81_p1_ops_cod_risk_and_tracking.sql"
   ],
   "completed_tracks": {
     "v3.0.0-production-ready": {
@@ -769,6 +770,46 @@
       ],
       "test_suite": "tests/test_v80_p6_ui_and_contract.sh",
       "verification": "test_v80_p6_ui_and_contract.sh (8/8 PASS), audit_static_and_syntax.sh (5/5 PASS, 12/12 JS valid, 0 external CDNs, 0 inline handlers, 0 cost leak), test_contract_drift.py (0 drifts: 59/59 RPCs, 39/39 selects, 76 anon & 283 staff columns on live PG 15), test_v78_p4_ui_and_csp.sh (7/7 PASS), test_v80_p5/p4/p3/p2/p1 (100% PASS), test_pg15_full_erp.sh (46/46 SQL files PASS), test_v77_p0/p1 (100% PASS)."
+    }
+  },
+  "v81_phases": {
+    "P0": {
+      "title": "Facebook-First Libya Growth Roadmap & Clean Git Baseline",
+      "status": "completed",
+      "stop_gate_tag": "v8.1.0-P0-roadmap",
+      "deliverables": [
+        "ROADMAP_v8_1_LIBYA_FB.md"
+      ]
+    },
+    "P1": {
+      "title": "Daily Ops Command, Messenger Order Intake, COD Risk Guard & 5-Step Tracking",
+      "status": "completed",
+      "branch": "feat/v8.1-p1-ops-cod-risk",
+      "stop_gate_tag": "v8.1.0-P1-ops-cod-risk",
+      "migration": "supabase/migrations/045_v81_p1_ops_cod_risk_and_tracking.sql",
+      "test_suite": "tests/test_v81_p1_ops_cod_risk.sh",
+      "deliverables": [
+        "supabase/migrations/045_v81_p1_ops_cod_risk_and_tracking.sql",
+        "Open Tasks Inbox (get_open_tasks_inbox + Admin Overview/Orders RBAC widget)",
+        "Messenger/WhatsApp Quick Paste Parser + lookup_customer_by_phone auto-fill",
+        "Deterministic COD Risk Score 0-100 (compute_cod_risk_score) + 1-click GL 2120 Deposit Guard",
+        "Hardened 5-step track_order_public (OB-### & ORD-### + phone_last4) + FB In-App fbclid/_fbc/_fbp capture"
+      ]
+    },
+    "P2": {
+      "title": "Variant Back-in-Stock Waitlist & Abandoned Cart Recovery",
+      "status": "pending",
+      "planned_migration": "supabase/migrations/046_v81_p2_waitlist_and_abandoned_carts.sql"
+    },
+    "P3": {
+      "title": "Meta CAPI (Confirmed-COD Only), Meta Catalog Feed & Real-Profit Attribution",
+      "status": "pending",
+      "planned_migration": "supabase/migrations/047_v82_p1_meta_capi_catalog_and_campaigns.sql"
+    },
+    "P4": {
+      "title": "RFM Customer Intelligence, Market Basket & SEO/GEO Readiness",
+      "status": "pending",
+      "planned_migration": "supabase/migrations/048_v82_p2_rfm_basket_and_seo_geo.sql"
     }
   }
 }
