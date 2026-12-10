@@ -71,7 +71,8 @@
     "supabase/migrations/056_v85_p1_ias2_recon_and_cashflow.sql",
     "supabase/migrations/057_v85_p2_audit_drafts_credit_note.sql",
     "supabase/migrations/058_v85_p4_cloud_backup_restore.sql",
-    "supabase/migrations/059_v851_quick_wins_price_shift_precision.sql"
+    "supabase/migrations/059_v851_quick_wins_price_shift_precision.sql",
+    "supabase/migrations/060_v851_categories_parent_fk_index.sql"
   ],
   "completed_tracks": {
     "v3.0.0-production-ready": {
