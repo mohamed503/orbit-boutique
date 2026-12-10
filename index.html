@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
   <title>أوربت بوتيك — متجر الأزياء النسائية</title>
   <meta name="description" content="تسوقي أحدث العبايات والأزياء النسائية الفاخرة في ليبيا مع توصيل سريع داخل طرابلس وباقي المدن الليبية والدفع عند الاستلام." />
   <meta name="robots" content="index, follow" />
@@ -308,6 +308,116 @@
     .field-err { font-size: 11px; color: #b91c1c; min-height: 14px; }
     .mem-hint { font-size: 11px; color: #15803d; display: none; }
     #closeReceipt, #closeTrackBtn { min-width: 44px !important; min-height: 44px !important; }
+
+    /* v8.4.0-P3: White-Label Typography, Mobile-Native Baseline & Curated Editorial Sections */
+    :root {
+      --sf-font-family: 'Readex Pro', system-ui, -apple-system, sans-serif;
+      --sf-heading-scale: 1;
+      --sf-body-size: 14px;
+      --accent-ink: #1B1613;
+      --border: rgba(34, 27, 23, 0.09);
+    }
+    html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; overscroll-behavior: none; }
+    body { font-family: var(--sf-font-family); font-size: var(--sf-body-size); }
+    button, a, [role="button"] { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+    .va-title { font-size: calc(clamp(36px, 4.8vw, 64px) * var(--sf-heading-scale)); }
+    .s2-title { font-size: calc(clamp(24px, 2.8vw, 34px) * var(--sf-heading-scale)); }
+    .brand-sub-tag { display: block; font-size: 9px; letter-spacing: 0.16em; opacity: 0.72; font-weight: 500; }
+
+    /* Poster motion modes driven by Theme Studio */
+    #s1[data-poster-motion="runway_fade"] .va-img { animation: none; }
+    #s1[data-poster-motion="parallax"] .va-img { transform: scale(1.06); transition: transform 0.6s var(--ease); }
+
+    /* Curated Editorial Sections inside #s2 */
+    .sf-announce {
+      background: var(--hero-bg); color: rgba(247,244,239,0.88);
+      font-size: 12px; font-weight: 500; text-align: center;
+      padding: 9px 14px; border-radius: 14px; margin-bottom: 6px;
+    }
+    .sf-section { display: flex; flex-direction: column; gap: 14px; margin-bottom: 14px; }
+    .sf-section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .sf-kicker { font-size: 10.5px; font-weight: 600; letter-spacing: 0.16em; color: var(--accent); text-transform: uppercase; margin-bottom: 3px; }
+    .sf-sec-title { font-size: calc(clamp(20px, 2.2vw, 26px) * var(--sf-heading-scale)); font-weight: 700; color: var(--ink); }
+    .sf-link-btn { font-size: 12.5px; font-weight: 600; color: var(--ink-soft); border-bottom: 1px solid rgba(128,128,128,0.28); padding-bottom: 2px; }
+
+    .sf-cat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+    @media (max-width: 900px) { .sf-cat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } }
+    .sf-cat-card {
+      position: relative; border-radius: 22px; overflow: hidden; aspect-ratio: 3 / 4;
+      background: var(--hero-bg); display: flex; align-items: flex-end; padding: 16px;
+      text-align: right; box-shadow: 0 10px 26px rgba(34,27,23,0.08);
+      transition: transform 0.28s var(--ease);
+    }
+    .sf-cat-card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 15%; transition: transform 0.55s var(--ease); }
+    .sf-cat-card::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(22,17,14,0.04) 40%, rgba(22,17,14,0.84) 100%); }
+    .sf-cat-card-meta { position: relative; z-index: 2; color: #fff; width: 100%; }
+    .sf-cat-card-count { font-size: 10.5px; color: var(--accent); font-weight: 600; margin-bottom: 2px; }
+    .sf-cat-card-name { font-size: 15.5px; font-weight: 700; line-height: 1.25; }
+    .sf-cat-card-subs { font-size: 11px; color: rgba(255,255,255,0.74); margin-top: 3px; }
+
+    .sf-brands-strip { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; scroll-snap-type: x mandatory; }
+    .sf-brands-strip::-webkit-scrollbar { display: none; }
+    .sf-brand-chip {
+      flex: 0 0 auto; scroll-snap-align: start; min-width: 148px; padding: 14px 18px;
+      border-radius: 18px; background: var(--surface); border: 1px solid var(--border);
+      display: flex; flex-direction: column; align-items: center; gap: 3px;
+      transition: border-color 0.2s, background-color 0.2s, color 0.2s;
+    }
+    .sf-brand-chip.active { background: var(--ink); color: var(--canvas); border-color: var(--ink); }
+    .sf-brand-name { font-size: 14px; font-weight: 700; }
+    .sf-brand-slug { font-size: 10px; opacity: 0.65; letter-spacing: 0.08em; }
+
+    .sf-offer-banner {
+      border-radius: 24px; padding: clamp(22px, 3.5vw, 38px);
+      background: linear-gradient(135deg, var(--hero-bg) 0%, #2d231d 100%);
+      color: #F7F4EF; display: flex; align-items: center; justify-content: space-between;
+      gap: 18px; flex-wrap: wrap;
+    }
+    .sf-offer-cta {
+      height: 44px; padding: 0 24px; border-radius: 999px;
+      background: var(--accent); color: var(--accent-ink);
+      font-size: 13.5px; font-weight: 700; display: inline-flex; align-items: center; gap: 8px;
+    }
+
+    .subcat-pills { display: none; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+    .subcat-pills.has-subs { display: flex; }
+    .subcat-pill { height: 32px; padding: 0 14px; border-radius: 999px; white-space: nowrap; border: 1px solid var(--border); background: transparent; color: var(--ink-soft); font-size: 12px; font-weight: 600; }
+    .subcat-pill.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+
+    .sf-steps-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 16px; }
+    @media (max-width: 760px) { .sf-steps-grid { grid-template-columns: 1fr; } }
+    .sf-step-card { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 20px; display: flex; flex-direction: column; gap: 6px; }
+    .sf-step-title { font-size: 14.5px; font-weight: 700; color: var(--ink); }
+    .sf-step-desc { font-size: 12.5px; color: var(--ink-soft); line-height: 1.6; }
+
+    .sf-footer {
+      margin-top: 26px; padding: 28px 22px; border-radius: 24px;
+      background: var(--hero-bg); color: rgba(247,244,239,0.82);
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .sf-footer-row { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .sf-footer-links { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; }
+    .sf-footer-links button { color: var(--accent); font-weight: 600; }
+
+    .bottom-dock { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+    .bottom-dock.full-bar {
+      left: 0; right: 0; bottom: 0; transform: none; width: 100%;
+      background: var(--surface); border-top: 1px solid var(--border);
+      padding: 8px 18px calc(10px + env(safe-area-inset-bottom, 0px));
+      justify-content: center;
+    }
+    .bottom-dock.full-bar .dock-pill { box-shadow: none; background: transparent; }
+
+    @media (hover: hover) and (pointer: fine) {
+      .sf-cat-card:hover { transform: translateY(-4px); }
+      .sf-cat-card:hover img { transform: scale(1.05); }
+      .sf-brand-chip:hover { border-color: var(--accent); }
+    }
+    @media (max-width: 900px) {
+      .va-copy { bottom: calc(30px + env(safe-area-inset-bottom, 0px)); align-items: center; text-align: center; }
+      .va-sub { max-width: 310px; }
+      .hero-single-cta { width: min(260px, 84%); }
+    }
   </style>
 </head>
 <body>
@@ -317,7 +427,7 @@
   <header id="minimalHeader" class="minimal-header">
     <button type="button" class="brand-mark" id="brandHomeBtn">
       <span class="brand-dot"></span>
-      <span id="brandName">أوربت بوتيك</span>
+      <span style="display:flex; flex-direction:column; line-height:1.1; text-align:right;"><span id="brandName">أوربت بوتيك</span><span id="brandSub" class="brand-sub-tag">BOUTIQUE WOMEN</span></span>
     </button>
     <button type="button" class="cart-btn-min" id="openCartBtn" aria-label="حقيبة التسوق">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8h12l1 12H5L6 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>
@@ -392,8 +502,45 @@
   <!-- SCREEN 2: WOMEN'S BOUTIQUE CATALOG -->
   <section id="s2" class="screen s2-catalog">
     <div class="s2-wrap">
-      <div class="s2-head">
-        <h2 class="s2-title">تشكيلة البوتيك</h2>
+      <div id="sfAnnounceStrip" class="sf-announce"><span id="sfAnnounceText">توصيل سريع إلى كافة مدن ليبيا • الدفع عند الاستلام مع إمكانية المعاينة</span></div>
+
+      <!-- Curated Categories Showcase (2-Level Tree from DB) -->
+      <div id="sfCatsSection" class="sf-section" style="display:none;">
+        <div class="sf-section-head">
+          <div>
+            <div class="sf-kicker">CURATED DEPARTMENTS</div>
+            <h2 id="sfSecCatsTitle" class="sf-sec-title">تسوّقي حسب الفئة</h2>
+          </div>
+          <button type="button" id="sfAllCatsBtn" class="sf-link-btn">عرض الكل</button>
+        </div>
+        <div id="sfCatShowcaseGrid" class="sf-cat-grid"></div>
+      </div>
+
+      <!-- Fashion Houses / Brands Strip -->
+      <div id="sfBrandsSection" class="sf-section" style="display:none;">
+        <div class="sf-section-head">
+          <div>
+            <div class="sf-kicker">FASHION HOUSES</div>
+            <h2 id="sfSecBrandsTitle" class="sf-sec-title">تسوّقي حسب الدار</h2>
+          </div>
+          <button type="button" id="sfResetBrandBtn" class="sf-link-btn">كل الدور</button>
+        </div>
+        <div id="sfBrandsStrip" class="sf-brands-strip"></div>
+      </div>
+
+      <!-- Seasonal Offers Banner -->
+      <div id="sfOffersSection" class="sf-section" style="display:none;">
+        <div class="sf-offer-banner">
+          <div>
+            <div class="sf-kicker">SEASONAL EDIT</div>
+            <h3 id="sfSecOffersTitle" style="font-size:clamp(20px,2.5vw,28px); font-weight:700; margin-top:4px;">عروض البوتيك الموسمية</h3>
+          </div>
+          <button type="button" id="sfSecOffersCta" class="sf-offer-cta">تسوّقي العروض</button>
+        </div>
+      </div>
+
+      <div id="s2CatalogHead" class="s2-head">
+        <h2 id="s2CatalogTitle" class="s2-title">تشكيلة البوتيك</h2>
         <div class="search-pill">
           <span style="color:var(--ink-muted); display:grid; place-items:center;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
           <input id="searchInput" type="text" placeholder="ابحثي عن عباية، فستان، بدلة، حقيبة..." />
@@ -410,7 +557,47 @@
         <button type="button" id="openTrackBtn" class="s2-sort" style="cursor:pointer; font-weight:600;">تتبّع طلبي</button>
         <button type="button" id="openPoliciesBtn" class="s2-sort" style="cursor:pointer; font-weight:600;">السياسات والتوصيل</button>
       </div>
+      <div id="subCatPills" class="subcat-pills"></div>
       <div id="catGrid" class="cat-grid"></div>
+
+      <!-- How It Works Trust Strip -->
+      <div id="sfHowSection" class="sf-section" style="margin-top:24px;">
+        <div class="sf-section-head">
+          <div>
+            <div class="sf-kicker">SEAMLESS EXPERIENCE</div>
+            <h2 class="sf-sec-title">تجربة تسوّق مريحة في ليبيا</h2>
+          </div>
+        </div>
+        <div class="sf-steps-grid">
+          <div class="sf-step-card">
+            <div class="sf-step-title">١. اختاري قطعتكِ والمقاس</div>
+            <p class="sf-step-desc">استعرضي الأقسام ودليل المقاسات الذكي لاختيار المقاس المثالي بكل ثقة.</p>
+          </div>
+          <div class="sf-step-card">
+            <div class="sf-step-title">٢. تأكيد فوري بدون تعقيد</div>
+            <p class="sf-step-desc">أدخلي بيانات التوصيل فقط واحصلي على كود تتبّع فوري لطلبكِ.</p>
+          </div>
+          <div class="sf-step-card">
+            <div class="sf-step-title">٣. توصيل ومعاينة عند الاستلام</div>
+            <p class="sf-step-desc">توصيل سريع داخل طرابلس وكافة المدن الليبية مع الدفع عند الاستلام.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Luxury Editorial Footer -->
+      <footer id="sfFooter" class="sf-footer">
+        <div class="sf-footer-row">
+          <p id="sfFooterBio" style="font-size:13px; max-width:460px; line-height:1.7;">أوربت بوتيك النسائي — وجهة متكاملة للأزياء النسائية والعبايات الفاخرة في ليبيا.</p>
+          <div class="sf-footer-links">
+            <button type="button" id="sfFooterTrackBtn">تتبّع طلبي</button>
+            <button type="button" id="sfFooterPolicyBtn">سياسة الاستبدال والتوصيل</button>
+          </div>
+        </div>
+        <div style="font-size:11.5px; opacity:0.55; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+          <span>© 2026 ORBIT BOUTIQUE WOMEN</span>
+          <span class="mono">LYD • Africa/Tripoli</span>
+        </div>
+      </footer>
     </div>
 
     <div class="bottom-dock">
@@ -501,7 +688,7 @@
   </section>
 
   <!-- THERMAL RECEIPT CHECKOUT MODAL -->
-  <div id="receiptOverlay" class="receipt-overlay">
+  <div id="receiptOverlay" class="receipt-overlay" data-lenis-prevent>
     <div class="receipt-card">
       <div class="receipt-paper">
         <div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:10px; border-bottom:1px dashed rgba(0,0,0,0.2);">
@@ -542,7 +729,7 @@
 
   
   <!-- CUSTOMER ORDER TRACKING MODAL (Safe Public RPC, Zero PII Leak) -->
-  <div id="trackOverlay" class="receipt-overlay">
+  <div id="trackOverlay" class="receipt-overlay" data-lenis-prevent>
     <div class="receipt-card">
       <div class="receipt-paper" style="gap:12px;">
         <div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:10px; border-bottom:1px dashed rgba(0,0,0,0.2);">
@@ -565,7 +752,7 @@
   </div>
 
   <!-- STORE POLICIES MODAL (Libya Delivery, Return/Exchange & Privacy — Zero PII) -->
-  <div id="policyOverlay" class="receipt-overlay">
+  <div id="policyOverlay" class="receipt-overlay" data-lenis-prevent>
     <div class="receipt-card">
       <div class="receipt-paper" style="gap:12px;">
         <div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:10px; border-bottom:1px dashed rgba(0,0,0,0.2);">
@@ -603,6 +790,10 @@
   <script src="js/supabase-client.js?v=8.3.0"></script>
   <script src="js/local-preview-loader.js?v=8.3.0"></script>
   <script src="js/boutique-core.js?v=8.3.0"></script>
+  <script src="assets/vendor/gsap.min.js?v=8.4.0"></script>
+  <script src="assets/vendor/ScrollTrigger.min.js?v=8.4.0"></script>
+  <script src="assets/vendor/lenis.min.js?v=8.4.0"></script>
+  <script src="js/storefront-theme-hydration.js?v=8.4.0"></script>
   <script src="js/storefront-app.js?v=8.3.0"></script>
 </body>
 </html>
