@@ -10,7 +10,8 @@
     clearActionIdempotencyKey: () => {},
     sanitizeCsvCell: (v) => {
       let s = String(v == null ? '' : v);
-      if (/^[=+@\t\r]/.test(s) || (/^-/.test(s) && !/^-\d+(\.\d+)?$/.test(s))) s = "'" + s;
+      const trimmed = s.replace(/^[\s\u0000-\u001F]+/, '');
+      if (/^[=+@]/.test(trimmed) || (/^-/.test(trimmed) && !/^-\d+(\.\d+)?$/.test(trimmed)) || /^[\t\r]/.test(s)) s = "'" + s;
       return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
     }
   };
@@ -1536,7 +1537,8 @@
   function formatMetaOfflineCsv(rows) {
     const sanitize = (v) => {
       let s = String(v == null ? '' : v);
-      if (/^[=+\-@\t\r]/.test(s) && !/^-\d+(\.\d+)?$/.test(s)) s = "'" + s;
+      const trimmed = s.replace(/^[\s\u0000-\u001F]+/, '');
+      if (/^[=+@]/.test(trimmed) || (/^-/.test(trimmed) && !/^-\d+(\.\d+)?$/.test(trimmed)) || /^[\t\r]/.test(s)) s = "'" + s;
       if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
       return s;
     };
@@ -1559,7 +1561,8 @@
   function formatRfmAudienceCsv(rows) {
     const sanitize = (v) => {
       let s = String(v == null ? '' : v);
-      if (/^[=+\-@\t\r]/.test(s) && !/^-\d+(\.\d+)?$/.test(s)) s = "'" + s;
+      const trimmed = s.replace(/^[\s\u0000-\u001F]+/, '');
+      if (/^[=+@]/.test(trimmed) || (/^-/.test(trimmed) && !/^-\d+(\.\d+)?$/.test(trimmed)) || /^[\t\r]/.test(s)) s = "'" + s;
       if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
       return s;
     };
@@ -5734,20 +5737,47 @@
       if (fontFile) fontFile.addEventListener('change', async () => {
         const file = fontFile.files && fontFile.files[0];
         if (!file) return;
+        if (file.size > 2097152) {
+          toast('⚠ حجم ملف الخط يتجاوز 2MB — استخدم نسخة woff2 مضغوطة');
+          return;
+        }
         try {
-          const cleanName = file.name.replace(/\.[^.]+$/, '');
+          const cleanName = file.name.replace(/\.[^.]+$/, '').replace(/['"\\<>]/g, '').trim() || 'CustomFont';
           const family = 'OrbitCustom_' + Date.now();
-          const face = new FontFace(family, await file.arrayBuffer());
+          const buf = await file.arrayBuffer();
+          const face = new FontFace(family, buf);
           await face.load();
           document.fonts.add(face);
-          uiState.studioCustomFonts = (uiState.studioCustomFonts || []).concat([{ name: cleanName, family }]);
+          let persistedUrl = '';
+          let localDataUrl = '';
+          if (isCloudStaff() && Supabase.uploadStoreFont) {
+            const up = await Supabase.uploadStoreFont(file, { restaurantId: uiState.restaurantId, fileName: file.name });
+            persistedUrl = up && up.publicUrl ? up.publicUrl : '';
+          } else if (file.size <= 524288 && typeof FileReader !== 'undefined') {
+            localDataUrl = await new Promise((resolve) => {
+              const fr = new FileReader();
+              fr.onload = () => resolve(typeof fr.result === 'string' ? fr.result : '');
+              fr.onerror = () => resolve('');
+              fr.readAsDataURL(file);
+            });
+          }
+          uiState.studioCustomFonts = (uiState.studioCustomFonts || []).concat([{ name: cleanName, family, url: persistedUrl }]);
           draft.typography.fontFamily = `'${family}', 'Readex Pro', sans-serif`;
-          draft.typography.customFontName = cleanName;
+          draft.typography.customFontName = family;
+          draft.typography.customFontLabel = cleanName;
+          draft.typography.customFontUrl = persistedUrl;
+          if (!isCloudStaff() && localDataUrl) {
+            draft.typography.customFontData = localDataUrl;
+          } else {
+            delete draft.typography.customFontData;
+          }
           uiState.studioDirty = true;
-          toast(`✓ تم تحميل وتطبيق الخط "${cleanName}" في المعاينة`);
+          toast(persistedUrl
+            ? `✓ تم رفع وحفظ الخط "${cleanName}" في التخزين السحابي — اضغط حفظ ونشر`
+            : `✓ تم تحميل وتطبيق الخط "${cleanName}" في المعاينة المحلية`);
           renderAll();
         } catch (err) {
-          toast('⚠ تعذر قراءة ملف الخط — تأكد أنه woff2 أو ttf أو otf');
+          toast('⚠ ' + ((err && err.message) || 'تعذر قراءة ملف الخط — تأكد أنه woff2 أو ttf أو otf'));
         }
       });
 
@@ -5799,6 +5829,9 @@
           return;
         }
         if (isCloudStaff()) {
+          if (cfg.typography && typeof cfg.typography.customFontData === 'string' && /;base64,/i.test(cfg.typography.customFontData)) {
+            delete cfg.typography.customFontData;
+          }
           try {
             if (Supabase.updateRestaurantThemeConfig) {
               await Supabase.updateRestaurantThemeConfig(uiState.restaurantId, cfg);

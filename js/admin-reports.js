@@ -18,7 +18,8 @@
     clearActionIdempotencyKey: () => {},
     sanitizeCsvCell: (v) => {
       let s = String(v == null ? '' : v);
-      if (/^[=+@\t\r]/.test(s) || (/^-/.test(s) && !/^-\d+(\.\d+)?$/.test(s))) s = "'" + s;
+      const trimmed = s.replace(/^[\s\u0000-\u001F]+/, '');
+      if (/^[=+@]/.test(trimmed) || (/^-/.test(trimmed) && !/^-\d+(\.\d+)?$/.test(trimmed)) || /^[\t\r]/.test(s)) s = "'" + s;
       return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
     }
   };

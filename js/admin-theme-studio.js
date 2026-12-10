@@ -43,7 +43,8 @@
     fontFamily: "'Readex Pro', system-ui, sans-serif",
     headingScale: 1,
     bodySize: 14,
-    customFontName: ''
+    customFontName: '',
+    customFontUrl: ''
   };
 
   const DEFAULT_SECTIONS = {
