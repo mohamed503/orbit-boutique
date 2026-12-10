@@ -6558,7 +6558,7 @@
       const resCloudInp = document.getElementById('restoreCloudBackupInput');
       if (resCloudBtn && resCloudInp) {
         resCloudBtn.addEventListener('click', () => resCloudInp.click());
-        resCloudInp.addEventListener('change', async () => {
+        resCloudInp.addEventListener('change', () => _guard().withButtonLock(resCloudBtn, async () => {
           const f = resCloudInp.files && resCloudInp.files[0];
           if (!f) return;
           try {
@@ -6566,10 +6566,29 @@
             if (parsed.schema_version !== '8.5.0') throw new Error('إصدار مخطط النسخة غير متوافق (المتوقع 8.5.0)');
             if (/data:image\//i.test(JSON.stringify(parsed))) throw new Error('النسخة تحتوي على صور Base64 محظورة');
             if (isCloudStaff() && Supabase && typeof Supabase.restoreRestaurantCloudBackup === 'function') {
+              // F-13: explicit confirmation before overwriting live settings
+              const d = (parsed && parsed.data) || {};
+              const n = (k) => (Array.isArray(d[k]) ? d[k].length : 0);
+              const exportedAt = parsed.exported_at ? String(parsed.exported_at).slice(0, 16).replace('T', ' ') : 'غير معروف';
+              const ok = window.confirm(
+                `تأكيد استعادة النسخة الاحتياطية (${exportedAt})\n\n`
+                + 'سيتم استبدال الإعدادات الحالية بما في النسخة:\n'
+                + `• مناطق التوصيل: ${n('delivery_zones')}\n`
+                + `• المناديب: ${n('couriers')}\n`
+                + `• الموردون: ${n('suppliers')}\n`
+                + `• الكوبونات: ${n('promo_codes')}\n`
+                + '• اسم المتجر ورقم الواتساب\n\n'
+                + 'ملاحظة: المنتجات والطلبات والقيود المحاسبية لا تُستعاد من هذه النسخة.\n'
+                + 'هل تريد المتابعة؟'
+              );
+              if (!ok) {
+                toast('تم إلغاء الاستعادة — لم يتغير شيء');
+                return;
+              }
               const res = await Supabase.restoreRestaurantCloudBackup(uiState.restaurantId, parsed, parsed.sha256_checksum);
               const recOk = res && res.reconciliation && res.reconciliation.ok;
-              uiState.lastCloudBackupInfo = `✓ تمت الاستعادة الذرية بنجاح — مطابقة 0.000 د.ل: ${recOk ? 'مطابق 100%' : 'يرجى المراجعة'}`;
-              toast('✓ تمت الاستعادة الذرية والتحقق من المطابقة');
+              uiState.lastCloudBackupInfo = `✓ تمت استعادة إعدادات المتجر (المناطق والمناديب والموردين والكوبونات) — مطابقة 0.000 د.ل: ${recOk ? 'مطابق 100%' : 'يرجى المراجعة'}`;
+              toast('✓ تمت استعادة إعدادات المتجر والتحقق من المطابقة');
               await hydrateAdminFromCloud({ scope: 'all' });
               return;
             }
@@ -6581,7 +6600,7 @@
           } finally {
             resCloudInp.value = '';
           }
-        });
+        }));
       }
 
       // AUD-08: Local Zero-CDN Excel (.xlsx) Export & Dry-Run Import Wizard
