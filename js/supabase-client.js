@@ -981,7 +981,7 @@
       cashierShifts: { key: 'cashierShifts', label: 'ورديات الكاشير', fallback: [], fn: () => fetchCashierShifts(restaurantId) },
       customerWallets: { key: 'customerWallets', label: 'محافظ العملاء', fallback: [], fn: () => fetchCustomerWallets(restaurantId) },
       fixedAssets: { key: 'fixedAssets', label: 'الأصول الثابتة', fallback: [], fn: () => fetchFixedAssets(restaurantId) },
-      auditLogs: { key: 'auditLogs', label: 'سجل التدقيق', fallback: [], fn: () => select('audit_logs', { select: 'id,entity_table,entity_id,action,reason,created_at', restaurant_id: `eq.${restaurantId}`, order: 'created_at.desc', limit: '100' }, { auth: 'staff' }) },
+      auditLogs: { key: 'auditLogs', label: 'سجل التدقيق', fallback: [], fn: () => select('audit_logs', { select: 'id,actor_user_id,entity_table,entity_id,action,reason,ip_address,user_agent,session_id,created_at', restaurant_id: `eq.${restaurantId}`, order: 'created_at.desc', limit: '100' }, { auth: 'staff' }) },
       restaurant: { key: 'restaurant', label: 'بيانات المتجر', fallback: [], fn: () => select('restaurants', { select: 'id,name,slug,phone,address,currency_code,theme_config', id: `eq.${restaurantId}`, limit: '1' }, { auth: 'staff' }) },
       dailySummary: { key: 'dailySummary', label: 'ملخص اليوم', fallback: null, fn: () => fetchDailyExecutiveSummary(restaurantId, null) },
       staffMembers: { key: 'staffMembers', label: 'فريق العمل', fallback: [], fn: () => fetchStaffMembers(restaurantId) }
@@ -1626,6 +1626,49 @@
       p_restaurant_id: restaurantId,
       p_from_date: fromDate || null,
       p_to_date: toDate || null
+    }, { auth: 'staff' });
+  }
+
+  async function createDraftOrder(restaurantId, items, opts) {
+    const o = opts || {};
+    return rpc('create_draft_order', {
+      p_restaurant_id: restaurantId,
+      p_items: items || [],
+      p_customer_name: o.customerName || null,
+      p_customer_phone: o.customerPhone || null,
+      p_order_type: o.orderType || 'store_delivery',
+      p_payment_method: o.paymentMethod || 'cash',
+      p_delivery_fee: o.deliveryFee != null ? Number(o.deliveryFee) : 0,
+      p_discount_amount: o.discountAmount != null ? Number(o.discountAmount) : 0,
+      p_general_notes: o.generalNotes || ''
+    }, { auth: 'staff' });
+  }
+
+  async function deleteDraftOrder(orderId, reason) {
+    return rpc('delete_draft_order', {
+      p_order_id: orderId,
+      p_reason: reason || 'حذف مسودة طلب غير معتمدة'
+    }, { auth: 'staff' });
+  }
+
+  async function confirmDraftOrder(orderId) {
+    return rpc('confirm_draft_order', {
+      p_order_id: orderId
+    }, { auth: 'staff' });
+  }
+
+  async function creditNoteFullOrder(orderId, opts) {
+    const o = opts || {};
+    return rpc('credit_note_full_order', {
+      p_order_id: orderId,
+      p_refund_method: o.refundMethod || 'cash',
+      p_reason: o.reason || 'إشعار دائن كامل للفاتورة',
+      p_posting_date: o.postingDate || null,
+      p_idempotency_key: o.idempotencyKey || null,
+      p_restock: o.restock !== undefined ? Boolean(o.restock) : true,
+      p_item_condition: o.itemCondition || 'restockable',
+      p_refund_payment_method_id: o.refundPaymentMethodId || null,
+      p_refund_treasury_id: o.refundTreasuryId || null
     }, { auth: 'staff' });
   }
 
@@ -2720,6 +2763,10 @@
     getIncomeStatement,
     getBalanceSheet,
     getCashFlowStatement,
+    createDraftOrder,
+    deleteDraftOrder,
+    confirmDraftOrder,
+    creditNoteFullOrder,
     getReconciliationReport,
     seedDefaultTreasuriesAndPaymentMethods,
     fetchTreasuries,

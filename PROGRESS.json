@@ -1,13 +1,13 @@
 {
   "project": "orbit_boutique_women",
   "active_track": "v8.5.0-audit-remediation",
-  "current_phase": "PHASE_1_COMPLETE_STOP_GATE",
-  "next_task": "PHASE_2_AUDIT_TRAIL_DRAFTS_CREDIT_NOTE",
+  "current_phase": "v8.5.0-P2_Completed_STOP_Gate",
+  "next_task": "Phase 3 (v8.5.0-P3): 5-Minute UX Redesign — 8 Zero-Burial Tabs + 100% Mobile-First 390x844 (AUD-07)",
   "execution_mode": "single-step-with-stop-gate",
   "phase_delivery_policy": "package-full-zip-at-every-phase-end",
-  "last_tag": "v8.5.0-P1",
+  "last_tag": "v8.5.0-P2",
   "baseline_tag": "v8.0.0-accounting-erp-release",
-  "updated_at": "2026-12-10",
+  "updated_at": "2026-12-10T04:16:05Z",
   "audit_report": "AUDIT_REPORT_v4.0.0.md",
   "remediation_plan": "REMEDIATION_PLAN_v8_5_AUDIT.md",
   "sql_migration_order": [
@@ -68,7 +68,8 @@
     "supabase/migrations/053_v841_reconciliation_and_visibility_hardening.sql",
     "supabase/migrations/054_v841_store_fonts_bucket.sql",
     "supabase/migrations/055_v841_cgnat_ratelimit_and_pruning.sql",
-    "supabase/migrations/056_v85_p1_ias2_recon_and_cashflow.sql"
+    "supabase/migrations/056_v85_p1_ias2_recon_and_cashflow.sql",
+    "supabase/migrations/057_v85_p2_audit_drafts_credit_note.sql"
   ],
   "completed_tracks": {
     "v3.0.0-production-ready": {
@@ -955,13 +956,17 @@
       "verification": "PASS 100% on live PG15 (AUD-01 deposited pending order 0.000, AUD-02 price hike & drop cancel 0.000, AUD-06 IAS 7 Cash Flow 0.000 + RBAC, AUD-11 cost_price guard, all JS syntax valid, 0 contract drifts)"
     },
     "Phase2_AuditTrail_Drafts_CreditNote": {
-      "status": "pending",
-      "planned_migration": "supabase/migrations/057_v85_p2_audit_drafts_credit_note.sql",
+      "status": "completed",
+      "branch": "feat/v8.5-p2-audit-drafts-credit-note",
+      "tag": "v8.5.0-P2",
+      "migration": "supabase/migrations/057_v85_p2_audit_drafts_credit_note.sql",
       "items": [
         "AUD-04",
         "AUD-05",
         "AUD-10"
-      ]
+      ],
+      "test_suite": "tests/test_v85_p2_audit_drafts_credit_note.sh",
+      "verification": "PASS 100% on live PG15 (57 migrations + 057 idempotency, AUD-04 7/7 tables + user_agent/session_id + append-only, AUD-05 draft lifecycle + 0.000 recon with open draft + gapless sequence #1 + numbered-order DELETE guard, AUD-10 credit_note_full_order 2 items 580.000 LYD + RBAC + 0.000 recon, all JS syntax valid, 0 contract drifts)"
     },
     "Phase3_5MinUX_8Tabs_Mobile100": {
       "status": "pending",
@@ -978,5 +983,6 @@
         "AUD-09"
       ]
     }
-  }
+  },
+  "version": "8.5.0-P2"
 }
