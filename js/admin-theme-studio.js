@@ -649,7 +649,7 @@
               </div>
               <div>
                 <label class="field-label" for="aiPosterSubjectInp">القطعة المحورية في البوستر</label>
-                <input id="aiPosterSubjectInp" class="inp" type="text" value="${esc(opts.posterSubject || 'عباية حرير شامبين فاخرة بانسيابية معمارية')}" />
+                <input id="aiPosterSubjectInp" class="inp" type="text" value="${esc(opts.posterSubject || (c.presetKey === 'men' ? 'بدلة رجالية كلاسيكية مفصّلة بقماش صوف فاخر' : (c.presetKey === 'electronics' ? 'جهاز ذكي بتصميم معدني عصري وإضاءة استوديو' : (c.presetKey === 'women' ? 'عباية حرير شامبين فاخرة بانسيابية معمارية' : 'المنتج الرئيسي للعلامة بتكوين استوديو احترافي'))))}" />
               </div>
             </div>
             <button type="button" id="aiPosterGenBtn" class="btn-ghost btn-sm" style="margin-bottom:10px">تحديث البرومبتات حسب ألوان المتجر الحالية</button>

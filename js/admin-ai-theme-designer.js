@@ -55,7 +55,14 @@
     const brand = String(o.brandName || 'ORBIT BOUTIQUE').trim().slice(0, 60);
     const mode = o.heroMode || 'runway';
     const archetype = o.archetype || 'editorial_photo';
-    const subject = String(o.focalSubject || 'عباية حرير شامبين فاخرة بانسيابية معمارية').trim().slice(0, 140);
+    const defaultSubjects = {
+      women: 'عباية حرير شامبين فاخرة بانسيابية معمارية',
+      men: 'بدلة رجالية كلاسيكية مفصّلة بقماش صوف فاخر',
+      electronics: 'جهاز ذكي بتصميم معدني عصري وإضاءة استوديو',
+      default: 'المنتج الرئيسي للعلامة بتكوين استوديو احترافي'
+    };
+    const fallbackSubject = defaultSubjects[o.presetKey] || defaultSubjects.default;
+    const subject = String(o.focalSubject || fallbackSubject).trim().slice(0, 140);
     const c = o.colors || {};
     const heroBg = isHex6(c.heroBg) ? c.heroBg : '#1B1613';
     const accent = isHex6(c.accent) ? c.accent : '#C7A77E';

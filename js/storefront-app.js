@@ -1707,13 +1707,26 @@
   function setNetBanner(msg, showRetry) {
     const el = document.getElementById('netBanner');
     if (!el) return;
-    if (!msg) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+    if (!msg) {
+      el.classList.add('hidden');
+      el.innerHTML = '';
+      if (document.body) document.body.classList.remove('has-net-banner');
+      document.documentElement.style.removeProperty('--net-banner-h');
+      return;
+    }
     el.innerHTML = '<span>' + escapeHtml(msg) + '</span>' +
       '<div class="net-banner-actions">' +
         (showRetry ? '<button type="button" id="netRetryBtn">إعادة المحاولة</button>' : '') +
         '<button type="button" id="netDismissBtn" aria-label="إغلاق التنبيه">×</button>' +
       '</div>';
     el.classList.remove('hidden');
+    if (document.body) document.body.classList.add('has-net-banner');
+    const syncBannerOffset = () => {
+      const h = el.offsetHeight || 60;
+      document.documentElement.style.setProperty('--net-banner-h', h + 'px');
+    };
+    syncBannerOffset();
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(syncBannerOffset);
     const rb = document.getElementById('netRetryBtn');
     if (rb) rb.addEventListener('click', () => window.location.reload());
     const db = document.getElementById('netDismissBtn');
@@ -1733,7 +1746,7 @@
 
   document.addEventListener('DOMContentLoaded', async () => {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      setNetBanner('أنتِ غير متصلة بالإنترنت حالياً — يتم عرض التشكيلة المحفوظة.', false);
+      setNetBanner('لا يوجد اتصال بالإنترنت حالياً — يتم عرض التشكيلة المحفوظة مؤقتاً.', false);
     }
     const isCloudConfigured = Boolean(window.OrbitSupabaseClient && typeof window.OrbitSupabaseClient.isConfigured === 'function' && window.OrbitSupabaseClient.isConfigured());
     if (!isCloudConfigured && window.OrbitLocalPreviewLoader && typeof window.OrbitLocalPreviewLoader.ensureLoaded === 'function') {
