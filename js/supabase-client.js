@@ -1621,6 +1621,14 @@
     }, { auth: 'staff' });
   }
 
+  async function getCashFlowStatement(restaurantId, fromDate, toDate) {
+    return rpc('get_cash_flow_statement', {
+      p_restaurant_id: restaurantId,
+      p_from_date: fromDate || null,
+      p_to_date: toDate || null
+    }, { auth: 'staff' });
+  }
+
   async function getReconciliationReport(restaurantId, asOfDate) {
     return rpc('get_reconciliation_report', {
       p_restaurant_id: restaurantId,
@@ -2711,6 +2719,7 @@
     getGeneralLedger,
     getIncomeStatement,
     getBalanceSheet,
+    getCashFlowStatement,
     getReconciliationReport,
     seedDefaultTreasuriesAndPaymentMethods,
     fetchTreasuries,

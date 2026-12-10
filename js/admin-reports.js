@@ -169,6 +169,18 @@
       rows.push(['خسائر استبعاد الأصول (5295)', num3(-Math.abs(pl.loss_on_disposal || 0))]);
       rows.push(['مصاريف تشغيلية عامة (5290)', num3(-Math.abs(Number(pl.opex_general || 0) + Number(pl.other_expenses || 0)))]);
       rows.push(['صافي الربح / الخسارة', num3(pl.net_profit)]);
+    } else if (repState.sub === 'cash_flow' && repState.cashFlow) {
+      const cf = repState.cashFlow;
+      rows.push(['البند', 'المبلغ (د.ل)']);
+      rows.push(['الرصيد النقدي الافتتاحي', num3(cf.opening_cash_balance)]);
+      (cf.operating_lines || []).forEach((l) => rows.push(['تشغيلي: ' + l.label_ar, num3(l.amount)]));
+      rows.push(['صافي التدفقات التشغيلية', num3(cf.operating_cash_flow)]);
+      (cf.investing_lines || []).forEach((l) => rows.push(['استثماري: ' + l.label_ar, num3(l.amount)]));
+      rows.push(['صافي التدفقات الاستثمارية', num3(cf.investing_cash_flow)]);
+      (cf.financing_lines || []).forEach((l) => rows.push(['تمويلي: ' + l.label_ar, num3(l.amount)]));
+      rows.push(['صافي التدفقات التمويلية', num3(cf.financing_cash_flow)]);
+      rows.push(['صافي التغير في النقد', num3(cf.net_change_in_cash)]);
+      rows.push(['الرصيد النقدي الختامي', num3(cf.closing_cash_balance)]);
     } else if (repState.sub === 'balance_sheet' && repState.balanceSheet) {
       const bs = repState.balanceSheet;
       rows.push(['القسم', 'الرمز', 'الحساب', 'الرصيد (د.ل)']);
@@ -224,6 +236,7 @@
         generalLedger: null,
         incomeStatement: null,
         balanceSheet: null,
+        cashFlow: null,
         reconciliation: null,
         journalEntries: [],
         journalOffset: 0,
@@ -732,6 +745,7 @@
       { id: 'general_ledger', label: 'الأستاذ العام' },
       { id: 'income_statement', label: 'قائمة الدخل (P&L)' },
       { id: 'balance_sheet', label: 'الميزانية العمومية' },
+      { id: 'cash_flow', label: 'التدفقات النقدية (IAS 7)' },
       { id: 'reconciliation', label: 'المطابقة الصفرية (12 محوراً)' },
       { id: 'ar_aging', label: 'أعمار ذمم العملاء (AR)' },
       { id: 'journal_register', label: 'دفتر اليومية والعكس' },
@@ -739,7 +753,7 @@
       { id: 'owner_equity', label: 'مسحوبات ورأس المال' }
     ];
 
-    const needsRange = repState.sub === 'trial_balance' || repState.sub === 'general_ledger' || repState.sub === 'income_statement';
+    const needsRange = repState.sub === 'trial_balance' || repState.sub === 'general_ledger' || repState.sub === 'income_statement' || repState.sub === 'cash_flow';
     const needsAccount = repState.sub === 'general_ledger';
 
     return `
@@ -1031,6 +1045,53 @@
               </tbody>
             </table>
           </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderCashFlowStatement(cf) {
+    if (!cf || cf.ok === false) {
+      return '<div class="card"><div class="empty-msg">اضغط «تحديث التقرير» لتحميل قائمة التدفقات النقدية (IAS 7) من الأستاذ العام.</div></div>';
+    }
+    const sectionRows = (title, lines, total) => {
+      const items = Array.isArray(lines) && lines.length
+        ? lines.map((l) => `<tr><td>${esc(l.label_ar || l.entry_type)}</td><td class="mono">${num3(l.amount)}</td></tr>`).join('')
+        : '<tr><td colspan="2" style="color:var(--muted);">لا توجد حركات نقدية في هذا القسم خلال الفترة</td></tr>';
+      return `
+        <tr><td colspan="2" style="background:var(--surface-2); font-weight:700;">${esc(title)}</td></tr>
+        ${items}
+        <tr style="font-weight:700; border-top:1px solid var(--border);"><td>صافي ${esc(title)}</td><td class="mono">${num3(total)}</td></tr>
+      `;
+    };
+    const isOk = cf.is_reconciled !== false && Number(cf.reconciliation_variance || 0) === 0;
+    return `
+      <div class="card stack">
+        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+          <div>
+            <strong>قائمة التدفقات النقدية (IAS 7 — الطريقة المباشرة)</strong>
+            <div style="font-size:12px; color:var(--muted);">الفترة: ${esc(cf.from_date || '')} إلى ${esc(cf.to_date || '')}</div>
+          </div>
+          <span class="pill ${isOk ? 'pill-ok' : 'pill-danger'}">${isOk ? 'مطابق صفرياً 0.000 د.ل' : 'فارق: ' + num3(cf.reconciliation_variance)}</span>
+        </div>
+        <div class="grid-4" style="gap:10px;">
+          <div class="kpi"><span class="kpi-label">رصيد النقد الافتتاحي</span><strong class="mono">${num3(cf.opening_cash_balance)} د.ل</strong></div>
+          <div class="kpi"><span class="kpi-label">التدفق التشغيلي</span><strong class="mono">${num3(cf.operating_cash_flow)} د.ل</strong></div>
+          <div class="kpi"><span class="kpi-label">صافي التغير النقدي</span><strong class="mono">${num3(cf.net_change_in_cash)} د.ل</strong></div>
+          <div class="kpi"><span class="kpi-label">رصيد النقد الختامي</span><strong class="mono">${num3(cf.closing_cash_balance)} د.ل</strong></div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>البند النقدي</th><th>المبلغ (د.ل)</th></tr></thead>
+            <tbody>
+              <tr style="font-weight:700;"><td>الرصيد النقدي والبنكي في بداية الفترة</td><td class="mono">${num3(cf.opening_cash_balance)}</td></tr>
+              ${sectionRows('التدفقات النقدية من الأنشطة التشغيلية', cf.operating_lines, cf.operating_cash_flow)}
+              ${sectionRows('التدفقات النقدية من الأنشطة الاستثمارية', cf.investing_lines, cf.investing_cash_flow)}
+              ${sectionRows('التدفقات النقدية من الأنشطة التمويلية', cf.financing_lines, cf.financing_cash_flow)}
+              <tr style="font-weight:800; background:var(--surface-2);"><td>صافي التغير في النقد وما يعادله</td><td class="mono">${num3(cf.net_change_in_cash)}</td></tr>
+              <tr style="font-weight:800; border-top:2px solid var(--border);"><td>الرصيد النقدي والبنكي في نهاية الفترة</td><td class="mono">${num3(cf.closing_cash_balance)}</td></tr>
+            </tbody>
+          </table>
         </div>
       </div>
     `;
@@ -1522,6 +1583,7 @@
     else if (repState.sub === 'general_ledger') body = renderGeneralLedger(repState.generalLedger);
     else if (repState.sub === 'income_statement') body = renderIncomeStatement(repState.incomeStatement);
     else if (repState.sub === 'balance_sheet') body = renderBalanceSheet(repState.balanceSheet);
+    else if (repState.sub === 'cash_flow') body = renderCashFlowStatement(repState.cashFlow);
     else if (repState.sub === 'reconciliation') body = renderReconciliation(repState.reconciliation, repState);
     else if (repState.sub === 'ar_aging') body = renderArAging(repState.arAging, storeState);
     else if (repState.sub === 'journal_register') {
@@ -1583,6 +1645,8 @@
         repState.incomeStatement = await Supabase.getIncomeStatement(restId, fromD, toD);
       } else if (repState.sub === 'balance_sheet') {
         repState.balanceSheet = await Supabase.getBalanceSheet(restId, asOfD);
+      } else if (repState.sub === 'cash_flow') {
+        repState.cashFlow = await Supabase.getCashFlowStatement(restId, fromD, toD);
       } else if (repState.sub === 'reconciliation') {
         repState.reconciliation = await Supabase.getReconciliationReport(restId, asOfD);
       } else if (repState.sub === 'ar_aging') {
