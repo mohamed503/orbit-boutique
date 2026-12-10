@@ -386,8 +386,13 @@ BEGIN
 
   -- 7) Verify zero accounting drift (12/12 exact 0.000)
   PERFORM set_config('request.jwt.claim.sub', v_owner_id::text, true);
-  -- Restore variant stock to 4 so inventory matches opening balance 440.000 (since unposted pending orders don't touch GL 1200 yet)
-  UPDATE public.product_variants SET stock_qty = 4 WHERE id = v_var_id;
+  -- No manual stock reset here: v_ord3 deducted 2 from stock (4 -> 2), and since v8.5.0 AUD-01 the
+  -- IAS 2 subledger adds back unposted order lines (2 x 110.000), so 2 on hand + 2 pending = 440.000 = GL 1200.
+  -- Forcing stock back to 4 would invent 2 units (660.000 vs 440.000).
+  IF (SELECT stock_qty FROM public.product_variants WHERE id = v_var_id) <> 2 THEN
+    RAISE EXCEPTION 'FAIL: expected stock 2 after v_ord3 (4 - 2), got %',
+      (SELECT stock_qty FROM public.product_variants WHERE id = v_var_id);
+  END IF;
   v_audit := public.run_exact_reconciliation_audit(v_rest_id, (now() AT TIME ZONE 'Africa/Tripoli')::date);
   IF COALESCE((v_audit->>'passed')::boolean, false) IS NOT TRUE THEN
     RAISE EXCEPTION 'ACCOUNTING DRIFT FAIL: 12-axis audit not 0.000: %', v_audit;
