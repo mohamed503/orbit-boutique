@@ -3124,7 +3124,8 @@
       ['colors', 'الألوان'],
       ['fonts', 'الخطوط'],
       ['labels', 'المسمّيات'],
-      ['sections', 'الأقسام والجوال']
+      ['sections', 'الأقسام والجوال'],
+      ['ai', 'المصمم الذكي (AI)']
     ];
     return `
       <div class="st-studio-shell">
@@ -3147,7 +3148,7 @@
               ${tabs.map(([k, lbl]) => `<button type="button" class="st-studio-tab ${panel === k ? 'active' : ''}" data-st-panel="${k}">${lbl}</button>`).join('')}
             </div>
             <div id="studioPanelMount">
-              ${Studio ? Studio.renderStudioPanel(panel, draft, { palettes: LUXURY_PALETTES, customFonts: uiState.studioCustomFonts || [] }) : ''}
+              ${Studio ? Studio.renderStudioPanel(panel, draft, { palettes: LUXURY_PALETTES, customFonts: uiState.studioCustomFonts || [], aiBrief: uiState.aiThemeBrief || '', aiProposal: uiState.aiThemeProposal || null, posterArchetype: uiState.aiPosterArchetype || 'editorial_photo', posterSubject: uiState.aiPosterSubject || '', posterPrompts: uiState.aiPosterPrompts || null }) : ''}
             </div>
           </div>
 
@@ -5573,6 +5574,72 @@
           renderAll();
         });
       });
+
+      const aiRunBtn = document.getElementById('aiThemeRunBtn');
+      if (aiRunBtn && window.OrbitAiStoreDesigner) {
+        aiRunBtn.addEventListener('click', () => {
+          const brief = (document.getElementById('aiThemeBriefInp')?.value || '').trim();
+          uiState.aiThemeBrief = brief;
+          const proposal = window.OrbitAiStoreDesigner.proposeThemeFromBrief(brief, draft);
+          uiState.aiThemeProposal = proposal;
+          uiState.aiPosterPrompts = proposal.prompts;
+          toast('✓ تم توليد مقترح التصميم وفحص تباين WCAG AA');
+          renderAll();
+        });
+      }
+
+      const aiApplyBtn = document.getElementById('aiThemeApplyBtn');
+      if (aiApplyBtn) {
+        aiApplyBtn.addEventListener('click', () => {
+          const prop = uiState.aiThemeProposal;
+          if (!prop) return;
+          draft.heroStyle = prop.heroStyle || draft.heroStyle;
+          draft.colors = Object.assign({}, draft.colors || {}, prop.colors || {});
+          draft.labels = Object.assign({}, draft.labels || {}, prop.labels || {});
+          draft.storeName = draft.labels.brandName || draft.storeName;
+          draft.ctaText = draft.labels.heroCta || draft.ctaText;
+          if (draft.sections && prop.posterMotion) draft.sections.posterMotion = prop.posterMotion;
+          uiState.studioDirty = true;
+          toast('✓ تم تطبيق مقترح الذكاء الاصطناعي على المعاينة — اضغط حفظ للنشر');
+          renderAll();
+        });
+      }
+
+      const aiPosterGenBtn = document.getElementById('aiPosterGenBtn');
+      if (aiPosterGenBtn && window.OrbitAiStoreDesigner) {
+        aiPosterGenBtn.addEventListener('click', () => {
+          const arch = document.getElementById('aiPosterArchetypeSel')?.value || 'editorial_photo';
+          const subj = (document.getElementById('aiPosterSubjectInp')?.value || '').trim();
+          uiState.aiPosterArchetype = arch;
+          uiState.aiPosterSubject = subj;
+          uiState.aiPosterPrompts = window.OrbitAiStoreDesigner.buildPosterPrompts({
+            brandName: (draft.labels && draft.labels.brandName) || draft.storeName,
+            heroMode: draft.heroStyle || 'runway',
+            archetype: arch,
+            focalSubject: subj,
+            colors: draft.colors || {}
+          });
+          toast('✓ تم تحديث برومبتات البوستر وموشن 21st.dev');
+          renderAll();
+        });
+      }
+
+      const copyTextSafe = (elId, label) => {
+        const el = document.getElementById(elId);
+        if (!el) return;
+        const txt = el.value || '';
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(() => toast(`✓ تم نسخ ${label}`)).catch(() => {
+            el.select(); document.execCommand('copy'); toast(`✓ تم نسخ ${label}`);
+          });
+        } else {
+          el.select(); document.execCommand('copy'); toast(`✓ تم نسخ ${label}`);
+        }
+      };
+      const cpVis = document.getElementById('copyVisualPromptBtn');
+      if (cpVis) cpVis.addEventListener('click', () => copyTextSafe('aiVisualPromptOut', 'برومبت الصورة السينمائية'));
+      const cpMot = document.getElementById('copyMotionPromptBtn');
+      if (cpMot) cpMot.addEventListener('click', () => copyTextSafe('aiMotionPromptOut', 'برومبت موشن 21st.dev'));
 
       document.querySelectorAll('[data-st-preset]').forEach((b) => {
         b.addEventListener('click', () => {

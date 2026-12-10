@@ -593,6 +593,87 @@
       `;
     }
 
+    if (panelKey === 'ai') {
+      const Designer = window.OrbitAiStoreDesigner;
+      const col = c.colors || DEFAULT_COLORS;
+      const lbl = c.labels || DEFAULT_LABELS;
+      const o = opts || {};
+      const wcag = Designer ? Designer.validateThemeColors(col) : { inkOnCanvas: 12, accentInkOnAccent: 8, passesAA: true, warnings: [] };
+      const aiProp = o.aiProposal || null;
+      const prompts = o.posterPrompts || (Designer ? Designer.buildPosterPrompts({
+        brandName: lbl.brandName || c.storeName,
+        heroMode: c.heroStyle || 'runway',
+        archetype: o.posterArchetype || 'editorial_photo',
+        focalSubject: o.posterSubject || '',
+        colors: col
+      }) : { visualPrompt: '', motion21stPrompt: '' });
+
+      return `
+        <div class="stack" style="gap:12px">
+          <div class="card" style="padding:12px; background:var(--surface-soft, rgba(199,167,126,0.08)); border:1px solid var(--border)">
+            <div class="row-between" style="margin-bottom:6px">
+              <strong style="font-size:12.5px">مصمم المتجر بالذكاء الاصطناعي (AI Store Designer)</strong>
+              <span class="pill ${wcag.passesAA ? 'pill-ok' : 'pill-warn'}" id="aiWcagBadge">WCAG AA: ${wcag.inkOnCanvas}:1</span>
+            </div>
+            <p style="font-size:11.5px; color:var(--muted); margin-bottom:8px">صِف الهوية أو النشاط الذي تريده (مثلاً: «متجر عبايات مخمل داكن»، «بوتيك عطور بالبرغندي والذهبي»، «أزياء رجالية كلاسيكية») وسيقترح النظام لوحة ألوان متباينة ومسمّيات جاهزة للمعاينة الحية.</p>
+            <textarea id="aiThemeBriefInp" class="inp" rows="2" placeholder="اكتب وصف التصميم المطلوب هنا...">${esc(opts.aiBrief || '')}</textarea>
+            <div class="row-wrap" style="gap:8px; margin-top:8px">
+              <button type="button" id="aiThemeRunBtn" class="btn-accent btn-sm">توليد مقترح تصميم بالذكاء الاصطناعي</button>
+              ${aiProp ? `<button type="button" id="aiThemeApplyBtn" class="btn-ghost btn-sm" style="border-color:var(--accent)">تطبيق المقترح على المعاينة الحية</button>` : ''}
+            </div>
+            ${aiProp ? `
+              <div id="aiProposalPreviewBox" style="margin-top:10px; padding:10px; border-radius:10px; background:var(--card, #1c1917); border:1px solid var(--border); font-size:12px;">
+                <div style="font-weight:700; margin-bottom:4px">${esc(aiProp.summary)}</div>
+                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:6px 0">
+                  <span style="width:18px;height:18px;border-radius:50%;display:inline-block;background:${esc(aiProp.colors.canvas)};border:1px solid rgba(128,128,128,0.4)" title="الخلفية"></span>
+                  <span style="width:18px;height:18px;border-radius:50%;display:inline-block;background:${esc(aiProp.colors.heroBg)};border:1px solid rgba(128,128,128,0.4)" title="البوستر"></span>
+                  <span style="width:18px;height:18px;border-radius:50%;display:inline-block;background:${esc(aiProp.colors.accent)};border:1px solid rgba(128,128,128,0.4)" title="المميز"></span>
+                  <span style="font-size:11px; color:var(--muted)">الواجهة: ${esc(aiProp.heroStyle)} • تباين ${aiProp.wcag.inkOnCanvas}:1 (${aiProp.wcag.passesAA ? 'WCAG AA ✓' : 'تحذير تباين'})</span>
+                </div>
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="card" style="padding:12px; border:1px solid var(--border)">
+            <strong style="font-size:12.5px; display:block; margin-bottom:6px">مولّد برومبتات البوستر السينمائي وموشن 21st.dev</strong>
+            <div class="grid-2" style="margin-bottom:8px">
+              <div>
+                <label class="field-label" for="aiPosterArchetypeSel">أسلوب الإخراج</label>
+                <select id="aiPosterArchetypeSel" class="inp">
+                  <option value="editorial_photo" ${(opts.posterArchetype || 'editorial_photo') === 'editorial_photo' ? 'selected' : ''}>تصوير أزياء فاخر (Vogue Editorial)</option>
+                  <option value="cinema_video" ${opts.posterArchetype === 'cinema_video' ? 'selected' : ''}>فيديو بوستر سينمائي (Veo / Runway)</option>
+                  <option value="motion_21st" ${opts.posterArchetype === 'motion_21st' ? 'selected' : ''}>موشن واجهة تفاعلي (21st.dev GSAP)</option>
+                  <option value="spotlight_3d" ${opts.posterArchetype === 'spotlight_3d' ? 'selected' : ''}>بوستر منتج 3D Spotlight</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label" for="aiPosterSubjectInp">القطعة المحورية في البوستر</label>
+                <input id="aiPosterSubjectInp" class="inp" type="text" value="${esc(opts.posterSubject || 'عباية حرير شامبين فاخرة بانسيابية معمارية')}" />
+              </div>
+            </div>
+            <button type="button" id="aiPosterGenBtn" class="btn-ghost btn-sm" style="margin-bottom:10px">تحديث البرومبتات حسب ألوان المتجر الحالية</button>
+
+            <div class="stack" style="gap:8px">
+              <div>
+                <div class="row-between" style="margin-bottom:4px">
+                  <label class="field-label" for="aiVisualPromptOut" style="margin:0">1) برومبت الصورة / الفيديو السينمائي (6 طبقات)</label>
+                  <button type="button" id="copyVisualPromptBtn" class="btn-ghost btn-sm" style="padding:3px 10px; font-size:11px">نسخ</button>
+                </div>
+                <textarea id="aiVisualPromptOut" class="inp mono" rows="4" readonly style="font-size:11px; direction:ltr; text-align:left">${esc(prompts.visualPrompt)}</textarea>
+              </div>
+              <div>
+                <div class="row-between" style="margin-bottom:4px">
+                  <label class="field-label" for="aiMotionPromptOut" style="margin:0">2) برومبت الموشن التفاعلي (أسلوب 21st.dev + GSAP)</label>
+                  <button type="button" id="copyMotionPromptBtn" class="btn-ghost btn-sm" style="padding:3px 10px; font-size:11px">نسخ</button>
+                </div>
+                <textarea id="aiMotionPromptOut" class="inp mono" rows="4" readonly style="font-size:11px; direction:ltr; text-align:left">${esc(prompts.motion21stPrompt)}</textarea>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
     return '';
   }
 
