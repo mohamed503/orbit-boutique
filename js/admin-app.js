@@ -57,19 +57,14 @@
   }
 
   const NAV_ITEMS = [
-    { id: 'overview', label: 'الملخص والأرباح', icon: 'bar-chart-3', desc: 'صافي المبيعات، التكلفة، المصاريف، وإغلاق اليوم (Z-Report)' },
-    { id: 'orders', label: 'الطلبات والطباعة', icon: 'shopping-bag', desc: 'متابعة الطلبات، إسناد المندوب، تأكيد واتساب، وفاتورة 80mm' },
-    { id: 'catalog', label: 'الكتالوج والمنتجات', icon: 'package', desc: 'إدارة منتجات متعددة، الخصائص والخيارات، كود الصنف والباركود التلقائي، والاستثناءات' },
-    { id: 'purchases', label: 'المشتريات والموردون', icon: 'truck', desc: 'فواتير الشراء، رسملة الشحن والمتوسط المتحرك (IAS 2)، سداد الموردين، وبضاعة أول المدة' },
-    { id: 'inventory', label: 'المخزون والجرد', icon: 'clipboard-list', desc: 'كرت الصنف وحركة المخزون بالتكلفة المتوسطة، والجرد الفعلي وتسويات العجز والفائض' },
-    { id: 'reports', label: 'التقارير المالية', icon: 'file-spreadsheet', desc: 'ميزان المراجعة، الأستاذ العام، قائمة الدخل (P&L)، الميزانية العمومية، والمطابقة الصفرية (12 محوراً) وأعمار الذمم' },
-    { id: 'treasuries', label: 'الخزائن والأصول', icon: 'landmark', desc: 'إدارة الخزائن وطرق الدفع الديناميكية، التحويلات، تسوية المقاصة (1129)، الأصول الثابتة (IAS 16)، والمصاريف المستحقة (2130)' },
-    { id: 'shipping', label: 'الشحن وعهدة المناديب', icon: 'truck', desc: 'مناطق التوصيل، المناديب، وتصفية عهدة الدفع عند الاستلام' },
-    { id: 'returns', label: 'المرتجعات والاستبدال', icon: 'rotate-ccw', desc: 'مرتجع جزئي أو استبدال مقاس مع إعادة المخزون وسجل التدقيق' },
-    { id: 'campaigns', label: 'الكوبونات والعروض', icon: 'ticket-percent', desc: 'أكواد خصم بنسبة أو مبلغ ثابت أو توصيل مجاني' },
-    { id: 'recovery', label: 'السلات والانتظار', icon: 'shopping-cart', desc: 'استرجاع السلات المتروكة (1h/24h) وقائمة انتظار المقاسات والألوان' },
-    { id: 'appearance', label: 'مظهر الواجهة', icon: 'sparkles', desc: 'تعديل النمط السينمائي (Runway / Arch / Dive) وعناوين الواجهة' },
-    { id: 'system', label: 'الربط السحابي والأمان', icon: 'cloud-cog', desc: 'إعدادات Supabase، واتساب، سجل التدقيق، والنسخ الاحتياطي' }
+    { id: 'overview', label: 'الرئيسية', icon: 'layout-dashboard', desc: 'ملخص اليوم، مؤشرات الأرباح الفورية، اختصارات سريعة، وتقرير إغلاق اليوم (Z-Report)' },
+    { id: 'orders', label: 'الطلبات والتوصيل والمرتجعات', icon: 'shopping-bag', desc: 'الطلبات والمسودات (Draft)، POS، التوصيل وعهدة المناديب، والمرتجعات وإشعار الدائن الكامل' },
+    { id: 'catalog', label: 'المنتجات والمخزون', icon: 'package', desc: 'الكتالوج والمتغيرات (الألوان والمقاسات والباركود)، كرت الصنف، والجرد الفعلي' },
+    { id: 'purchases', label: 'المشتريات والموردون', icon: 'truck', desc: 'فواتير الشراء، الموردون، رسملة الشحن والجمرك (IAS 2)، السلف، وبضاعة أول المدة' },
+    { id: 'marketing', label: 'التسويق والربط الاجتماعي', icon: 'megaphone', desc: 'ربط فيسبوك / Meta CAPI وكتالوج فيسبوك، واتساب لاسترداد السلات وتأكيد الطلبات، والحملات والكوبونات' },
+    { id: 'appearance', label: 'استوديو المتجر', icon: 'palette', desc: 'White-Label Theme Studio، المعاينة الحية، الخطوط والألوان، ومصمم المتجر بالذكاء الاصطناعي (AI)' },
+    { id: 'reports', label: 'المالية والتقارير', icon: 'landmark', desc: 'وضع التاجر المبسط / وضع المحاسب (دفاتر IFRS، التدفقات النقدية IAS 7، الخزائن، والأصول الثابتة)' },
+    { id: 'system', label: 'الإعدادات والتكاملات والذكاء', icon: 'settings', desc: 'إعدادات المتجر والواتساب، الموظفون، المساعد الذكي AI Copilot، بوت تليجرام الخادمي، وسجل التدقيق' }
   ];
 
   const DELIVERY_FEE_MODE_LABELS = {
@@ -135,6 +130,7 @@
 
   const STATUS_FLOW = ['pending', 'confirmed', 'preparing', 'shipped', 'delivered'];
   const STATUS_META = {
+    draft: { text: 'مسودة', cls: 'pill-muted' },
     pending: { text: 'جديد', cls: 'pill-warn' },
     accepted: { text: 'مؤكّد', cls: 'pill-accent' },
     confirmed: { text: 'مؤكّد', cls: 'pill-accent' },
@@ -294,8 +290,23 @@
       storeState.cloud = Object.assign({}, storeState.cloud || {}, sbCfg);
     }
   }
+  let savedFinanceMode = 'simple';
+  let savedOnboardingDismissed = false;
+  try {
+    const fm = localStorage.getItem('orbit_finance_mode_v1');
+    if (fm === 'accountant' || fm === 'simple') savedFinanceMode = fm;
+    savedOnboardingDismissed = localStorage.getItem('orbit_onboarding_dismissed_v1') === '1';
+  } catch (_) {}
+
   let uiState = {
     tab: 'overview',
+    activeSubView: 'overview',
+    ordersSubTab: 'orders',
+    catalogSubTab: 'catalog',
+    marketingSubTab: 'campaigns',
+    financeMode: savedFinanceMode,
+    financeSubTab: 'reports',
+    onboardingDismissed: savedOnboardingDismissed,
     catalogSub: 'matrix',
     purchasesSub: 'invoices',
     inventorySub: 'stockcard',
@@ -310,6 +321,17 @@
     restaurantId: '',
     editingCouponId: null
   };
+
+  function getActiveSubView() {
+    if (uiState.tab === 'orders') return uiState.ordersSubTab || 'orders';
+    if (uiState.tab === 'catalog') return uiState.catalogSubTab || 'catalog';
+    if (uiState.tab === 'marketing') return uiState.marketingSubTab || 'campaigns';
+    if (uiState.tab === 'reports') {
+      if (uiState.financeMode === 'simple') return 'finance_simple';
+      return uiState.financeSubTab || 'reports';
+    }
+    return uiState.tab || 'overview';
+  }
 
   function invalidateStorefrontCacheSafe() {
     if (Supabase && typeof Supabase.invalidateStorefrontCache === 'function') {
@@ -725,11 +747,33 @@
     return promise;
   }
 
-  function switchAdminTab(nextTab) {
+  function switchAdminTab(nextTab, subTab) {
     if (!nextTab) return;
-    uiState.tab = nextTab;
+    let target = String(nextTab);
+    let hydrateKey = target;
+    if (target === 'shipping') {
+      target = 'orders'; uiState.ordersSubTab = 'shipping'; hydrateKey = 'shipping';
+    } else if (target === 'returns') {
+      target = 'orders'; uiState.ordersSubTab = 'returns'; hydrateKey = 'returns';
+    } else if (target === 'inventory') {
+      target = 'catalog'; uiState.catalogSubTab = 'inventory'; hydrateKey = 'inventory';
+    } else if (target === 'campaigns') {
+      target = 'marketing'; uiState.marketingSubTab = 'campaigns'; hydrateKey = 'campaigns';
+    } else if (target === 'recovery') {
+      target = 'marketing'; uiState.marketingSubTab = 'recovery'; hydrateKey = 'recovery';
+    } else if (target === 'treasuries') {
+      target = 'reports'; uiState.financeMode = 'accountant'; uiState.financeSubTab = 'treasuries'; hydrateKey = 'treasuries';
+    } else if (target === 'finance') {
+      target = 'reports'; hydrateKey = 'reports';
+    } else if (subTab) {
+      if (target === 'orders') { uiState.ordersSubTab = subTab; hydrateKey = subTab; }
+      else if (target === 'catalog') { uiState.catalogSubTab = subTab; hydrateKey = subTab; }
+      else if (target === 'marketing') { uiState.marketingSubTab = subTab; hydrateKey = subTab; }
+      else if (target === 'reports') { uiState.financeSubTab = subTab; hydrateKey = subTab; }
+    }
+    uiState.tab = target;
     renderAll();
-    ensureTabHydrated(nextTab);
+    ensureTabHydrated(hydrateKey);
   }
   const syncCloudOrdersIfConnected = hydrateAdminFromCloud;
 
@@ -1269,7 +1313,7 @@
       toast('⚠ ' + (err && err.message ? err.message : 'تعذر تحميل بيانات السلات وقائمة الانتظار'));
     } finally {
       uiState.recoveryLoading = false;
-      if (uiState.tab === 'recovery') renderAll();
+      if (getActiveSubView() === 'recovery') renderAll();
     }
   }
 
@@ -1605,7 +1649,58 @@
   function renderOverview() {
     const fin = computeFinance();
     const lowStock = (storeState.variants || []).filter((v) => v.is_active !== false && v.stock_qty <= 5);
+    const hasProducts = (storeState.products || []).length > 0;
+    const hasOrders = (storeState.orders || []).length > 0;
+    const hasWa = Boolean(storeState.cloud && String(storeState.cloud.whatsapp || '').trim());
+    const hasMeta = Boolean(storeState.metaCapi && String(storeState.metaCapi.pixel_id || '').trim());
+    const doneSteps = [hasWa, hasProducts, hasMeta, hasOrders].filter(Boolean).length;
+    const onboardingHtml = !uiState.onboardingDismissed ? `
+      <div class="card stack onboarding-card" id="onboardingChecklistCard">
+        <div class="row-between">
+          <div>
+            <strong>الخطوات الأولى لتشغيل متجرك (${doneSteps}/4)</strong>
+            <div style="font-size:12px; color:var(--muted);">دليل سريع للانطلاق خلال 5 دقائق دون تعقيد</div>
+          </div>
+          <button type="button" id="dismissOnboardingBtn" class="btn-ghost btn-sm">إخفاء الدليل</button>
+        </div>
+        <div class="onboarding-steps">
+          <div class="onboarding-step ${hasWa ? 'done' : ''}">
+            <span>${hasWa ? '✓' : '1.'} إعداد رقم واتساب المتجر</span>
+            <button type="button" data-quick-jump="system" class="btn-ghost btn-sm">${hasWa ? 'تعديل' : 'إعداد الآن'}</button>
+          </div>
+          <div class="onboarding-step ${hasProducts ? 'done' : ''}">
+            <span>${hasProducts ? '✓' : '2.'} إضافة منتجات وأصناف للكتالوج</span>
+            <button type="button" data-quick-jump="catalog" class="btn-ghost btn-sm">${hasProducts ? 'عرض' : 'إضافة منتج'}</button>
+          </div>
+          <div class="onboarding-step ${hasMeta ? 'done' : ''}">
+            <span>${hasMeta ? '✓' : '3.'} ربط فيسبوك وMeta CAPI والكتالوج</span>
+            <button type="button" data-quick-jump="marketing" class="btn-ghost btn-sm">${hasMeta ? 'مرتبط' : 'ربط الآن'}</button>
+          </div>
+          <div class="onboarding-step ${hasOrders ? 'done' : ''}">
+            <span>${hasOrders ? '✓' : '4.'} تسجيل أول طلب أو مسودة بيع</span>
+            <button type="button" data-quick-jump="orders" class="btn-ghost btn-sm">${hasOrders ? 'الطلبات' : 'بدء البيع'}</button>
+          </div>
+        </div>
+      </div>
+    ` : '';
     return `
+      <div class="quick-actions-bar" id="overviewQuickActions">
+        <button type="button" id="qaNewOrderBtn" class="quick-action-btn primary">
+          <i data-lucide="plus-circle" class="icon-18"></i>
+          <span>+ بيع / مسودة سريعة</span>
+        </button>
+        <button type="button" id="qaNewProductBtn" class="quick-action-btn">
+          <i data-lucide="package-plus" class="icon-18"></i>
+          <span>+ منتج جديد</span>
+        </button>
+        <button type="button" id="qaNewExpenseBtn" class="quick-action-btn">
+          <i data-lucide="receipt" class="icon-18"></i>
+          <span>+ تسجيل مصروف</span>
+        </button>
+      </div>
+
+      ${onboardingHtml}
+
       <div class="grid-4">
         <div class="card">
           <div class="kpi-label">صافي المبيعات</div>
@@ -1816,13 +1911,14 @@
 
     const statusTabs = [
       { key: 'all', label: 'الكل' },
+      { key: 'draft', label: 'مسودة' },
       { key: 'pending', label: 'جديد' },
       { key: 'confirmed', label: 'مؤكد' },
       { key: 'preparing', label: 'قيد التجهيز' },
       { key: 'shipped', label: 'مع المندوب' },
       { key: 'delivered', label: 'مكتمل' }
     ];
-    const counts = { all: allOrders.length, pending: 0, confirmed: 0, preparing: 0, shipped: 0, delivered: 0 };
+    const counts = { all: allOrders.length, draft: 0, pending: 0, confirmed: 0, preparing: 0, shipped: 0, delivered: 0 };
     allOrders.forEach((o) => {
       if (counts[o.status] !== undefined) counts[o.status] += 1;
     });
@@ -1991,7 +2087,10 @@
                 ${(o.items || []).map((it) => `${escapeHtml(it.name)} (${escapeHtml(it.variant_label)}) × ${it.qty} [<span class="mono">${escapeHtml(it.sku)}</span>]`).join('، ')}
               </div>
               <div class="ord-actions-primary">
-                ${next && o.status !== 'delivery_failed' && o.status !== 'failed_delivery' && o.status !== 'cancelled' ? `<button type="button" data-adv-ord="${o.id}" class="btn-accent">ترقية إلى: ${STATUS_META[next].text}</button>` : (o.status === 'delivered' ? '<span class="pill pill-ok">مكتمل ومسلّم</span>' : '')}
+                ${o.status === 'draft'
+                  ? `<button type="button" data-confirm-draft="${escapeHtml(o.id)}" class="btn-accent">اعتماد المسودة ومنح رقم تسلسلي</button>
+                     <button type="button" data-delete-draft="${escapeHtml(o.id)}" class="btn-ghost btn-sm" style="color:var(--danger)">حذف المسودة</button>`
+                  : (next && o.status !== 'delivery_failed' && o.status !== 'failed_delivery' && o.status !== 'cancelled' ? `<button type="button" data-adv-ord="${o.id}" class="btn-accent">ترقية إلى: ${STATUS_META[next].text}</button>` : (o.status === 'delivered' ? '<span class="pill pill-ok">مكتمل ومسلّم</span>' : ''))}
                 ${Number(o.cod_risk_score || 0) >= 60 && Number(o.deposit_paid || 0) <= 0 && ['pending', 'confirmed', 'accepted', 'preparing'].includes(o.status)
                   ? `<button type="button" data-req-deposit-ord="${escapeHtml(o.id)}" class="btn-ghost btn-sm" style="border-color:var(--danger); color:var(--danger);">طلب عربون (2120)</button>`
                   : ''}
@@ -2589,7 +2688,38 @@
       if (oi.order_id && orderById[oi.order_id]) return orderById[oi.order_id];
       return orders.find((o) => (o.items || []).some((it) => it.id === oi.id)) || null;
     };
+    const canFullCreditNote = uiState.role === 'owner' || uiState.role === 'manager' || uiState.role === 'local_preview';
+    const postedReturnableOrders = orders.filter((o) => o.status !== 'draft' && o.status !== 'cancelled' && Number(o.total || 0) > Number(o.returned_amount || 0));
+    const creditNoteCardHtml = canFullCreditNote ? `
+      <div class="card stack" id="fullCreditNoteCard" style="border-color:rgba(239,68,68,0.35);">
+        <div class="row-between">
+          <div>
+            <strong>إشعار دائن كامل للفاتورة بضغطة واحدة (Full Credit Note)</strong>
+            <div style="font-size:12px; color:var(--muted);">يعكس كافة الأصناف المتبقية ذرياً بالقيد العكسي وإرجاع المخزون وتوثيق حدث CREDIT_NOTE في سجل التدقيق (صلاحية المالك/المدير).</div>
+          </div>
+          <span class="pill pill-danger">AUD-10</span>
+        </div>
+        ${postedReturnableOrders.length ? `
+          <div class="grid-3" style="align-items:end;">
+            <div>
+              <label class="field-label" for="cnOrderSel">اختر الطلب المرحّل</label>
+              <select id="cnOrderSel" class="inp">
+                ${postedReturnableOrders.map((o) => `<option value="${escapeHtml(o.id)}">#${escapeHtml(o.order_number || o.tracking_code || o.id)} — ${escapeHtml(o.customer_name || 'زبونة')} (${fmt(Math.max(0, Number(o.total || 0) - Number(o.returned_amount || 0)))} د.ل)</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="cnReasonInp">سبب الإشعار الدائن</label>
+              <input id="cnReasonInp" class="inp" value="إشعار دائن كامل بناءً على طلب الزبونة" placeholder="سبب الإلغاء/الإشعار الدائن" />
+            </div>
+            <div>
+              <button type="button" id="execFullCreditNoteBtn" class="btn-accent" style="width:100%;">إصدار إشعار دائن كامل</button>
+            </div>
+          </div>
+        ` : '<div style="font-size:12px; color:var(--muted);">لا توجد فواتير مرحّلة متبقية لإصدار إشعار دائن كامل.</div>'}
+      </div>
+    ` : '';
     return `
+      ${creditNoteCardHtml}
       <div class="card stack">
         <strong>تسجيل مرتجع جزئي أو استبدال مقاس (على مستوى البند)</strong>
         ${items.length ? `
@@ -3112,6 +3242,228 @@
     `;
   }
 
+
+  function renderOrdersHub() {
+    const sub = uiState.ordersSubTab || 'orders';
+    const draftCount = (storeState.orders || []).filter((o) => o.status === 'draft').length;
+    const subTabs = [
+      { id: 'orders', label: draftCount ? `الطلبات والمسودات (${draftCount})` : 'الطلبات والمسودات', icon: 'shopping-bag' },
+      { id: 'shipping', label: 'التوصيل والمناديب (COD)', icon: 'truck' },
+      { id: 'returns', label: 'المرتجعات وإشعار الدائن', icon: 'rotate-ccw' }
+    ];
+    let body = '';
+    if (sub === 'shipping') body = renderShipping();
+    else if (sub === 'returns') body = renderReturns();
+    else body = renderOrders();
+    return `
+      <div class="subtab-bar" role="tablist" aria-label="أقسام الطلبات والتوصيل والمرتجعات">
+        ${subTabs.map((t) => `
+          <button type="button" role="tab" aria-selected="${sub === t.id ? 'true' : 'false'}" data-orders-sub="${t.id}" class="subtab-btn ${sub === t.id ? 'active' : ''}">
+            <i data-lucide="${t.icon}" class="icon-15"></i>
+            <span>${t.label}</span>
+          </button>
+        `).join('')}
+      </div>
+      ${body}
+    `;
+  }
+
+  function renderCatalogHub() {
+    const sub = uiState.catalogSubTab || 'catalog';
+    const subTabs = [
+      { id: 'catalog', label: 'الكتالوج والمتغيرات والباركود', icon: 'package' },
+      { id: 'inventory', label: 'المخزون وكرت الصنف والجرد', icon: 'clipboard-list' }
+    ];
+    const body = sub === 'inventory'
+      ? (ErpOps ? ErpOps.renderInventory(storeState, uiState) : '')
+      : renderCatalog();
+    return `
+      <div class="subtab-bar" role="tablist" aria-label="أقسام المنتجات والمخزون">
+        ${subTabs.map((t) => `
+          <button type="button" role="tab" aria-selected="${sub === t.id ? 'true' : 'false'}" data-catalog-sub="${t.id}" class="subtab-btn ${sub === t.id ? 'active' : ''}">
+            <i data-lucide="${t.icon}" class="icon-15"></i>
+            <span>${t.label}</span>
+          </button>
+        `).join('')}
+      </div>
+      ${body}
+    `;
+  }
+
+  function renderMarketingHub() {
+    const sub = uiState.marketingSubTab || 'campaigns';
+    const metaCfg = storeState.metaCapi || {};
+    const pixelOk = Boolean(String(metaCfg.pixel_id || '').trim());
+    const capiOn = Boolean(metaCfg.enabled);
+    const waNum = String((storeState.cloud && storeState.cloud.whatsapp) || '').trim();
+    const abCarts = (storeState.abandonedCarts || []).filter((c) => c.status !== 'recovered').length;
+    const waitCnt = (storeState.stockWaitlist || []).filter((w) => w.status === 'waiting').length;
+
+    const heroStrip = `
+      <div class="integration-strip" id="marketingSocialStrip">
+        <div class="integration-card accent-border">
+          <div class="integration-head">
+            <span class="integration-title"><i data-lucide="share-2" class="icon-16"></i><span>فيسبوك / Meta CAPI وكتالوج فيسبوك</span></span>
+            <span class="pill ${pixelOk && capiOn ? 'pill-ok' : 'pill-warn'}">${pixelOk && capiOn ? 'متصل ومفعّل' : (pixelOk ? 'Pixel مُعدّ' : 'جاهز للربط')}</span>
+          </div>
+          <div class="integration-desc">إرسال أحداث الشراء المؤكدة فقط عبر Meta Conversions API مع تغذية تلقائية لكتالوج فيسبوك وإنستغرام وحساب الربح الصافي للحملات.</div>
+          <div class="row-wrap">
+            <button type="button" data-marketing-sub="campaigns" class="btn-ghost btn-sm">إعدادات Meta CAPI والكتالوج والحملات</button>
+          </div>
+        </div>
+        <div class="integration-card">
+          <div class="integration-head">
+            <span class="integration-title"><i data-lucide="message-circle" class="icon-16"></i><span>واتساب — استرداد السلات وتأكيد الطلبات</span></span>
+            <span class="pill ${waNum ? 'pill-ok' : 'pill-warn'}">${waNum ? 'رقم المتجر مفعّل' : 'أضف رقم الواتساب'}</span>
+          </div>
+          <div class="integration-desc">استرجاع السلات المتروكة (1h / 24h) وإشعار قائمة انتظار المقاسات والألوان وتأكيد الطلبات عبر واتساب بضغطة واحدة (${abCarts} سلة · ${waitCnt} انتظار).</div>
+          <div class="row-wrap">
+            <button type="button" data-marketing-sub="recovery" class="btn-accent btn-sm">فتح استرداد السلات وقائمة الانتظار</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const subTabs = [
+      { id: 'campaigns', label: 'فيسبوك، Meta CAPI والحملات والكوبونات', icon: 'megaphone' },
+      { id: 'recovery', label: 'واتساب: السلات المتروكة وقائمة الانتظار', icon: 'message-circle' }
+    ];
+    const body = sub === 'recovery' ? renderRecovery() : renderCampaigns();
+    return `
+      ${heroStrip}
+      <div class="subtab-bar" role="tablist" aria-label="أقسام التسويق والربط الاجتماعي">
+        ${subTabs.map((t) => `
+          <button type="button" role="tab" aria-selected="${sub === t.id ? 'true' : 'false'}" data-marketing-sub="${t.id}" class="subtab-btn ${sub === t.id ? 'active' : ''}">
+            <i data-lucide="${t.icon}" class="icon-15"></i>
+            <span>${t.label}</span>
+          </button>
+        `).join('')}
+      </div>
+      ${body}
+    `;
+  }
+
+  function renderMerchantFinanceSummary() {
+    const fin = computeFinance();
+    const treasuries = (storeState.treasuries || []).filter((t) => t && t.is_active !== false);
+    const totalLiquidity = treasuries.length
+      ? round3(treasuries.reduce((s, t) => s + Number(t.current_balance || t.balance || 0), 0))
+      : round3(Math.max(0, fin.netSales - fin.expensesVal - fin.codPending));
+    const supplierDue = round3((storeState.purchaseInvoices || []).reduce((s, p) => s + Math.max(0, Number(p.total || 0) - Number(p.paid_amount || 0)), 0));
+    const grossBase = Math.max(1, fin.netSales + fin.returnsVal);
+    const cogsPct = Math.min(100, Math.round((fin.cogs / grossBase) * 100));
+    const expPct = Math.min(100 - cogsPct, Math.round((fin.expensesVal / grossBase) * 100));
+    const profitPct = Math.max(0, 100 - cogsPct - expPct);
+
+    return `
+      <div class="stack" id="merchantFinanceSimpleView">
+        <div class="grid-4">
+          <div class="card">
+            <div class="kpi-label">السيولة المتاحة (الصندوق والمصرف)</div>
+            <div class="kpi-val mono">${fmt(totalLiquidity)} <span style="font-size:12px">د.ل</span></div>
+            <div class="kpi-sub">${treasuries.length || 2} خزائن وحسابات نشطة</div>
+          </div>
+          <div class="card" style="border-color:var(--accent);">
+            <div class="kpi-label" style="color:var(--accent);">صافي الربح التقديري</div>
+            <div class="kpi-val mono" style="color:${fin.netProfit >= 0 ? 'var(--ok)' : 'var(--danger)'};">${fmt(fin.netProfit)} <span style="font-size:12px">د.ل</span></div>
+            <div class="kpi-sub">من صافي مبيعات ${fmt(fin.netSales)} د.ل</div>
+          </div>
+          <div class="card">
+            <div class="kpi-label">عهدة المناديب قيد التحصيل</div>
+            <div class="kpi-val mono" style="color:var(--warn);">${fmt(fin.codPending)} <span style="font-size:12px">د.ل</span></div>
+            <div class="kpi-sub">طلبات الدفع عند الاستلام المفتوحة</div>
+          </div>
+          <div class="card">
+            <div class="kpi-label">مستحقات الموردين</div>
+            <div class="kpi-val mono">${fmt(supplierDue)} <span style="font-size:12px">د.ل</span></div>
+            <div class="kpi-sub">أرصدة فواتير الشراء غير المسددة</div>
+          </div>
+        </div>
+
+        <div class="card stack">
+          <div class="row-between">
+            <strong>أين ذهبت مبيعاتك؟ (ملخص التاجر السريع)</strong>
+            <span class="pill pill-accent">العملة: د.ل (0.001)</span>
+          </div>
+          <div class="merchant-bar-track" aria-label="توزيع المبيعات">
+            <div class="merchant-bar-seg" style="width:${profitPct}%; background:var(--ok);" title="صافي الربح"></div>
+            <div class="merchant-bar-seg" style="width:${cogsPct}%; background:var(--accent);" title="تكلفة البضاعة"></div>
+            <div class="merchant-bar-seg" style="width:${expPct}%; background:var(--warn);" title="المصاريف"></div>
+          </div>
+          <div class="grid-3">
+            <div class="s2">
+              <div class="kpi-label">تكلفة البضاعة المباعة</div>
+              <strong class="mono">${fmt(fin.cogs)} د.ل</strong>
+              <div class="kpi-sub">${cogsPct}% من المبيعات</div>
+            </div>
+            <div class="s2">
+              <div class="kpi-label">المصاريف التشغيلية</div>
+              <strong class="mono" style="color:var(--warn);">${fmt(fin.expensesVal)} د.ل</strong>
+              <div class="kpi-sub">${expPct}% من المبيعات</div>
+            </div>
+            <div class="s2">
+              <div class="kpi-label">المرتجعات والمردودات</div>
+              <strong class="mono" style="color:var(--danger);">${fmt(fin.returnsVal)} د.ل</strong>
+              <div class="kpi-sub">خصمت تلقائياً من الصافي</div>
+            </div>
+          </div>
+          <div class="row-wrap">
+            <button type="button" id="merchantOpenAccountantBtn" class="btn-accent btn-sm">فتح الدفاتر المحاسبية الكاملة (وضع المحاسب IFRS)</button>
+            <button type="button" id="merchantJumpShippingBtn" class="btn-ghost btn-sm">مراجعة وتصفية عهدة المناديب</button>
+            <button type="button" id="merchantJumpOverviewExpBtn" class="btn-ghost btn-sm">+ تسجيل مصروف جديد</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderFinanceHub() {
+    const mode = uiState.financeMode === 'accountant' ? 'accountant' : 'simple';
+    const sub = uiState.financeSubTab || 'reports';
+    const modeBar = `
+      <div class="finance-mode-bar" id="financeModeBar">
+        <div class="finance-mode-meta">
+          <strong>${mode === 'simple' ? 'وضع التاجر المبسّط' : 'وضع المحاسب الكامل (IFRS / IAS 2 / IAS 7 / IAS 16)'}</strong>
+          <span>${mode === 'simple' ? 'أرقام واضحة ومباشرة لمتابعة السيولة والربح اليومي دون مصطلحات محاسبية معقدة' : 'كامل الدفاتر: شجرة الحسابات، القيود، ميزان المراجعة، الدخل، الميزانية، التدفقات النقدية IAS 7، الخزائن، المطابقة، والأصول الثابتة'}</span>
+        </div>
+        <div class="finance-mode-toggle" role="group" aria-label="تبديل وضع المالية">
+          <button type="button" data-finance-mode="simple" class="finance-mode-btn ${mode === 'simple' ? 'active' : ''}">
+            <i data-lucide="sparkles" class="icon-15"></i>
+            <span>وضع التاجر المبسط</span>
+          </button>
+          <button type="button" data-finance-mode="accountant" class="finance-mode-btn ${mode === 'accountant' ? 'active' : ''}">
+            <i data-lucide="file-spreadsheet" class="icon-15"></i>
+            <span>وضع المحاسب</span>
+          </button>
+        </div>
+      </div>
+    `;
+
+    if (mode === 'simple') {
+      return `${modeBar}${renderMerchantFinanceSummary()}`;
+    }
+
+    const subTabs = [
+      { id: 'reports', label: 'القوائم والدفاتر المالية (IFRS وIAS 7 والمطابقة)', icon: 'file-spreadsheet' },
+      { id: 'treasuries', label: 'الخزائن وطرق الدفع والأصول الثابتة (IAS 16)', icon: 'landmark' }
+    ];
+    const body = sub === 'treasuries'
+      ? (ErpOps ? ErpOps.renderTreasuries(storeState, uiState) : '')
+      : (Reports ? Reports.renderReports(storeState, uiState) : '');
+    return `
+      ${modeBar}
+      <div class="subtab-bar" role="tablist" aria-label="أقسام وضع المحاسب">
+        ${subTabs.map((t) => `
+          <button type="button" role="tab" aria-selected="${sub === t.id ? 'true' : 'false'}" data-finance-sub="${t.id}" class="subtab-btn ${sub === t.id ? 'active' : ''}">
+            <i data-lucide="${t.icon}" class="icon-15"></i>
+            <span>${t.label}</span>
+          </button>
+        `).join('')}
+      </div>
+      ${body}
+    `;
+  }
+
   function renderAppearance() {
     const Studio = window.OrbitThemeStudio;
     const baseCfg = getStorefrontConfig();
@@ -3183,8 +3535,31 @@
     const cloudOn = Boolean(Supabase && Supabase.isConfigured());
     const staffList = ensureStaffList();
     const roleNames = { owner: 'مالك (كامل الصلاحيات)', manager: 'مدير عمليات', cashier: 'كاشير (طلبات ومرتجعات)' };
+    const aiAllowed = Boolean(AiCopilot && typeof AiCopilot.canAccessCopilot === 'function' && AiCopilot.canAccessCopilot(uiState.role));
     return `
       <div class="stack">
+        <div class="integration-strip" id="systemAiTelegramStrip">
+          <div class="integration-card accent-border" id="sysAiCopilotCard">
+            <div class="integration-head">
+              <span class="integration-title"><i data-lucide="sparkles" class="icon-16"></i><span>المساعد الذكي (AI Copilot)</span></span>
+              <span class="pill ${aiAllowed ? 'pill-ok' : 'pill-accent'}">${aiAllowed ? 'نشط في الشريط العلوي' : 'يُفعّل بحساب المالك/المدير'}</span>
+            </div>
+            <div class="integration-desc">مساعد تحليلي ومحاسبي باللغة العربية والليبية مع إدخال صوتي، يبقى ثابتاً في الشريط العلوي للمالك والمدير (ومحجوب أمنياً عن الكاشير).</div>
+            <div class="row-wrap">
+              ${aiAllowed
+                ? '<button type="button" id="sysOpenAiCopilotBtn" class="btn-accent btn-sm">فتح المساعد الذكي الآن</button>'
+                : '<span class="pill pill-muted">متاح تلقائياً عند تسجيل الدخول السحابي كمالك أو مدير</span>'}
+            </div>
+          </div>
+          <div class="integration-card" id="sysTelegramStatusCard">
+            <div class="integration-head">
+              <span class="integration-title"><i data-lucide="send" class="icon-16"></i><span>حالة بوت تليجرام الخادمي (Telegram Status)</span></span>
+              <span class="pill ${cloudOn ? 'pill-ok' : 'pill-warn'}">${cloudOn ? 'جاهز عبر خادم Supabase' : 'بانتظار الربط السحابي'}</span>
+            </div>
+            <div class="integration-desc">إشعارات المالك الصامتة (الطلبات الجديدة، تنبيهات انخفاض المخزون، وملخص إغلاق اليوم Z-Report) تعمل عبر Edge Function خادمي آمن دون كشف أي مفاتيح في المتصفح.</div>
+            <div class="s2 mono" style="font-size:11px; color:var(--muted);">Edge Secrets: TELEGRAM_BOT_TOKEN · TELEGRAM_OWNER_CHAT_ID</div>
+          </div>
+        </div>
         <div class="grid-2">
           <div class="card stack">
             <div class="row-between" style="flex-wrap:wrap; gap:6px;">
@@ -3230,11 +3605,14 @@
               تُرفض ملفات النسخ التي تحتوي على صور <code>data:image/</code> Base64 تلقائياً حفاظاً على حدود الخطة المجانية.
             </div>
             <div class="stack">
-              ${storeState.auditLogs.slice(0, 6).map((a) => `
+              ${storeState.auditLogs.slice(0, 6).map((a) => {
+                const metaBits = [a.ip_address ? `IP:${a.ip_address}` : '', a.session_id ? `SID:${String(a.session_id).slice(0, 8)}` : ''].filter(Boolean).join(' · ');
+                return `
                 <div class="s2" style="font-size:11.5px">
                   <strong class="mono">${escapeHtml(a.action)}</strong> · ${escapeHtml(a.entity_table)} — ${escapeHtml(a.reason || a.mode || 'عملية مسجلة')}
-                </div>
-              `).join('') || '<div style="font-size:12px; color:var(--muted)">سجل التدقيق فارغ حالياً.</div>'}
+                  ${metaBits ? `<div class="mono" style="font-size:10.5px; color:var(--muted); margin-top:2px;">${escapeHtml(metaBits)}</div>` : ''}
+                </div>`;
+              }).join('') || '<div style="font-size:12px; color:var(--muted)">سجل التدقيق فارغ حالياً.</div>'}
             </div>
           </div>
         </div>
@@ -3310,6 +3688,196 @@
   }
 
   function bindEvents() {
+    const activeView = getActiveSubView();
+
+    document.querySelectorAll('[data-orders-sub]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        uiState.ordersSubTab = btn.dataset.ordersSub || 'orders';
+        renderAll();
+        ensureTabHydrated(uiState.ordersSubTab);
+      });
+    });
+    document.querySelectorAll('[data-catalog-sub]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        uiState.catalogSubTab = btn.dataset.catalogSub || 'catalog';
+        renderAll();
+        ensureTabHydrated(uiState.catalogSubTab);
+      });
+    });
+    document.querySelectorAll('[data-marketing-sub]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        uiState.marketingSubTab = btn.dataset.marketingSub || 'campaigns';
+        renderAll();
+        ensureTabHydrated(uiState.marketingSubTab);
+      });
+    });
+    document.querySelectorAll('[data-finance-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextMode = btn.dataset.financeMode === 'accountant' ? 'accountant' : 'simple';
+        uiState.financeMode = nextMode;
+        try { localStorage.setItem('orbit_finance_mode_v1', nextMode); } catch (_) {}
+        renderAll();
+        if (nextMode === 'accountant') ensureTabHydrated(uiState.financeSubTab || 'reports');
+      });
+    });
+    document.querySelectorAll('[data-finance-sub]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        uiState.financeSubTab = btn.dataset.financeSub || 'reports';
+        renderAll();
+        ensureTabHydrated(uiState.financeSubTab);
+      });
+    });
+
+    const merchantOpenAccBtn = document.getElementById('merchantOpenAccountantBtn');
+    if (merchantOpenAccBtn) {
+      merchantOpenAccBtn.addEventListener('click', () => {
+        uiState.financeMode = 'accountant';
+        try { localStorage.setItem('orbit_finance_mode_v1', 'accountant'); } catch (_) {}
+        renderAll();
+        ensureTabHydrated(uiState.financeSubTab || 'reports');
+      });
+    }
+    const merchantJumpShipBtn = document.getElementById('merchantJumpShippingBtn');
+    if (merchantJumpShipBtn) {
+      merchantJumpShipBtn.addEventListener('click', () => switchAdminTab('orders', 'shipping'));
+    }
+    const merchantJumpExpBtn = document.getElementById('merchantJumpOverviewExpBtn');
+    if (merchantJumpExpBtn) {
+      merchantJumpExpBtn.addEventListener('click', () => {
+        switchAdminTab('overview');
+        const expForm = document.getElementById('expForm');
+        if (expForm) expForm.classList.remove('hidden');
+      });
+    }
+    const sysOpenAiBtn = document.getElementById('sysOpenAiCopilotBtn');
+    if (sysOpenAiBtn) {
+      sysOpenAiBtn.addEventListener('click', () => {
+        const topBtn = document.getElementById('aiCopilotToggleBtn');
+        if (topBtn) topBtn.click();
+      });
+    }
+
+    // Overview Quick Actions & Onboarding Checklist
+    const qaNewOrderBtn = document.getElementById('qaNewOrderBtn');
+    if (qaNewOrderBtn) {
+      qaNewOrderBtn.addEventListener('click', () => {
+        switchAdminTab('orders', 'orders');
+        const openBtn = document.getElementById('openManualOrderBtn');
+        if (openBtn) openBtn.click();
+      });
+    }
+    const qaNewProductBtn = document.getElementById('qaNewProductBtn');
+    if (qaNewProductBtn) {
+      qaNewProductBtn.addEventListener('click', () => {
+        switchAdminTab('catalog', 'catalog');
+        const addProdBtn = document.getElementById('toggleNewProdBtn');
+        if (addProdBtn) addProdBtn.click();
+      });
+    }
+    const qaNewExpenseBtn = document.getElementById('qaNewExpenseBtn');
+    if (qaNewExpenseBtn) {
+      qaNewExpenseBtn.addEventListener('click', () => {
+        const form = document.getElementById('expForm');
+        if (form) {
+          form.classList.remove('hidden');
+          form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      });
+    }
+    const dismissOnbBtn = document.getElementById('dismissOnboardingBtn');
+    if (dismissOnbBtn) {
+      dismissOnbBtn.addEventListener('click', () => {
+        uiState.onboardingDismissed = true;
+        try { localStorage.setItem('orbit_onboarding_dismissed_v1', '1'); } catch (_) {}
+        renderAll();
+      });
+    }
+    document.querySelectorAll('[data-quick-jump]').forEach((btn) => {
+      btn.addEventListener('click', () => switchAdminTab(btn.dataset.quickJump));
+    });
+
+    // Draft Order Confirm & Delete handlers (AUD-05)
+    document.querySelectorAll('[data-confirm-draft]').forEach((btn) => {
+      btn.addEventListener('click', () => _guard().withButtonLock(btn, async () => {
+        const id = btn.dataset.confirmDraft;
+        if (isCloudStaff() && Supabase && typeof Supabase.confirmDraftOrder === 'function') {
+          try {
+            await Supabase.confirmDraftOrder(id);
+            toast('✓ تم اعتماد المسودة ومنحها رقماً تسلسلياً');
+            await hydrateAdminFromCloud({ scope: 'tab', tab: 'orders' });
+            return;
+          } catch (err) {
+            toast('تعذر اعتماد المسودة: ' + (err && err.message ? err.message : 'خطأ'));
+            return;
+          }
+        }
+        const ord = (storeState.orders || []).find((o) => String(o.id) === String(id));
+        if (ord) {
+          ord.status = 'pending';
+          if (!ord.order_number || String(ord.order_number).startsWith('DRAFT')) {
+            ord.order_number = 'ORD-' + String(Date.now()).slice(-5);
+          }
+          persist();
+          toast('✓ تم اعتماد المسودة محلياً');
+          renderAll();
+        }
+      }));
+    });
+    document.querySelectorAll('[data-delete-draft]').forEach((btn) => {
+      btn.addEventListener('click', () => _guard().withButtonLock(btn, async () => {
+        const id = btn.dataset.deleteDraft;
+        if (isCloudStaff() && Supabase && typeof Supabase.deleteDraftOrder === 'function') {
+          try {
+            await Supabase.deleteDraftOrder(id);
+            toast('✓ تم حذف المسودة دون التأثير على التسلسل');
+            await hydrateAdminFromCloud({ scope: 'tab', tab: 'orders' });
+            return;
+          } catch (err) {
+            toast('تعذر حذف المسودة: ' + (err && err.message ? err.message : 'خطأ'));
+            return;
+          }
+        }
+        storeState.orders = (storeState.orders || []).filter((o) => !(String(o.id) === String(id) && o.status === 'draft'));
+        persist();
+        toast('✓ تم حذف المسودة');
+        renderAll();
+      }));
+    });
+
+    // Full Credit Note handler (AUD-10)
+    const cnBtn = document.getElementById('execFullCreditNoteBtn');
+    if (cnBtn) {
+      cnBtn.addEventListener('click', () => _guard().withButtonLock(cnBtn, async () => {
+        const orderId = document.getElementById('cnOrderSel') ? document.getElementById('cnOrderSel').value : '';
+        const reason = (document.getElementById('cnReasonInp') ? document.getElementById('cnReasonInp').value : '').trim() || 'إشعار دائن كامل';
+        if (!orderId) { toast('اختر طلباً لإصدار الإشعار الدائن'); return; }
+        if (isCloudStaff() && Supabase && typeof Supabase.creditNoteFullOrder === 'function') {
+          try {
+            await Supabase.creditNoteFullOrder({ p_order_id: orderId, p_reason: reason });
+            toast('✓ تم إصدار الإشعار الدائن الكامل وترحيل القيد العكسي');
+            await hydrateAdminFromCloud({ scope: 'tab', tab: 'returns' });
+            return;
+          } catch (err) {
+            toast('تعذر إصدار الإشعار الدائن: ' + (err && err.message ? err.message : 'خطأ'));
+            return;
+          }
+        }
+        const ord = (storeState.orders || []).find((o) => String(o.id) === String(orderId));
+        if (ord) {
+          ord.returned_amount = Number(ord.total || 0);
+          ord.status = 'cancelled';
+          storeState.auditLogs.unshift({
+            action: 'CREDIT_NOTE',
+            entity_table: 'orders',
+            reason: `إشعار دائن كامل للطلب #${ord.order_number || ord.id}: ${reason}`
+          });
+          persist();
+          toast('✓ تم إصدار إشعار دائن كامل وتوثيقه في سجل التدقيق');
+          renderAll();
+        }
+      }));
+    }
+
     const refreshInboxBtn = document.getElementById('refreshOpenTasksBtn');
     if (refreshInboxBtn) {
       refreshInboxBtn.addEventListener('click', () => refreshOpenTasksInbox(false));
@@ -3325,13 +3893,12 @@
           if (isCloudStaff()) loadOrdersPage(0);
           else renderAll();
         } else if (target) {
-          uiState.tab = target;
-          renderAll();
+          switchAdminTab(target);
         }
       });
     });
 
-    if (uiState.tab === 'overview') {
+    if (activeView === 'overview') {
       const tgl = document.getElementById('toggleExpBtn');
       const form = document.getElementById('expForm');
       if (tgl) tgl.addEventListener('click', () => form.classList.toggle('hidden'));
@@ -3414,7 +3981,7 @@
         toast('✓ تم توثيق إغلاق اليوم (Z-Report) في سجل التدقيق');
         renderAll();
       }));
-    } else if (uiState.tab === 'orders') {
+    } else if (activeView === 'orders') {
       const ordSearch = document.getElementById('ordSearchInp');
       if (ordSearch) ordSearch.addEventListener('input', () => {
         uiState.ordersSearch = ordSearch.value;
@@ -4201,7 +4768,7 @@
           toast('✓ تم فتح الفاتورة الرسمية A4 للطباعة أو الحفظ كـ PDF');
         });
       });
-    } else if (uiState.tab === 'catalog') {
+    } else if (activeView === 'catalog') {
       document.querySelectorAll('[data-csub]').forEach((b) => {
         b.addEventListener('click', () => { uiState.catalogSub = b.dataset.csub; renderAll(); });
       });
@@ -4793,7 +5360,7 @@
           persist(); toast('✓ تم حذف القاعدة'); renderAll();
         });
       });
-    } else if (uiState.tab === 'shipping') {
+    } else if (activeView === 'shipping') {
       document.querySelectorAll('[data-handover-c]').forEach((b) => {
         b.addEventListener('click', () => {
           const c = storeState.couriers.find((x) => x.id === b.dataset.handoverC);
@@ -5007,7 +5574,7 @@
         storeState.zones.push({ id: 'z' + Date.now(), name, fee, delivery_fee_mode, courier_cost, eta: 'حسب المندوب' });
         persist(); toast('✓ تمت إضافة منطقة التوصيل'); renderAll();
       }));
-    } else if (uiState.tab === 'returns') {
+    } else if (activeView === 'returns') {
       const modeSel = document.getElementById('retModeSel');
       const excWrap = document.getElementById('retExcWrap');
       if (modeSel && excWrap) {
@@ -5116,7 +5683,7 @@
         toast('✓ تم تحديث محفظة الزبونة محلياً');
         renderAll();
       }));
-    } else if (uiState.tab === 'campaigns') {
+    } else if (activeView === 'campaigns') {
       const cancelEditBtn = document.getElementById('cancelEditCpBtn');
       if (cancelEditBtn) cancelEditBtn.addEventListener('click', () => {
         uiState.editingCouponId = null;
@@ -5525,7 +6092,7 @@
         loadV82Basket();
         loadV82SeoPolicies();
       }
-    } else if (uiState.tab === 'appearance') {
+    } else if (activeView === 'appearance') {
       const Studio = window.OrbitThemeStudio;
       if (!uiState.studioDraft) {
         uiState.studioDraft = Studio ? Studio.normalizeStudioConfig(getStorefrontConfig()) : getStorefrontConfig();
@@ -5863,7 +6430,7 @@
         updateStatusAndPreview(false);
         toast(isCloudStaff() ? '✓ تم حفظ ونشر تصميم المتجر سحابياً' : '✓ تم حفظ ونشر تصميم المتجر بنجاح');
       });
-    } else if (uiState.tab === 'system') {
+    } else if (activeView === 'system') {
       const sc = document.getElementById('saveCloudBtn');
       if (sc) sc.addEventListener('click', () => {
         const ref = document.getElementById('sbRestRef').value.trim();
@@ -6063,7 +6630,7 @@
     document.getElementById('brandTitle').textContent = PROFILE.name;
     document.getElementById('brandSub').textContent = PROFILE.sub;
 
-    const CASHIER_ALLOWED_TABS = ['orders', 'returns', 'shipping'];
+    const CASHIER_ALLOWED_TABS = ['orders'];
     const visibleNav = uiState.role === 'cashier'
       ? NAV_ITEMS.filter((n) => CASHIER_ALLOWED_TABS.includes(n.id))
       : NAV_ITEMS;
@@ -6071,6 +6638,7 @@
     if (!allowedIds.has(uiState.tab)) {
       uiState.tab = visibleNav[0] ? visibleNav[0].id : 'orders';
     }
+    uiState.activeSubView = getActiveSubView();
 
     const cur = visibleNav.find((n) => n.id === uiState.tab) || visibleNav[0] || NAV_ITEMS[0];
     document.getElementById('pageTitle').textContent = cur.label;
@@ -6087,29 +6655,33 @@
       b.addEventListener('click', () => switchAdminTab(b.dataset.nav));
     });
 
+    const MORE_DRAWER_TABS = new Set(['purchases', 'appearance', 'reports', 'system']);
     document.querySelectorAll('.mob-btn[data-mob]').forEach((b) => {
       const canSee = allowedIds.has(b.dataset.mob);
       b.style.display = canSee ? '' : 'none';
       b.classList.toggle('active', canSee && b.dataset.mob === uiState.tab);
     });
+    const moreBtnEl = document.getElementById('moreBtn');
+    if (moreBtnEl) {
+      const anyMoreAllowed = Array.from(MORE_DRAWER_TABS).some((id) => allowedIds.has(id));
+      moreBtnEl.style.display = anyMoreAllowed ? '' : 'none';
+      moreBtnEl.classList.toggle('active', MORE_DRAWER_TABS.has(uiState.tab));
+    }
     document.querySelectorAll('[data-drawer-nav]').forEach((b) => {
       const canSee = allowedIds.has(b.dataset.drawerNav);
       b.style.display = canSee ? '' : 'none';
+      b.classList.toggle('btn-accent', canSee && b.dataset.drawerNav === uiState.tab);
+      b.classList.toggle('btn-ghost', !(canSee && b.dataset.drawerNav === uiState.tab));
     });
 
     const viewMap = {
       overview: renderOverview,
-      orders: renderOrders,
-      catalog: renderCatalog,
+      orders: renderOrdersHub,
+      catalog: renderCatalogHub,
       purchases: () => (ErpOps ? ErpOps.renderPurchases(storeState, uiState) : ''),
-      inventory: () => (ErpOps ? ErpOps.renderInventory(storeState, uiState) : ''),
-      reports: () => (Reports ? Reports.renderReports(storeState, uiState) : ''),
-      treasuries: () => (ErpOps ? ErpOps.renderTreasuries(storeState, uiState) : ''),
-      shipping: renderShipping,
-      returns: renderReturns,
-      campaigns: renderCampaigns,
-      recovery: renderRecovery,
+      marketing: renderMarketingHub,
       appearance: renderAppearance,
+      reports: renderFinanceHub,
       system: renderSystem
     };
     const partialErrs = Array.isArray(uiState.hydrationErrors) ? uiState.hydrationErrors : [];
@@ -6145,7 +6717,8 @@
       retryOrdBtn.addEventListener('click', () => loadOrdersPage(uiState.ordersPage || 0));
     }
     bindEvents();
-    if (ErpOps && (uiState.tab === 'purchases' || uiState.tab === 'inventory' || uiState.tab === 'treasuries')) {
+    const activeViewAfter = uiState.activeSubView || getActiveSubView();
+    if (ErpOps && (activeViewAfter === 'purchases' || activeViewAfter === 'inventory' || activeViewAfter === 'treasuries')) {
       ErpOps.bindEvents({
         storeState,
         uiState,
@@ -6157,10 +6730,10 @@
         retryTabHydration: (tabId) => ensureTabHydrated(tabId, { force: true })
       });
     }
-    if (uiState.tab === 'recovery') {
+    if (activeViewAfter === 'recovery') {
       bindRecoveryEvents();
     }
-    if (Reports && uiState.tab === 'reports') {
+    if (Reports && activeViewAfter === 'reports') {
       Reports.bindEvents({ storeState, uiState, Supabase, isUuid, persist, toast, renderAll });
     }
     if (AiCopilot && typeof AiCopilot.syncUi === 'function') {

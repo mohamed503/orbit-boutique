@@ -1936,7 +1936,7 @@
       }));
     }
 
-    if (uiState.tab === 'inventory') {
+    if (uiState.tab === 'inventory' || uiState.activeSubView === 'inventory') {
       document.querySelectorAll('[data-isub]').forEach((b) => {
         b.addEventListener('click', () => { uiState.inventorySub = b.dataset.isub; renderAll(); });
       });
@@ -2249,7 +2249,7 @@
     }
 
     // v8.0 P6: Inventory NRV Write-Down (IAS 2.9)
-    if (uiState.tab === 'inventory') {
+    if (uiState.tab === 'inventory' || uiState.activeSubView === 'inventory') {
       const nrvBtn = document.getElementById('postNrvBtn');
       if (nrvBtn) nrvBtn.addEventListener('click', () => _guard().withButtonLock(nrvBtn, async () => {
         const varId = (document.getElementById('nrvVarSel') && document.getElementById('nrvVarSel').value) || '';
@@ -2290,7 +2290,7 @@
     }
 
     // v8.0 P6: Treasuries, Payment Methods, Transfers, Clearing (1129), PPE (IAS 16) & Accrued OpEx (2130)
-    if (uiState.tab === 'treasuries') {
+    if (uiState.tab === 'treasuries' || uiState.activeSubView === 'treasuries') {
       document.querySelectorAll('[data-tsub]').forEach((b) => b.addEventListener('click', () => {
         uiState.treasuriesSub = b.dataset.tsub;
         renderAll();

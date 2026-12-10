@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>لوحة تحكم أوربت بوتيك — إدارة المتجر النسائي</title>
   <link rel="stylesheet" href="assets/fonts/fonts.css" />
-  <link rel="stylesheet" href="assets/admin-styles.css?v=8.3.0" />
+  <link rel="stylesheet" href="assets/admin-styles.css?v=8.5.0" />
 </head>
 <body data-store="women" data-mode="dark">
   <div id="adminNetBanner" class="net-banner hidden" role="status" aria-live="polite"></div>
@@ -57,14 +57,14 @@
           <i data-lucide="panel-right-close" class="icon-16"></i>
         </button>
       </div>
-      <nav id="sidebarNav" class="nav-list"></nav>
+      <nav id="sidebarNav" class="nav-list" aria-label="الأقسام الرئيسية"></nav>
       <a href="index.html" class="btn-ghost btn-sm brand-sub link-no-underline">فتح واجهة المتجر</a>
     </aside>
 
     <div class="workspace">
       <header class="topbar">
-        <div>
-          <h1 id="pageTitle" class="topbar-title">الملخص والأرباح</h1>
+        <div class="topbar-head">
+          <h1 id="pageTitle" class="topbar-title">الرئيسية</h1>
           <p id="pageDesc" class="topbar-desc"></p>
         </div>
         <div class="topbar-actions">
@@ -78,32 +78,39 @@
     </div>
   </div>
 
-  <!-- Mobile Bottom Tab Bar (390x844 Mobile-First) -->
-  <nav id="adminMobBar" class="mob-bar hidden">
-    <button type="button" data-mob="overview" class="mob-btn active"><i data-lucide="bar-chart-3" class="icon-18"></i><span>الملخص</span></button>
+  <!-- Mobile Bottom Tab Bar (390x844 Mobile-First — 5 Clean Entry Points) -->
+  <nav id="adminMobBar" class="mob-bar hidden" aria-label="التنقل السفلي">
+    <button type="button" data-mob="overview" class="mob-btn active"><i data-lucide="layout-dashboard" class="icon-18"></i><span>الرئيسية</span></button>
     <button type="button" data-mob="orders" class="mob-btn"><i data-lucide="shopping-bag" class="icon-18"></i><span>الطلبات</span></button>
-    <button type="button" data-mob="catalog" class="mob-btn"><i data-lucide="package" class="icon-18"></i><span>الكتالوج</span></button>
-    <button type="button" data-mob="shipping" class="mob-btn"><i data-lucide="truck" class="icon-18"></i><span>الشحن</span></button>
+    <button type="button" data-mob="catalog" class="mob-btn"><i data-lucide="package" class="icon-18"></i><span>المنتجات</span></button>
+    <button type="button" data-mob="marketing" class="mob-btn"><i data-lucide="megaphone" class="icon-18"></i><span>التسويق</span></button>
     <button type="button" id="moreBtn" class="mob-btn"><i data-lucide="grid-2x2" class="icon-18"></i><span>المزيد</span></button>
   </nav>
 
-  <!-- Mobile More Drawer -->
-  <div id="moreModal" class="modal-backdrop hidden">
+  <!-- Mobile More Drawer (Exactly 4 Remaining Zero-Burial Sections) -->
+  <div id="moreModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="بقية الأقسام">
     <div class="card modal-card stack">
       <div class="row-between">
-        <strong>بقية الوحدات</strong>
+        <strong>بقية الأقسام (4)</strong>
         <button type="button" id="closeMoreBtn" class="btn-ghost btn-sm">إغلاق</button>
       </div>
-      <div class="grid-2">
-        <button type="button" data-drawer-nav="purchases" class="btn-ghost">المشتريات والموردون</button>
-        <button type="button" data-drawer-nav="inventory" class="btn-ghost">المخزون وكرت الصنف</button>
-        <button type="button" data-drawer-nav="reports" class="btn-ghost">التقارير المالية (IFRS)</button>
-        <button type="button" data-drawer-nav="treasuries" class="btn-ghost">الخزائن والأصول</button>
-        <button type="button" data-drawer-nav="returns" class="btn-ghost">المرتجعات والاستبدال</button>
-        <button type="button" data-drawer-nav="campaigns" class="btn-ghost">الحملات وميتا</button>
-        <button type="button" data-drawer-nav="recovery" class="btn-ghost">السلات والانتظار</button>
-        <button type="button" data-drawer-nav="appearance" class="btn-ghost">مظهر الواجهة</button>
-        <button type="button" data-drawer-nav="system" class="btn-ghost">الربط السحابي</button>
+      <div class="more-drawer-grid">
+        <button type="button" data-drawer-nav="purchases" class="btn-ghost more-drawer-btn">
+          <i data-lucide="truck" class="icon-18"></i>
+          <span>المشتريات والموردون</span>
+        </button>
+        <button type="button" data-drawer-nav="appearance" class="btn-ghost more-drawer-btn">
+          <i data-lucide="palette" class="icon-18"></i>
+          <span>استوديو المتجر</span>
+        </button>
+        <button type="button" data-drawer-nav="reports" class="btn-ghost more-drawer-btn">
+          <i data-lucide="landmark" class="icon-18"></i>
+          <span>المالية والتقارير</span>
+        </button>
+        <button type="button" data-drawer-nav="system" class="btn-ghost more-drawer-btn">
+          <i data-lucide="settings" class="icon-18"></i>
+          <span>الإعدادات والذكاء</span>
+        </button>
       </div>
     </div>
   </div>
@@ -153,17 +160,17 @@
   <div id="toast" class="toast"></div>
 
   <script defer src="assets/vendor/lucide.min.js"></script>
-  <script defer src="js/store-profile.js?v=8.3.0"></script>
-  <script defer src="js/variants-engine.js?v=8.3.0"></script>
-  <script defer src="js/variants-admin-ui.js?v=8.3.0"></script>
-  <script defer src="js/orders-returns-engine.js?v=8.3.0"></script>
-  <script defer src="js/supabase-client.js?v=8.3.0"></script>
-  <script defer src="js/boutique-core.js?v=8.3.0"></script>
-  <script defer src="js/admin-erp-ops.js?v=8.3.0"></script>
-  <script defer src="js/admin-reports.js?v=8.3.0"></script>
-  <script defer src="js/admin-ai-copilot.js?v=8.3.0"></script>
-  <script defer src="js/admin-ai-theme-designer.js?v=8.4.0"></script>
-  <script defer src="js/admin-theme-studio.js?v=8.4.0"></script>
-  <script defer src="js/admin-app.js?v=8.4.0"></script>
+  <script defer src="js/store-profile.js?v=8.5.0"></script>
+  <script defer src="js/variants-engine.js?v=8.5.0"></script>
+  <script defer src="js/variants-admin-ui.js?v=8.5.0"></script>
+  <script defer src="js/orders-returns-engine.js?v=8.5.0"></script>
+  <script defer src="js/supabase-client.js?v=8.5.0"></script>
+  <script defer src="js/boutique-core.js?v=8.5.0"></script>
+  <script defer src="js/admin-erp-ops.js?v=8.5.0"></script>
+  <script defer src="js/admin-reports.js?v=8.5.0"></script>
+  <script defer src="js/admin-ai-copilot.js?v=8.5.0"></script>
+  <script defer src="js/admin-ai-theme-designer.js?v=8.5.0"></script>
+  <script defer src="js/admin-theme-studio.js?v=8.5.0"></script>
+  <script defer src="js/admin-app.js?v=8.5.0"></script>
 </body>
 </html>

@@ -929,15 +929,17 @@
 
   const ADMIN_TAB_HYDRATION_KEYS = Object.freeze({
     overview: Object.freeze(['orders', 'dailySummary', 'variants', 'expenses', 'couriers', 'treasuries', 'paymentMethods', 'cashierShifts']),
-    orders: Object.freeze(['orders', 'products', 'variants', 'deliveryZones', 'couriers', 'treasuries', 'paymentMethods', 'cashierShifts']),
-    catalog: Object.freeze(['products', 'variants', 'categories', 'brands']),
+    orders: Object.freeze(['orders', 'products', 'variants', 'deliveryZones', 'couriers', 'customerWallets', 'treasuries', 'paymentMethods', 'cashierShifts']),
+    catalog: Object.freeze(['products', 'variants', 'categories', 'brands', 'stockMovements', 'nrvWritedowns']),
     treasuries: Object.freeze(['treasuries', 'paymentMethods', 'treasuryTransfers', 'fixedAssets', 'expenses']),
     purchases: Object.freeze(['suppliers', 'purchaseInvoices', 'supplierAdvances', 'purchaseLandedCosts', 'variants', 'treasuries', 'paymentMethods']),
     inventory: Object.freeze(['variants', 'stockMovements', 'nrvWritedowns']),
-    reports: Object.freeze(['expenses', 'purchaseInvoices', 'couriers', 'treasuries', 'paymentMethods', 'fixedAssets']),
+    reports: Object.freeze(['expenses', 'purchaseInvoices', 'couriers', 'treasuries', 'paymentMethods', 'treasuryTransfers', 'fixedAssets']),
     shipping: Object.freeze(['orders', 'deliveryZones', 'couriers', 'treasuries', 'paymentMethods']),
     returns: Object.freeze(['orders', 'variants', 'stockMovements', 'customerWallets', 'treasuries', 'paymentMethods']),
+    marketing: Object.freeze(['promoCodes']),
     campaigns: Object.freeze(['promoCodes']),
+    recovery: Object.freeze(['promoCodes']),
     appearance: Object.freeze(['restaurant', 'products', 'categories', 'brands']),
     system: Object.freeze(['restaurant', 'auditLogs', 'staffMembers'])
   });

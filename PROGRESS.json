@@ -969,11 +969,15 @@
       "verification": "PASS 100% on live PG15 (57 migrations + 057 idempotency, AUD-04 7/7 tables + user_agent/session_id + append-only, AUD-05 draft lifecycle + 0.000 recon with open draft + gapless sequence #1 + numbered-order DELETE guard, AUD-10 credit_note_full_order 2 items 580.000 LYD + RBAC + 0.000 recon, all JS syntax valid, 0 contract drifts)"
     },
     "Phase3_5MinUX_8Tabs_Mobile100": {
-      "status": "pending",
+      "status": "completed",
+      "branch": "feat/v8.5-p3-ux-8tabs-mobile",
+      "tag": "v8.5.0-P3",
       "items": [
         "AUD-07"
       ],
-      "architecture": "8 zero-burial tabs (Overview, Orders+Delivery+Returns, Products+Inventory, Purchases+Suppliers, Facebook+WhatsApp+Marketing, Store Studio, Finance+Reports Simple/Accountant toggle, Settings+Integrations+TelegramStatus+AI) + 390x844 100% professional mobile-first"
+      "architecture": "8 zero-burial tabs (Overview, Orders+Delivery+Returns, Products+Inventory, Purchases+Suppliers, Marketing FB/Meta+WhatsApp, Store Studio, Finance+Reports Merchant/Accountant toggle, Settings+AI Copilot+TelegramStatus+Audit) + 390x844 100% mobile-first (5 bottom tabs + 4 More drawer sections)",
+      "test_suite": "tests/test_v85_p3_ux_8tabs_mobile.py",
+      "verification": "PASS 100% on real Playwright Chromium (Desktop 1440x900 + Mobile 390x844: 8/8 tabs + Merchant/Accountant finance modes, 0 console errors, 0 overflow-x, >=44px touch targets, 18 screenshots captured), node --check js/*.js 100% PASS, test_contract_drift.py 0 drifts (92/92 RPCs, 43/43 selects)"
     },
     "Phase4_CloudBackup_Excel_PDF": {
       "status": "pending",
@@ -984,5 +988,5 @@
       ]
     }
   },
-  "version": "8.5.0-P2"
+  "version": "8.5.0-P3"
 }
