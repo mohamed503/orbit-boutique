@@ -2441,6 +2441,43 @@
     try { return JSON.parse(text); } catch { return { ok: res.ok, raw: text }; }
   }
 
+  async function dispatchMetaFunnelEvent(payload) {
+    const cfg = getConfig();
+    if (!cfg || !cfg.url || !payload || !payload.restaurantId || !payload.eventName) {
+      return { ok: false, skipped: true };
+    }
+    const base = String(cfg.url).replace(/\/+$/, '');
+    const eventId = String(payload.eventId || `${String(payload.eventName).toLowerCase()}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+    try {
+      const res = await fetch(`${base}/functions/v1/meta-capi-dispatch`, {
+        method: 'POST',
+        keepalive: true,
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: cfg.anonKey
+        },
+        body: JSON.stringify({
+          restaurant_id: payload.restaurantId,
+          event_name: payload.eventName,
+          event_id: eventId,
+          value: Number(payload.value || 0),
+          currency: payload.currency || 'LYD',
+          content_ids: Array.isArray(payload.contentIds) ? payload.contentIds : [],
+          content_name: payload.contentName || undefined,
+          content_category: payload.contentCategory || undefined,
+          num_items: payload.numItems || undefined,
+          fbc: payload.fbc || undefined,
+          fbp: payload.fbp || undefined,
+          event_source_url: payload.eventSourceUrl || (typeof location !== 'undefined' ? location.href : undefined)
+        })
+      });
+      const text = await res.text();
+      try { return JSON.parse(text); } catch { return { ok: res.ok, event_id: eventId }; }
+    } catch (_e) {
+      return { ok: false, skipped: true, event_id: eventId };
+    }
+  }
+
   function getMetaCatalogFeedUrl(restaurantId, format, baseUrl) {
     const cfg = getConfig();
     if (!cfg || !cfg.url || !restaurantId) return '';
@@ -2617,6 +2654,7 @@
     getCampaignProfitabilityReport,
     getProductFunnel30d,
     dispatchMetaCapiEdge,
+    dispatchMetaFunnelEvent,
     getMetaCatalogFeedUrl,
     getCustomerRfmSegments,
     exportRfmMetaAudienceCsv,

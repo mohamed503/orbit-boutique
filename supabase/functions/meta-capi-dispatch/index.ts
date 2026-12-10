@@ -1,6 +1,6 @@
 // ============================================================================
-// Orbit Boutique Women — Supabase Edge Function: meta-capi-dispatch (v8.2-P1)
-// Server-Side Meta Conversions API (Confirmed-COD Purchase ONLY)
+// Orbit Boutique Women — Supabase Edge Function: meta-capi-dispatch (v8.4.1-P1)
+// Server-Side Meta Conversions API (Confirmed-COD Purchase + Storefront Funnel: ViewContent, AddToCart, InitiateCheckout)
 //
 // Security & Marketing Invariants:
 //   - Strict CORS + caller JWT verification via Supabase Auth
@@ -72,6 +72,81 @@ export interface MetaCapiOrderPayloadInput {
   content_ids?: string[];
   event_source_url?: string | null;
   test_event_code?: string | null;
+}
+
+export const ALLOWED_FUNNEL_EVENTS = ["ViewContent", "AddToCart", "InitiateCheckout"] as const;
+export type MetaCapiFunnelEventName = typeof ALLOWED_FUNNEL_EVENTS[number];
+
+export function isAllowedFunnelEvent(name: string | null | undefined): name is MetaCapiFunnelEventName {
+  return (ALLOWED_FUNNEL_EVENTS as readonly string[]).includes(String(name || "").trim());
+}
+
+export interface MetaCapiFunnelPayloadInput {
+  event_name: MetaCapiFunnelEventName;
+  event_id: string;
+  event_time?: number;
+  value?: number;
+  currency?: string;
+  content_ids?: string[];
+  content_name?: string | null;
+  content_category?: string | null;
+  num_items?: number | null;
+  ph_sha256?: string | null;
+  fbc?: string | null;
+  fbp?: string | null;
+  client_ip_address?: string | null;
+  client_user_agent?: string | null;
+  event_source_url?: string | null;
+  test_event_code?: string | null;
+}
+
+export function buildMetaCapiFunnelRequestBody(input: MetaCapiFunnelPayloadInput): Record<string, unknown> {
+  if (!isAllowedFunnelEvent(input.event_name)) {
+    throw new Error("UNSUPPORTED_EVENT: يُسمح فقط بأحداث ViewContent أو AddToCart أو InitiateCheckout أو Purchase");
+  }
+  const cleanEventId = String(input.event_id || "").trim().slice(0, 128);
+  if (!cleanEventId) {
+    throw new Error("MISSING_EVENT_ID: يلزم تمرير event_id لمطابقة ومنع تكرار أحداث Meta CAPI");
+  }
+
+  const userData: Record<string, unknown> = {};
+  if (input.ph_sha256) userData.ph = [String(input.ph_sha256).trim().toLowerCase()];
+  if (input.fbc) userData.fbc = String(input.fbc).trim().slice(0, 256);
+  if (input.fbp) userData.fbp = String(input.fbp).trim().slice(0, 256);
+  if (input.client_ip_address) userData.client_ip_address = String(input.client_ip_address).trim().slice(0, 64);
+  if (input.client_user_agent) userData.client_user_agent = String(input.client_user_agent).trim().slice(0, 300);
+
+  const customData: Record<string, unknown> = {
+    currency: String(input.currency || "LYD").toUpperCase(),
+    value: Number(Number(input.value || 0).toFixed(3)),
+    content_type: "product",
+    content_ids: Array.isArray(input.content_ids)
+      ? input.content_ids.map((x) => String(x || "").trim()).filter(Boolean).slice(0, 50)
+      : [],
+  };
+  if (input.content_name) customData.content_name = String(input.content_name).trim().slice(0, 160);
+  if (input.content_category) customData.content_category = String(input.content_category).trim().slice(0, 120);
+  if (input.num_items != null && Number.isFinite(Number(input.num_items)) && Number(input.num_items) > 0) {
+    customData.num_items = Math.floor(Number(input.num_items));
+  }
+
+  const eventObj: Record<string, unknown> = {
+    event_name: input.event_name,
+    event_time: Math.floor(Number(input.event_time) || Date.now() / 1000),
+    event_id: cleanEventId,
+    action_source: "website",
+    user_data: userData,
+    custom_data: customData,
+  };
+  if (input.event_source_url) {
+    eventObj.event_source_url = String(input.event_source_url).trim().slice(0, 512);
+  }
+
+  const body: Record<string, unknown> = { data: [eventObj] };
+  if (input.test_event_code && String(input.test_event_code).trim()) {
+    body.test_event_code = String(input.test_event_code).trim();
+  }
+  return body;
 }
 
 export function buildMetaCapiRequestBody(input: MetaCapiOrderPayloadInput): Record<string, unknown> {
@@ -176,15 +251,23 @@ export async function handleRequest(req: Request, deps?: MetaCapiHandlerDeps): P
   const anonKey = envGet("SUPABASE_ANON_KEY") || "";
   const fallbackToken = envGet("META_CAPI_ACCESS_TOKEN") || "";
 
-  const authHeader = req.headers.get("authorization") || "";
-  if (!authHeader.startsWith("Bearer ")) {
-    return new Response(JSON.stringify({ ok: false, error: "UNAUTHORIZED" }), {
-      status: 401,
-      headers: cors,
-    });
-  }
-
-  let body: { restaurant_id?: string; order_id?: string; force_resend?: boolean } = {};
+  let body: {
+    restaurant_id?: string;
+    order_id?: string;
+    force_resend?: boolean;
+    event_name?: string;
+    event_id?: string;
+    event_time?: number;
+    value?: number;
+    currency?: string;
+    content_ids?: string[];
+    content_name?: string;
+    content_category?: string;
+    num_items?: number;
+    fbc?: string;
+    fbp?: string;
+    event_source_url?: string;
+  } = {};
   try {
     body = await req.json();
   } catch {
@@ -195,6 +278,113 @@ export async function handleRequest(req: Request, deps?: MetaCapiHandlerDeps): P
   }
 
   const restaurantId = String(body.restaurant_id || "").trim();
+  const requestedEvent = String(body.event_name || "Purchase").trim();
+
+  // Storefront funnel events (ViewContent, AddToCart, InitiateCheckout) with shared event_id deduplication
+  if (requestedEvent !== "Purchase") {
+    if (!isAllowedFunnelEvent(requestedEvent)) {
+      return new Response(JSON.stringify({ ok: false, error: "UNSUPPORTED_EVENT" }), {
+        status: 400,
+        headers: cors,
+      });
+    }
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(restaurantId)) {
+      return new Response(JSON.stringify({ ok: false, error: "Valid restaurant_id UUID is required" }), {
+        status: 400,
+        headers: cors,
+      });
+    }
+    const funnelEventId = String(body.event_id || "").trim().slice(0, 128);
+    if (!funnelEventId) {
+      return new Response(JSON.stringify({ ok: false, error: "event_id is required for funnel deduplication" }), {
+        status: 400,
+        headers: cors,
+      });
+    }
+
+    const secRes = await fetchWithTimeout(
+      fetchFn,
+      `${supabaseUrl}/rest/v1/restaurant_marketing_secrets?restaurant_id=eq.${encodeURIComponent(restaurantId)}&select=meta_pixel_id,meta_capi_token,meta_test_event_code,capi_enabled,default_store_url`,
+      { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` } },
+      upstreamTimeoutMs
+    );
+    const secRows = secRes.ok ? await secRes.json() : [];
+    const secretRow = Array.isArray(secRows) && secRows.length > 0 ? secRows[0] : null;
+    const pixelId = String(secretRow?.meta_pixel_id || "").trim();
+    const capiToken = String(secretRow?.meta_capi_token || fallbackToken || "").trim();
+    if (!Boolean(secretRow?.capi_enabled) || !pixelId || !capiToken) {
+      return new Response(JSON.stringify({ ok: true, skipped: true, reason: "capi_not_configured", event_name: requestedEvent, event_id: funnelEventId }), {
+        status: 200,
+        headers: cors,
+      });
+    }
+
+    const clientIp = (req.headers.get("x-real-ip") || req.headers.get("cf-connecting-ip") || "").split(",")[0].trim() || null;
+    const clientUa = req.headers.get("user-agent") || null;
+    const graphBody = buildMetaCapiFunnelRequestBody({
+      event_name: requestedEvent,
+      event_id: funnelEventId,
+      event_time: body.event_time,
+      value: body.value,
+      currency: body.currency || "LYD",
+      content_ids: body.content_ids,
+      content_name: body.content_name || null,
+      content_category: body.content_category || null,
+      num_items: body.num_items ?? null,
+      fbc: body.fbc || null,
+      fbp: body.fbp || null,
+      client_ip_address: clientIp,
+      client_user_agent: clientUa,
+      event_source_url: body.event_source_url || secretRow?.default_store_url || null,
+      test_event_code: secretRow?.meta_test_event_code || null,
+    });
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), upstreamTimeoutMs);
+    let httpStatus = 0;
+    let dispatchStatus: "sent" | "failed" = "failed";
+    let responseSummary: Record<string, unknown> = {};
+    try {
+      const graphUrl = `https://graph.facebook.com/v20.0/${encodeURIComponent(pixelId)}/events`;
+      const graphRes = await fetchFn(graphUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${capiToken}` },
+        body: JSON.stringify(graphBody),
+        signal: controller.signal,
+      });
+      httpStatus = graphRes.status;
+      const safeText = redactToken(await graphRes.text(), capiToken);
+      try { responseSummary = JSON.parse(safeText); } catch { responseSummary = { raw: safeText.slice(0, 300) }; }
+      dispatchStatus = graphRes.ok ? "sent" : "failed";
+    } catch (err) {
+      responseSummary = { error: redactToken(String((err as Error)?.message || err), capiToken) };
+      dispatchStatus = "failed";
+    } finally {
+      clearTimeout(timer);
+    }
+
+    return new Response(
+      JSON.stringify({
+        ok: dispatchStatus === "sent",
+        event_name: requestedEvent,
+        event_id: funnelEventId,
+        dispatch_status: dispatchStatus,
+        http_status: httpStatus,
+        summary: responseSummary,
+      }),
+      { status: dispatchStatus === "sent" ? 200 : 502, headers: cors }
+    );
+  }
+
+  // Confirmed-COD Purchase event path (owner / manager JWT strictly required)
+  const authHeader = req.headers.get("authorization") || "";
+  if (!authHeader.startsWith("Bearer ")) {
+    return new Response(JSON.stringify({ ok: false, error: "UNAUTHORIZED" }), {
+      status: 401,
+      headers: cors,
+    });
+  }
+
   const orderId = String(body.order_id || "").trim();
   if (!restaurantId || !orderId) {
     return new Response(JSON.stringify({ ok: false, error: "restaurant_id and order_id are required" }), {
