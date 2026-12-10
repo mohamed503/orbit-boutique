@@ -128,7 +128,7 @@ BEGIN
     v_rest_id, 'زبونة كاش', '0912000001', '0912000001', 'طرابلس',
     NULL, NULL, 0, 0, '',
     jsonb_build_array(jsonb_build_object('product_id', v_prod_id, 'variant_id', v_var_id, 'qty', 2)),
-    NULL, NULL, 'idem-cash-order'
+    NULL, NULL, 'idem-cash-order', NULL, NULL, NULL, NULL, NULL, NULL
   );
   v_ord_cash := (v_res->>'order_id')::UUID;
   UPDATE public.orders SET payment_method = 'cash' WHERE id = v_ord_cash;
@@ -137,7 +137,7 @@ BEGIN
 
   v_caught := false;
   BEGIN
-    PERFORM public.post_return_or_exchange_accounting(v_oi_cash, 'return', 1, true, NULL, 'cod', 'تزوير COD على كاش', CURRENT_DATE, 'ret-cash-cod');
+    PERFORM public.post_return_or_exchange_accounting(v_oi_cash, 'return', 1, true, NULL, 'cod', 'تزوير COD على كاش', CURRENT_DATE, 'ret-cash-cod', 'restockable', NULL, NULL);
   EXCEPTION WHEN OTHERS THEN
     IF SQLERRM LIKE '%COD_NOT_APPLICABLE%' THEN v_caught := true; ELSE RAISE; END IF;
   END;
@@ -150,7 +150,7 @@ BEGIN
     v_rest_id, 'زبونة COD', '0912000002', '0912000002', 'طرابلس',
     NULL, NULL, 0, 0, '',
     jsonb_build_array(jsonb_build_object('product_id', v_prod_id, 'variant_id', v_var_id, 'qty', 2)),
-    NULL, NULL, 'idem-cod-order'
+    NULL, NULL, 'idem-cod-order', NULL, NULL, NULL, NULL, NULL, NULL
   );
   v_ord_cod := (v_res->>'order_id')::UUID;
   UPDATE public.orders SET courier_id = v_courier_id WHERE id = v_ord_cod;
@@ -161,7 +161,7 @@ BEGIN
   -- Returning 1 unit = 50.000 > remaining COD 40.000 => MUST fail with COD_REFUND_EXCEEDS_RECEIVABLE
   v_caught := false;
   BEGIN
-    PERFORM public.post_return_or_exchange_accounting(v_oi_cod, 'return', 1, true, NULL, 'cod', 'تجاوز عهدة المندوب', CURRENT_DATE, 'ret-cod-over');
+    PERFORM public.post_return_or_exchange_accounting(v_oi_cod, 'return', 1, true, NULL, 'cod', 'تجاوز عهدة المندوب', CURRENT_DATE, 'ret-cod-over', 'restockable', NULL, NULL);
   EXCEPTION WHEN OTHERS THEN
     IF SQLERRM LIKE '%COD_REFUND_EXCEEDS_RECEIVABLE%' THEN v_caught := true; ELSE RAISE; END IF;
   END;
@@ -190,7 +190,7 @@ BEGIN
     v_rest_id, 'زبونة عربون', '0912000003', '0912000003', 'طرابلس',
     NULL, NULL, 0, 0, '',
     jsonb_build_array(jsonb_build_object('product_id', v_prod_id, 'variant_id', v_var_id, 'qty', 1)),
-    NULL, NULL, 'idem-dep-order'
+    NULL, NULL, 'idem-dep-order', NULL, NULL, NULL, NULL, NULL, NULL
   );
   v_ord_dep := (v_res->>'order_id')::UUID;
 
@@ -222,7 +222,7 @@ BEGIN
   -- ==========================================================================
   -- TEST 3 (AUD-07): Canonical lock order + create_odoo_store_order advisory lock
   -- ==========================================================================
-  SELECT pg_get_functiondef('public.post_return_or_exchange_accounting(uuid,text,integer,boolean,uuid,text,text,date,text)'::regprocedure) INTO v_fn_def;
+  SELECT pg_get_functiondef('public.post_return_or_exchange_accounting(uuid,text,integer,boolean,uuid,text,text,date,text,text,uuid,uuid)'::regprocedure) INTO v_fn_def;
   v_pos_ord := position('FROM public.orders' IN v_fn_def);
   v_pos_var := position('FROM public.product_variants WHERE id =' IN v_fn_def);
   v_pos_oi  := position('FOR UPDATE OF oi' IN v_fn_def);
@@ -230,7 +230,7 @@ BEGIN
     RAISE EXCEPTION 'AUD-07 FAIL: lock order violated (ord=%, var=%, oi=%)', v_pos_ord, v_pos_var, v_pos_oi;
   END IF;
 
-  SELECT pg_get_functiondef('public.create_odoo_store_order(uuid,text,text,text,text,double precision,double precision,numeric,numeric,text,jsonb,uuid,text,text)'::regprocedure) INTO v_fn_def;
+  SELECT pg_get_functiondef('public.create_odoo_store_order(uuid,text,text,text,text,double precision,double precision,numeric,numeric,text,jsonb,uuid,text,text,text,text,text,text,text,text)'::regprocedure) INTO v_fn_def;
   IF position('pg_advisory_xact_lock' IN v_fn_def) = 0 THEN
     RAISE EXCEPTION 'AUD-07 FAIL: create_odoo_store_order missing pg_advisory_xact_lock';
   END IF;
@@ -239,13 +239,13 @@ BEGIN
     v_rest_id, 'زبونة تكرار', '0912000004', '0912000004', 'طرابلس',
     NULL, NULL, 0, 0, '',
     jsonb_build_array(jsonb_build_object('product_id', v_prod_id, 'variant_id', v_var_id, 'qty', 1)),
-    NULL, NULL, 'idem-lock-test-key'
+    NULL, NULL, 'idem-lock-test-key', NULL, NULL, NULL, NULL, NULL, NULL
   );
   v_ord_idem2 := public.create_odoo_store_order(
     v_rest_id, 'زبونة تكرار', '0912000004', '0912000004', 'طرابلس',
     NULL, NULL, 0, 0, '',
     jsonb_build_array(jsonb_build_object('product_id', v_prod_id, 'variant_id', v_var_id, 'qty', 1)),
-    NULL, NULL, 'idem-lock-test-key'
+    NULL, NULL, 'idem-lock-test-key', NULL, NULL, NULL, NULL, NULL, NULL
   );
   IF COALESCE((v_ord_idem2->>'idempotent_replay')::boolean, false) IS NOT TRUE
      OR (v_ord_idem1->>'order_id') <> (v_ord_idem2->>'order_id') THEN

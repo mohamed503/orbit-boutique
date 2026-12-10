@@ -252,7 +252,7 @@ BEGIN
   -- Split POS Order (4 pcs @ 150 = 600.000): 200 Cash (1111) + 200 YusrPay (1129=196, 5250=4) + 200 AR (1140) on 2026-04-05
   v_res := public.create_odoo_store_order(
     v_rest, 'هدى الليبية', '0911112233', '', 'طرابلس', NULL, NULL, 0, 0, 'Split POS',
-    jsonb_build_array(jsonb_build_object('variant_id', v_var, 'qty', 4)), NULL, NULL, 'P5-ORD-SPLIT'
+    jsonb_build_array(jsonb_build_object('variant_id', v_var, 'qty', 4)), NULL, NULL, 'P5-ORD-SPLIT', NULL, NULL, NULL, NULL, NULL, NULL
   );
   v_ord_split := (v_res->>'order_id')::UUID;
   SELECT id INTO v_oi_split FROM public.order_items WHERE order_id = v_ord_split LIMIT 1;
@@ -275,7 +275,7 @@ BEGIN
   -- Open Deposit Order (unposted -> stays in 2120 = 75.000) on 2026-04-05
   v_res := public.create_odoo_store_order(
     v_rest, 'نور العربون', '0912223344', '', 'طرابلس', NULL, NULL, 0, 0, 'Deposit order',
-    jsonb_build_array(jsonb_build_object('variant_id', v_var, 'qty', 1)), NULL, NULL, 'P5-ORD-DEP'
+    jsonb_build_array(jsonb_build_object('variant_id', v_var, 'qty', 1)), NULL, NULL, 'P5-ORD-DEP', NULL, NULL, NULL, NULL, NULL, NULL
   );
   v_ord_dep := (v_res->>'order_id')::UUID;
   PERFORM public.record_customer_deposit_accounting(v_rest, v_ord_dep, 75.000, '1110', DATE '2026-04-05', 'عربون فستان', 'P5-DEP-1');
@@ -283,7 +283,7 @@ BEGIN
   -- COD Order #1 (store_revenue 15.000, total 165.000) on 2026-04-05
   v_res := public.create_odoo_store_order(
     v_rest, 'أمل COD1', '0913334455', '', 'طرابلس', NULL, NULL, 15.000, 0, 'COD1',
-    jsonb_build_array(jsonb_build_object('variant_id', v_var, 'qty', 1)), NULL, NULL, 'P5-ORD-COD1'
+    jsonb_build_array(jsonb_build_object('variant_id', v_var, 'qty', 1)), NULL, NULL, 'P5-ORD-COD1', NULL, NULL, NULL, NULL, NULL, NULL
   );
   v_ord_cod1 := (v_res->>'order_id')::UUID;
   UPDATE public.orders SET courier_id = v_courier, payment_method = 'cod' WHERE id = v_ord_cod1;
@@ -292,7 +292,7 @@ BEGIN
   -- COD Order #2 (third_party_courier 20.000, total 170.000 -> CR 2140 = 20) on 2026-04-05
   v_res := public.create_odoo_store_order(
     v_rest, 'ليلى COD2', '0914445566', '', 'تاجوراء', NULL, NULL, 20.000, 0, 'COD2',
-    jsonb_build_array(jsonb_build_object('variant_id', v_var, 'qty', 1)), NULL, NULL, 'P5-ORD-COD2'
+    jsonb_build_array(jsonb_build_object('variant_id', v_var, 'qty', 1)), NULL, NULL, 'P5-ORD-COD2', NULL, NULL, NULL, NULL, NULL, NULL
   );
   v_ord_cod2 := (v_res->>'order_id')::UUID;
   UPDATE public.orders SET courier_id = v_courier, payment_method = 'cod' WHERE id = v_ord_cod2;
@@ -301,7 +301,7 @@ BEGIN
   -- COD Order #3 (third_party_courier 25.000, total 175.000 -> remains UNSETTLED to verify non-zero 1130 & 2140!) on 2026-04-12
   v_res := public.create_odoo_store_order(
     v_rest, 'ريم COD3', '0915556677', '', 'جنزور', NULL, NULL, 25.000, 0, 'COD3',
-    jsonb_build_array(jsonb_build_object('variant_id', v_var, 'qty', 1)), NULL, NULL, 'P5-ORD-COD3'
+    jsonb_build_array(jsonb_build_object('variant_id', v_var, 'qty', 1)), NULL, NULL, 'P5-ORD-COD3', NULL, NULL, NULL, NULL, NULL, NULL
   );
   v_ord_cod3 := (v_res->>'order_id')::UUID;
   UPDATE public.orders SET courier_id = v_courier, payment_method = 'cod' WHERE id = v_ord_cod3;

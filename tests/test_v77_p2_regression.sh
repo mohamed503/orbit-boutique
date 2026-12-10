@@ -123,7 +123,7 @@ BEGIN
     v_rid, 'عميلة عربون', '0912345678', 'طرابلس', 'cod',
     NULL, NULL, 0, 0, '',
     jsonb_build_array(jsonb_build_object('product_id', v_prod_id, 'variant_id', v_var_id, 'qty', 1)),
-    NULL, NULL, 'idem-p2-aud09'
+    NULL, NULL, 'idem-p2-aud09', NULL, NULL, NULL, NULL, NULL, NULL
   );
   v_ord_id := (v_ord_res->>'order_id')::UUID;
 
@@ -150,7 +150,7 @@ BEGIN
     v_rid, 'عميلة مطابقة', '0923334455', 'طرابلس', 'cod',
     NULL, NULL, 0, 0, '',
     jsonb_build_array(jsonb_build_object('product_id', v_prod_id, 'variant_id', v_var_id, 'qty', 1)),
-    NULL, NULL, 'idem-p2-aud10-cod'
+    NULL, NULL, 'idem-p2-aud10-cod', NULL, NULL, NULL, NULL, NULL, NULL
   );
   v_ord2_id := (v_ord_res->>'order_id')::UUID;
 
@@ -201,7 +201,7 @@ BEGIN
       v_rid, 'زبونة محل ' || v_i, '', 'المحل', 'cash',
       NULL, NULL, 0, 0, '',
       jsonb_build_array(jsonb_build_object('product_id', v_prod_id, 'variant_id', v_var_id, 'qty', 1)),
-      NULL, NULL, 'idem-p2-staff-walkin-' || v_i
+      NULL, NULL, 'idem-p2-staff-walkin-' || v_i, NULL, NULL, NULL, NULL, NULL, NULL
     );
     IF (v_ord_res->>'order_id') IS NULL THEN
       RAISE EXCEPTION 'AUD-10 FAILED: Staff walk-in order #% failed', v_i;

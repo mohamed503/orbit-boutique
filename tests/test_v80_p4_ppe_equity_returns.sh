@@ -228,7 +228,7 @@ BEGIN
     v_rest, 'سارة الليبية', '0911112233', '0911112233', 'طرابلس',
     NULL, NULL, 0, 0, '',
     jsonb_build_array(jsonb_build_object('product_id', v_prod, 'variant_id', v_var, 'qty', 4)),
-    NULL, NULL, 'P4-ORD-CASH-1'
+    NULL, NULL, 'P4-ORD-CASH-1', NULL, NULL, NULL, NULL, NULL, NULL
   );
   v_ord_cash := (v_res->>'order_id')::UUID;
   SELECT id INTO v_oi_cash FROM public.order_items WHERE order_id = v_ord_cash LIMIT 1;
@@ -263,7 +263,7 @@ BEGIN
     v_rest, 'سارة الليبية', '0911112233', '0911112233', 'طرابلس',
     NULL, NULL, 0, 0, '',
     jsonb_build_array(jsonb_build_object('product_id', v_prod, 'variant_id', v_var, 'qty', 2)),
-    NULL, NULL, 'P4-ORD-AR-1'
+    NULL, NULL, 'P4-ORD-AR-1', NULL, NULL, NULL, NULL, NULL, NULL
   );
   v_ord_ar := (v_res->>'order_id')::UUID;
   PERFORM public.post_order_sale_accounting(v_ord_ar, DATE '2026-04-04', 'credit');

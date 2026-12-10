@@ -230,7 +230,7 @@ BEGIN
   v_res := public.create_odoo_store_order(
     v_rest, 'عميلة أ', '0911111111', '', 'طرابلس', NULL, NULL, 0, 0, 'بيع جزئي قبل الإنزال',
     jsonb_build_array(jsonb_build_object('product_id', v_prod, 'variant_id', v_var_c, 'qty', 4)),
-    NULL
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
   );
   v_ord1 := (v_res->>'order_id')::UUID;
   PERFORM public.post_order_sale_accounting(v_ord1, '2026-12-05', 'cash');
@@ -275,7 +275,7 @@ BEGIN
   v_res := public.create_odoo_store_order(
     v_rest, 'عميلة ب', '0922222222', '', 'طرابلس', NULL, NULL, 0, 0, 'بيع كامل المتبقي',
     jsonb_build_array(jsonb_build_object('product_id', v_prod, 'variant_id', v_var_c, 'qty', 6)),
-    NULL
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
   );
   v_ord2 := (v_res->>'order_id')::UUID;
   PERFORM public.post_order_sale_accounting(v_ord2, '2026-12-06', 'cash');

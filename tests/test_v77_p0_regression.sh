@@ -107,7 +107,7 @@ BEGIN
     v_rest, 'عميلة اختبار', '0911234567', '0911234567', 'طرابلس',
     NULL, NULL, 0, 0, 'test',
     jsonb_build_array(jsonb_build_object('product_id', v_prod, 'variant_id', v_var, 'qty', 2, 'variant_label', 'M')),
-    NULL, NULL, 'v77-ord-1'
+    NULL, NULL, 'v77-ord-1', NULL, NULL, NULL, NULL, NULL, NULL
   );
   v_ord_id := (v_ord_res->>'order_id')::uuid;
   SELECT id INTO v_oi_id FROM public.order_items WHERE order_id = v_ord_id LIMIT 1;

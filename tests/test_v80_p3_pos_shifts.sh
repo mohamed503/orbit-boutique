@@ -204,7 +204,7 @@ BEGIN
   -- Create Order 1: 4 pcs @ 100.000 = 400.000
   v_res := public.create_odoo_store_order(
     v_rest, 'منى الزبونة', '0921111111', '', 'حي الأندلس', NULL, NULL, 0, 0, 'POS split order',
-    jsonb_build_array(jsonb_build_object('variant_id', v_var, 'qty', 4)), NULL
+    jsonb_build_array(jsonb_build_object('variant_id', v_var, 'qty', 4)), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
   );
   v_ord1 := (v_res->>'order_id')::UUID;
 
@@ -257,7 +257,7 @@ BEGIN
   -- Order 2: store_revenue (100 + 15 delivery = 115 COD -> CR 4200 = 15)
   v_res := public.create_odoo_store_order(
     v_rest, 'أمل', '0922222222', '', 'بن عاشور', NULL, NULL, 15.000, 0, 'store_revenue mode',
-    jsonb_build_array(jsonb_build_object('variant_id', v_var, 'qty', 1)), NULL
+    jsonb_build_array(jsonb_build_object('variant_id', v_var, 'qty', 1)), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
   );
   v_ord2 := (v_res->>'order_id')::UUID;
   UPDATE public.orders SET courier_id = v_courier, payment_method = 'cod' WHERE id = v_ord2;
@@ -266,7 +266,7 @@ BEGIN
   -- Order 3: third_party_courier (100 + 20 delivery = 120 COD -> CR 2140 = 20)
   v_res := public.create_odoo_store_order(
     v_rest, 'ليلى', '0923333333', '', 'تاجوراء', NULL, NULL, 20.000, 0, 'third_party_courier mode',
-    jsonb_build_array(jsonb_build_object('variant_id', v_var, 'qty', 1)), NULL
+    jsonb_build_array(jsonb_build_object('variant_id', v_var, 'qty', 1)), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
   );
   v_ord3 := (v_res->>'order_id')::UUID;
   UPDATE public.orders SET courier_id = v_courier, payment_method = 'cod' WHERE id = v_ord3;
@@ -275,7 +275,7 @@ BEGIN
   -- Order 4: store_absorbed (100, delivery_fee = 0, courier_cost = 12 -> DR 5210 = 12, CR 2140 = 12)
   v_res := public.create_odoo_store_order(
     v_rest, 'نور', '0924444444', '', 'قرقارش', NULL, NULL, 0, 0, 'store_absorbed free delivery',
-    jsonb_build_array(jsonb_build_object('variant_id', v_var, 'qty', 1)), NULL
+    jsonb_build_array(jsonb_build_object('variant_id', v_var, 'qty', 1)), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
   );
   v_ord4 := (v_res->>'order_id')::UUID;
   UPDATE public.orders SET courier_id = v_courier, payment_method = 'cod' WHERE id = v_ord4;
@@ -330,7 +330,7 @@ BEGIN
   -- Create Order 5 (older AR invoice, posted 2026-01-15 -> 45 days old as of 2026-03-01, 100.000 AR, due 2026-02-14)
   v_res := public.create_odoo_store_order(
     v_rest, 'هند الآجلة', '0925555555', '', 'طرابلس', NULL, NULL, 0, 0, 'Aged AR order',
-    jsonb_build_array(jsonb_build_object('variant_id', v_var, 'qty', 1)), NULL
+    jsonb_build_array(jsonb_build_object('variant_id', v_var, 'qty', 1)), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
   );
   v_ord5 := (v_res->>'order_id')::UUID;
   PERFORM public.post_order_sale_accounting(

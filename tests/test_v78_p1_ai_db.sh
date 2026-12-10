@@ -131,13 +131,13 @@ BEGIN
     v_rest_a, 'عميلة A1', '0911111111', '0911111111', 'طرابلس',
     NULL, NULL, 0, 0, 'test A1',
     jsonb_build_array(jsonb_build_object('product_id', v_prod_a, 'variant_id', v_var_a, 'qty', 1, 'variant_label', 'M')),
-    NULL, NULL, 'v78-ord-a1'
+    NULL, NULL, 'v78-ord-a1', NULL, NULL, NULL, NULL, NULL, NULL
   );
   PERFORM public.create_odoo_store_order(
     v_rest_a, 'عميلة A2', '0911111112', '0911111112', 'طرابلس',
     NULL, NULL, 0, 0, 'test A2',
     jsonb_build_array(jsonb_build_object('product_id', v_prod_a, 'variant_id', v_var_a, 'qty', 2, 'variant_label', 'L')),
-    NULL, NULL, 'v78-ord-a2'
+    NULL, NULL, 'v78-ord-a2', NULL, NULL, NULL, NULL, NULL, NULL
   );
 
   PERFORM set_config('request.jwt.claim.sub', v_owner_b::text, true);
@@ -145,7 +145,7 @@ BEGIN
     v_rest_b, 'عميلة B سرية', '0922222222', '0922222222', 'بنغازي',
     NULL, NULL, 0, 0, 'test B1',
     jsonb_build_array(jsonb_build_object('product_id', v_prod_b, 'variant_id', v_var_b, 'qty', 1, 'variant_label', 'XL')),
-    NULL, NULL, 'v78-ord-b1'
+    NULL, NULL, 'v78-ord-b1', NULL, NULL, NULL, NULL, NULL, NULL
   );
 
   -- Post operating expenses for Tenant A and Tenant B
