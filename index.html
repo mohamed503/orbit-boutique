@@ -49,8 +49,10 @@
       position: fixed; top: 0; left: 0; right: 0; z-index: 45;
       display: flex; align-items: center; justify-content: space-between;
       padding: 20px clamp(18px, 4vw, 48px);
-      color: #fff; pointer-events: none; transition: color 0.35s;
+      color: #fff; pointer-events: none; transition: color 0.35s, top 0.25s ease;
     }
+    body.has-net-banner .minimal-header { top: var(--net-banner-h, 60px); }
+    body.has-net-banner .toast { top: calc(var(--net-banner-h, 60px) + 74px); }
     .minimal-header > * { pointer-events: auto; }
     .minimal-header.on-catalog { color: var(--ink); }
     .brand-mark { display: inline-flex; align-items: center; gap: 10px; font-size: 16.5px; font-weight: 700; min-height: 44px; min-width: 44px; padding: 0 4px; }

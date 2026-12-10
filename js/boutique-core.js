@@ -1080,7 +1080,8 @@
   }
   function sanitizeCsvCell(v) {
     let s = String(v == null ? '' : v);
-    if (/^[=+@\t\r]/.test(s) || (/^-/.test(s) && !/^-\d+(\.\d+)?$/.test(s))) {
+    const trimmed = s.replace(/^[\s\u0000-\u001F]+/, '');
+    if (/^[=+@]/.test(trimmed) || (/^-/.test(trimmed) && !/^-\d+(\.\d+)?$/.test(trimmed)) || /^[\t\r]/.test(s)) {
       s = "'" + s;
     }
     if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';

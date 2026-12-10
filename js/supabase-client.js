@@ -1177,6 +1177,68 @@
     };
   }
 
+  async function uploadStoreFont(file, opts) {
+    if (!isConfigured()) throw new Error('Supabase غير مهيأ لرفع الخطوط');
+    if (!file || !(file instanceof Blob)) throw new Error('ملف الخط غير صالح');
+    const maxBytes = 2097152;
+    if (file.size > maxBytes) throw new Error('حجم ملف الخط يتجاوز الحد الأقصى (2MB)');
+    const rawName = String((opts && opts.fileName) || file.name || 'custom-font.woff2');
+    const extMatch = rawName.toLowerCase().match(/\.(woff2|woff|ttf|otf)$/);
+    if (!extMatch) throw new Error('صيغة الخط غير مدعومة — يُسمح فقط بـ woff2 أو woff أو ttf أو otf');
+    const ext = extMatch[1];
+    const mimeMap = { woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf' };
+    const cfg = getConfig();
+    let session = getSession();
+    if (!session) session = await refreshSession();
+    if (!session || !session.access_token) throw new Error('يلزم تسجيل الدخول لرفع ملف الخط');
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      const offErr = new Error('لا يوجد اتصال بالإنترنت حالياً');
+      offErr.code = 'OFFLINE';
+      throw offErr;
+    }
+    const restaurantId = String((opts && opts.restaurantId) || cfg.restaurantId || '').trim();
+    if (!restaurantId) throw new Error('معرّف المتجر غير محدد لرفع الخط');
+    const safeSlug = rawName.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'font';
+    const objectPath = `${restaurantId}/fonts/${safeSlug}_${Date.now()}.${ext}`;
+    const bucket = 'store-fonts';
+    const cacheControl = 'public, max-age=31536000, immutable';
+    const fetchFn = getFetch();
+    const timeoutMs = Number(opts && opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : 25000;
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+    let res;
+    try {
+      res = await fetchFn(`${cfg.url}/storage/v1/object/${bucket}/${objectPath}`, {
+        method: 'POST',
+        headers: {
+          'apikey': cfg.anonKey,
+          'Authorization': 'Bearer ' + session.access_token,
+          'Content-Type': file.type || mimeMap[ext] || 'application/octet-stream',
+          'x-upsert': 'true',
+          'cache-control': cacheControl
+        },
+        body: file,
+        signal: ctrl ? ctrl.signal : undefined
+      });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    if (!res.ok) {
+      let msg = `فشل رفع ملف الخط (${res.status})`;
+      try {
+        const j = await res.json();
+        if (j && (j.message || j.error)) msg = j.message || j.error;
+      } catch (_e) {}
+      throw new Error(msg);
+    }
+    return {
+      publicUrl: `${cfg.url}/storage/v1/object/public/${bucket}/${objectPath}`,
+      objectPath,
+      bucket,
+      sizeBytes: file.size
+    };
+  }
+
   async function deleteProductImage(objectPath, opts) {
     const cfg = getConfig();
     if (!cfg.url || !cfg.anonKey) return false;
@@ -2379,6 +2441,43 @@
     try { return JSON.parse(text); } catch { return { ok: res.ok, raw: text }; }
   }
 
+  async function dispatchMetaFunnelEvent(payload) {
+    const cfg = getConfig();
+    if (!cfg || !cfg.url || !payload || !payload.restaurantId || !payload.eventName) {
+      return { ok: false, skipped: true };
+    }
+    const base = String(cfg.url).replace(/\/+$/, '');
+    const eventId = String(payload.eventId || `${String(payload.eventName).toLowerCase()}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+    try {
+      const res = await fetch(`${base}/functions/v1/meta-capi-dispatch`, {
+        method: 'POST',
+        keepalive: true,
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: cfg.anonKey
+        },
+        body: JSON.stringify({
+          restaurant_id: payload.restaurantId,
+          event_name: payload.eventName,
+          event_id: eventId,
+          value: Number(payload.value || 0),
+          currency: payload.currency || 'LYD',
+          content_ids: Array.isArray(payload.contentIds) ? payload.contentIds : [],
+          content_name: payload.contentName || undefined,
+          content_category: payload.contentCategory || undefined,
+          num_items: payload.numItems || undefined,
+          fbc: payload.fbc || undefined,
+          fbp: payload.fbp || undefined,
+          event_source_url: payload.eventSourceUrl || (typeof location !== 'undefined' ? location.href : undefined)
+        })
+      });
+      const text = await res.text();
+      try { return JSON.parse(text); } catch { return { ok: res.ok, event_id: eventId }; }
+    } catch (_e) {
+      return { ok: false, skipped: true, event_id: eventId };
+    }
+  }
+
   function getMetaCatalogFeedUrl(restaurantId, format, baseUrl) {
     const cfg = getConfig();
     if (!cfg || !cfg.url || !restaurantId) return '';
@@ -2555,6 +2654,7 @@
     getCampaignProfitabilityReport,
     getProductFunnel30d,
     dispatchMetaCapiEdge,
+    dispatchMetaFunnelEvent,
     getMetaCatalogFeedUrl,
     getCustomerRfmSegments,
     exportRfmMetaAudienceCsv,
@@ -2576,6 +2676,7 @@
     fetchAdminHydrationSlice,
     fetchAdminHydrationBundle,
     uploadProductImage,
+    uploadStoreFont,
     deleteProductImage,
     insertStaffRow,
     updateStaffRow,

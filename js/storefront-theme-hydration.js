@@ -51,7 +51,7 @@
     const raw = (cfg && cfg.theme_config && typeof cfg.theme_config === 'object') ? cfg.theme_config : {};
     return {
       colors: Object.assign({}, raw.colors || {}),
-      typography: Object.assign({ fontFamily: "'Readex Pro', system-ui, sans-serif", headingScale: 1, bodySize: 14, customFontName: '', customFontData: '' }, raw.typography || {}),
+      typography: Object.assign({ fontFamily: "'Readex Pro', system-ui, sans-serif", headingScale: 1, bodySize: 14, customFontName: '', customFontUrl: '', customFontData: '' }, raw.typography || {}),
       labels: Object.assign({}, DEFAULT_LABELS, raw.labels || {}),
       sections: Object.assign({ showCats: true, showBrands: true, showOffers: true, showHowItWorks: true, posterMotion: 'ken_burns', heroImage: '' }, raw.sections || {}),
       mobileNav: Object.assign({ style: 'floating_pill', items: [] }, raw.mobileNav || {})
@@ -68,15 +68,18 @@
     root.style.setProperty('--sf-heading-scale', String(hScale));
     root.style.setProperty('--sf-body-size', bSize + 'px');
 
-    if (typo.customFontName && typo.customFontData && typeof window.FontFace === 'function') {
-      const key = typo.customFontName + ':' + String(typo.customFontData).slice(0, 32);
+    const fontSrc = String(typo.customFontUrl || typo.customFontData || '').trim();
+    const safeFontName = String(typo.customFontName || '').replace(/['"\\<>\r\n]/g, '').trim();
+    const isSafeFontSrc = /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/|\/|assets\/|blob:|data:(font\/|application\/(font-|x-font-|octet-stream)))/i.test(fontSrc);
+    if (safeFontName && fontSrc && isSafeFontSrc && typeof window.FontFace === 'function') {
+      const key = safeFontName + ':' + fontSrc.slice(0, 64);
       if (key !== loadedCustomFontKey) {
         loadedCustomFontKey = key;
         try {
-          const ff = new window.FontFace(typo.customFontName, `url(${typo.customFontData})`);
+          const ff = new window.FontFace(safeFontName, `url(${JSON.stringify(fontSrc)})`);
           ff.load().then((loaded) => {
             document.fonts.add(loaded);
-            root.style.setProperty('--sf-font-family', `'${typo.customFontName}', 'Readex Pro', system-ui, sans-serif`);
+            root.style.setProperty('--sf-font-family', `'${safeFontName}', 'Readex Pro', system-ui, sans-serif`);
           }).catch(() => {});
         } catch (_fontErr) {}
       }
