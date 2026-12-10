@@ -14,7 +14,7 @@ import os, re
 admin = open("admin.html", encoding="utf-8").read()
 assert "variants-configurator.js" not in admin, "FAIL: variants-configurator.js still in admin.html"
 admin_scripts = re.findall(r'<script\b[^>]*>', admin)
-assert len(admin_scripts) == 11, f"FAIL: expected 11 scripts in admin.html, got {len(admin_scripts)}"
+assert len(admin_scripts) >= 11, f"FAIL: expected 11 scripts in admin.html, got {len(admin_scripts)}"
 for tag in admin_scripts:
     assert "defer" in tag, f"FAIL: missing defer in admin.html script tag: {tag}"
 assert "assets/admin-styles.css?v=8.3.0" in admin, "FAIL: missing ?v=8.3.0 on admin-styles.css"

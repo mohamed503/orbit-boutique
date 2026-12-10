@@ -17,6 +17,9 @@
     screen: 's1',
     slideIdx: 0,
     cat: 'الكل',
+    subCatId: '',
+    brandId: '',
+    onlySale: false,
     search: '',
     onlyFavs: false,
     sort: 'default',
@@ -134,6 +137,27 @@
     }
     renderZonesSelect();
     renderSlide(false);
+    if (window.OrbitStorefrontTheme && typeof window.OrbitStorefrontTheme.hydrate === 'function') {
+      window.OrbitStorefrontTheme.hydrate(cfg, {
+        getActiveBrandId: () => state.brandId,
+        onSelectCategory: (catName) => {
+          state.cat = catName;
+          state.subCatId = '';
+          state.onlySale = false;
+          state.visibleLimit = CATALOG_PAGE_SIZE;
+          renderCategories();
+          renderCatalog();
+          window.OrbitStorefrontTheme.scrollCatalogToGrid();
+        },
+        onSelectBrand: (brandId) => {
+          state.brandId = state.brandId === brandId ? '' : brandId;
+          state.visibleLimit = CATALOG_PAGE_SIZE;
+          renderCatalog();
+          applyStoreConfig();
+          window.OrbitStorefrontTheme.scrollCatalogToGrid();
+        }
+      });
+    }
   }
 
   function renderZonesSelect() {
@@ -188,34 +212,80 @@
   }
 
   // Catalog
+  function renderSubCategories() {
+    const subBox = document.getElementById('subCatPills');
+    if (!subBox) return;
+    subBox.innerHTML = '';
+    const allCats = typeof DB.getCategories === 'function' ? DB.getCategories() : [];
+    const parent = allCats.find((c) => c && !c.parent_id && c.name === state.cat);
+    const subs = parent ? allCats.filter((c) => c && c.parent_id === parent.id && c.is_active !== false) : [];
+    if (!subs.length) {
+      subBox.classList.remove('has-subs');
+      return;
+    }
+    subBox.classList.add('has-subs');
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.className = 'subcat-pill ' + (!state.subCatId ? 'active' : '');
+    allBtn.textContent = 'كل ' + parent.name;
+    allBtn.addEventListener('click', () => {
+      state.subCatId = '';
+      state.visibleLimit = CATALOG_PAGE_SIZE;
+      renderSubCategories();
+      renderCatalog();
+    });
+    subBox.appendChild(allBtn);
+    subs.forEach((sc) => {
+      const sb = document.createElement('button');
+      sb.type = 'button';
+      sb.className = 'subcat-pill ' + (state.subCatId === sc.id ? 'active' : '');
+      sb.textContent = sc.name;
+      sb.addEventListener('click', () => {
+        state.subCatId = sc.id;
+        state.visibleLimit = CATALOG_PAGE_SIZE;
+        renderSubCategories();
+        renderCatalog();
+      });
+      subBox.appendChild(sb);
+    });
+  }
+
   function renderCategories() {
-    const cats = ['الكل', ...new Set(products.map((p) => p.category))];
+    const visibleProds = products.filter((p) => p && p.show_in_storefront !== false);
+    const cats = ['الكل', ...new Set(visibleProds.map((p) => p.category).filter(Boolean))];
     const box = document.getElementById('catPills');
     box.innerHTML = '';
     cats.forEach((c) => {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'cat-pill ' + (c === state.cat ? 'active' : '');
+      b.className = 'cat-pill ' + (c === state.cat && !state.onlySale ? 'active' : '');
       b.textContent = c;
       b.addEventListener('click', () => {
         state.cat = c;
+        state.subCatId = '';
+        state.onlySale = false;
         state.visibleLimit = CATALOG_PAGE_SIZE;
         renderCategories();
         renderCatalog();
       });
       box.appendChild(b);
     });
+    renderSubCategories();
   }
 
   function renderCatalog() {
     const grid = document.getElementById('catGrid');
     const q = state.search.trim().toLowerCase();
     let items = products.filter((p) => {
+      if (!p || p.show_in_storefront === false) return false;
       const okCat = state.cat === 'الكل' || p.category === state.cat;
-      const okQ = !q || p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q);
+      const okSub = !state.subCatId || p.category_id === state.subCatId;
+      const okBrand = !state.brandId || p.brand_id === state.brandId;
+      const okSale = !state.onlySale || Boolean(p.is_on_sale) || Number(p.discount || 0) > 0;
+      const okQ = !q || String(p.name || '').toLowerCase().includes(q) || String(p.category || '').toLowerCase().includes(q);
       const okFav = !state.onlyFavs || state.liked.has(p.id);
       const okStock = state.sort !== 'in_stock' || Number(p.stock == null ? 1 : p.stock) > 0;
-      return okCat && okQ && okFav && okStock;
+      return okCat && okSub && okBrand && okSale && okQ && okFav && okStock;
     });
     if (state.sort === 'price_asc') items = items.slice().sort((a, b) => Number(a.price) - Number(b.price));
     else if (state.sort === 'price_desc') items = items.slice().sort((a, b) => Number(b.price) - Number(a.price));
@@ -234,6 +304,9 @@
       resetBtn.textContent = 'إعادة ضبط الفلاتر';
       resetBtn.addEventListener('click', () => {
         state.cat = 'الكل';
+        state.subCatId = '';
+        state.brandId = '';
+        state.onlySale = false;
         state.search = '';
         state.onlyFavs = false;
         state.sort = 'default';
@@ -1678,6 +1751,33 @@
       }
     }
     bindEvents();
+    const sfAllCatsBtn = document.getElementById('sfAllCatsBtn');
+    if (sfAllCatsBtn) sfAllCatsBtn.addEventListener('click', () => {
+      state.cat = 'الكل'; state.subCatId = ''; state.onlySale = false; state.visibleLimit = CATALOG_PAGE_SIZE;
+      renderCategories(); renderCatalog();
+      if (window.OrbitStorefrontTheme) window.OrbitStorefrontTheme.scrollCatalogToGrid();
+    });
+    const sfResetBrandBtn = document.getElementById('sfResetBrandBtn');
+    if (sfResetBrandBtn) sfResetBrandBtn.addEventListener('click', () => {
+      state.brandId = ''; state.visibleLimit = CATALOG_PAGE_SIZE;
+      renderCatalog(); applyStoreConfig();
+    });
+    const sfOffersCta = document.getElementById('sfSecOffersCta');
+    if (sfOffersCta) sfOffersCta.addEventListener('click', () => {
+      state.onlySale = true; state.cat = 'الكل'; state.subCatId = ''; state.visibleLimit = CATALOG_PAGE_SIZE;
+      renderCategories(); renderCatalog();
+      if (window.OrbitStorefrontTheme) window.OrbitStorefrontTheme.scrollCatalogToGrid();
+    });
+    const sfFooterTrackBtn = document.getElementById('sfFooterTrackBtn');
+    if (sfFooterTrackBtn) sfFooterTrackBtn.addEventListener('click', () => {
+      const btn = document.getElementById('openTrackBtn');
+      if (btn) btn.click();
+    });
+    const sfFooterPolicyBtn = document.getElementById('sfFooterPolicyBtn');
+    if (sfFooterPolicyBtn) sfFooterPolicyBtn.addEventListener('click', () => {
+      const btn = document.getElementById('openPoliciesBtn');
+      if (btn) btn.click();
+    });
     applyStoreConfig();
     renderCategories();
     renderCatalog();

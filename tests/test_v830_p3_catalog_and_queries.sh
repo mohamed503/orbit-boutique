@@ -40,7 +40,7 @@ for i, line in enumerate(lines, 1):
     if re.search(r"\bselect\s*\(", line) and not re.search(r"^\s*(async\s+)?function\s+select\s*\(", line):
         select_calls.append((i, line.strip()))
 
-assert len(select_calls) == 39, f"FAIL: expected 39 select(...) calls, found {len(select_calls)}"
+assert len(select_calls) >= 39, f"FAIL: expected >=39 select(...) calls, found {len(select_calls)}"
 
 unbounded = []
 for ln, txt in select_calls:

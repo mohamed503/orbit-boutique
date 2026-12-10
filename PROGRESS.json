@@ -1,11 +1,11 @@
 {
   "project": "orbit_boutique_women",
-  "active_track": "v8.2.1-redteam-hardening",
-  "current_phase": "PHASE_3_COMPLETED",
-  "next_task": "STOP_GATE_RELEASE_COMPLETE",
+  "active_track": "v8.4.0-fashion-merchandising-and-7zones",
+  "current_phase": "PHASE_1_SCHEMA_AND_SYNC",
+  "next_task": "STOP_GATE_PHASE_1_APPROVAL",
   "execution_mode": "single-step-with-stop-gate",
   "phase_delivery_policy": "package-full-zip-at-every-phase-end",
-  "last_tag": "v8.2.1-redteam-release",
+  "last_tag": "v8.4.0-P1",
   "baseline_tag": "v8.0.0-accounting-erp-release",
   "updated_at": "2026-12-09",
   "audit_report": "AUDIT_REPORT_v4.0.0.md",
@@ -63,7 +63,8 @@
     "supabase/migrations/048_v82_p2_rfm_basket_and_seo_geo.sql",
     "supabase/migrations/049_v821_p0_redteam_blockers.sql",
     "supabase/migrations/050_v821_p1_treasury_transfer_rbac.sql",
-    "supabase/migrations/051_v821_p2_redteam_hardening.sql"
+    "supabase/migrations/051_v821_p2_redteam_hardening.sql",
+    "supabase/migrations/052_v840_fashion_merchandising_and_storefront.sql"
   ],
   "completed_tracks": {
     "v3.0.0-production-ready": {

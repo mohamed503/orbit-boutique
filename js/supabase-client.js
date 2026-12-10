@@ -558,6 +558,8 @@
       if (single && single.ok && single.restaurant) {
         const bundle = {
           restaurant: single.restaurant,
+          categories: Array.isArray(single.categories) ? single.categories : [],
+          brands: Array.isArray(single.brands) ? single.brands : [],
           products: (Array.isArray(single.products) ? single.products : []).map(stripSensitiveFields),
           attributes: Array.isArray(single.attributes) ? single.attributes : [],
           values: Array.isArray(single.values) ? single.values : [],
@@ -585,6 +587,8 @@
     const rid = restaurant.id;
 
     const [
+      categories,
+      brands,
       products,
       attributes,
       values,
@@ -594,10 +598,25 @@
       variants,
       zones
     ] = await Promise.all([
-      select('products', {
-        select: 'id,restaurant_id,category_id,name,slug,description,images,size_guide,base_price,compare_at_price,is_active,sort_order',
+      select('categories', {
+        select: 'id,restaurant_id,parent_id,level,name,slug,image_url,icon_key,backdrop_key,show_in_nav,sort_order,is_active',
         restaurant_id: `eq.${rid}`,
         is_active: 'eq.true',
+        order: 'level.asc,sort_order.asc',
+        limit: '200'
+      }, { auth: 'anon' }),
+      select('brands', {
+        select: 'id,restaurant_id,name,slug,logo_url,description,is_own_brand,sort_order,is_active',
+        restaurant_id: `eq.${rid}`,
+        is_active: 'eq.true',
+        order: 'sort_order.asc,name.asc',
+        limit: '200'
+      }, { auth: 'anon' }),
+      select('products', {
+        select: 'id,restaurant_id,category_id,brand_id,name,slug,description,short_description,fabric_type,care_instructions,display_mode,images,size_guide,base_price,compare_at_price,show_in_storefront,is_featured,is_new,is_on_sale,is_active,sort_order',
+        restaurant_id: `eq.${rid}`,
+        is_active: 'eq.true',
+        show_in_storefront: 'eq.true',
         order: 'sort_order.asc',
         limit: '200'
       }, { auth: 'anon' }),
@@ -651,6 +670,8 @@
 
     const fallbackBundle = {
       restaurant,
+      categories: Array.isArray(categories) ? categories : [],
+      brands: Array.isArray(brands) ? brands : [],
       products: (Array.isArray(products) ? products : []).map(stripSensitiveFields),
       attributes: Array.isArray(attributes) ? attributes : [],
       values: Array.isArray(values) ? values : [],
@@ -909,7 +930,7 @@
   const ADMIN_TAB_HYDRATION_KEYS = Object.freeze({
     overview: Object.freeze(['orders', 'dailySummary', 'variants', 'expenses', 'couriers', 'treasuries', 'paymentMethods', 'cashierShifts']),
     orders: Object.freeze(['orders', 'products', 'variants', 'deliveryZones', 'couriers', 'treasuries', 'paymentMethods', 'cashierShifts']),
-    catalog: Object.freeze(['products', 'variants']),
+    catalog: Object.freeze(['products', 'variants', 'categories', 'brands']),
     treasuries: Object.freeze(['treasuries', 'paymentMethods', 'treasuryTransfers', 'fixedAssets', 'expenses']),
     purchases: Object.freeze(['suppliers', 'purchaseInvoices', 'supplierAdvances', 'purchaseLandedCosts', 'variants', 'treasuries', 'paymentMethods']),
     inventory: Object.freeze(['variants', 'stockMovements', 'nrvWritedowns']),
@@ -917,7 +938,7 @@
     shipping: Object.freeze(['orders', 'deliveryZones', 'couriers', 'treasuries', 'paymentMethods']),
     returns: Object.freeze(['orders', 'variants', 'stockMovements', 'customerWallets', 'treasuries', 'paymentMethods']),
     campaigns: Object.freeze(['promoCodes']),
-    appearance: Object.freeze(['restaurant', 'products']),
+    appearance: Object.freeze(['restaurant', 'products', 'categories', 'brands']),
     system: Object.freeze(['restaurant', 'auditLogs', 'staffMembers'])
   });
 
@@ -940,7 +961,9 @@
     const orderOff = Number(opts && opts.orderOffset) || 0;
     return {
       orders: { key: 'orders', label: 'الطلبات', fallback: { rows: [], total: 0 }, fn: () => fetchAdminOrders(restaurantId, { limit: orderLim, offset: orderOff, withCount: true, status: opts && opts.orderStatus, search: opts && opts.orderSearch }) },
-      products: { key: 'products', label: 'المنتجات', fallback: [], fn: () => select('products', { select: 'id,restaurant_id,category_id,name,slug,description,images,size_guide,base_price,compare_at_price,is_active,sort_order,created_at', restaurant_id: `eq.${restaurantId}`, order: 'created_at.asc', limit: '200' }, { auth: 'staff' }) },
+      products: { key: 'products', label: 'المنتجات', fallback: [], fn: () => select('products', { select: 'id,restaurant_id,category_id,brand_id,name,slug,description,short_description,fabric_type,care_instructions,display_mode,images,size_guide,base_price,compare_at_price,show_in_storefront,is_featured,is_new,is_on_sale,is_active,sort_order,created_at', restaurant_id: `eq.${restaurantId}`, order: 'created_at.asc', limit: '200' }, { auth: 'staff' }) },
+      categories: { key: 'categories', label: 'الأقسام', fallback: [], fn: () => select('categories', { select: 'id,restaurant_id,parent_id,level,name,slug,image_url,icon_key,backdrop_key,show_in_nav,sort_order,is_active,created_at', restaurant_id: `eq.${restaurantId}`, order: 'level.asc,sort_order.asc', limit: '200' }, { auth: 'staff' }) },
+      brands: { key: 'brands', label: 'البراندات', fallback: [], fn: () => select('brands', { select: 'id,restaurant_id,name,slug,logo_url,description,is_own_brand,sort_order,is_active,created_at', restaurant_id: `eq.${restaurantId}`, order: 'sort_order.asc,name.asc', limit: '200' }, { auth: 'staff' }) },
       variants: { key: 'variants', label: 'المتغيرات والمخزون', fallback: [], fn: () => rpc('get_admin_product_variants', { p_restaurant_id: restaurantId, p_limit: 500 }, { auth: 'staff' }) },
       deliveryZones: { key: 'deliveryZones', label: 'مناطق التوصيل', fallback: [], fn: () => select('delivery_zones', { select: 'id,name,fee,free_threshold,min_order,eta_mins,is_active,sort_order,delivery_fee_mode,courier_cost', restaurant_id: `eq.${restaurantId}`, order: 'name.asc', limit: '100' }, { auth: 'staff' }) },
       couriers: { key: 'couriers', label: 'المناديب', fallback: [], fn: () => select('couriers', { select: 'id,full_name,phone,vehicle_type,is_available,is_active,created_at', restaurant_id: `eq.${restaurantId}`, order: 'created_at.asc', limit: '100' }, { auth: 'staff' }) },
@@ -2439,6 +2462,53 @@
     return `${base}/functions/v1/llms-txt?${qs.toString()}`;
   }
 
+  // ---------------- v8.4.0-P1: CATEGORIES, BRANDS & THEME SYNC ----------------
+  async function upsertStoreCategory(restaurantId, payload) {
+    const d = payload || {};
+    assertNoBase64Images(d);
+    const res = await rpc('upsert_store_category', {
+      p_restaurant_id: restaurantId,
+      p_category_id: d.id || null,
+      p_parent_id: d.parent_id || null,
+      p_name: d.name ? String(d.name).trim() : null,
+      p_slug: d.slug ? String(d.slug).trim() : null,
+      p_image_url: d.image_url || null,
+      p_icon_key: d.icon_key || null,
+      p_backdrop_key: d.backdrop_key || 'cream',
+      p_show_in_nav: d.show_in_nav !== false,
+      p_sort_order: Number(d.sort_order || 0),
+      p_is_active: d.is_active !== false
+    }, { auth: 'staff' });
+    invalidateStorefrontCache();
+    return res;
+  }
+
+  async function upsertStoreBrand(restaurantId, payload) {
+    const d = payload || {};
+    assertNoBase64Images(d);
+    const res = await rpc('upsert_store_brand', {
+      p_restaurant_id: restaurantId,
+      p_brand_id: d.id || null,
+      p_name: d.name ? String(d.name).trim() : null,
+      p_slug: d.slug ? String(d.slug).trim() : null,
+      p_logo_url: d.logo_url || null,
+      p_description: d.description || null,
+      p_is_own_brand: Boolean(d.is_own_brand),
+      p_sort_order: Number(d.sort_order || 0),
+      p_is_active: d.is_active !== false
+    }, { auth: 'staff' });
+    invalidateStorefrontCache();
+    return res;
+  }
+
+  async function updateRestaurantThemeConfig(restaurantId, themeConfig) {
+    const clean = themeConfig && typeof themeConfig === 'object' ? themeConfig : {};
+    assertNoBase64Images(clean);
+    const res = await update('restaurants', { theme_config: clean }, { id: `eq.${restaurantId}` }, { auth: 'staff' });
+    invalidateStorefrontCache();
+    return res;
+  }
+
   const OrbitSupabaseClient = {
     PUBLIC_VARIANT_COLUMNS,
     getConfig,
@@ -2459,6 +2529,9 @@
     fetchStorefrontBundle,
     fetchLiveVariantStock,
     invalidateStorefrontCache,
+    upsertStoreCategory,
+    upsertStoreBrand,
+    updateRestaurantThemeConfig,
     validatePromoCode,
     trackOrderPublic,
     getOpenTasksInbox,

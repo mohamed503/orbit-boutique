@@ -2028,6 +2028,22 @@
     `;
   }
 
+  function getCatalogCategories() {
+    if (Array.isArray(storeState.categories) && storeState.categories.length) return storeState.categories;
+    if (window.BoutiqueCore && typeof window.BoutiqueCore.getCategories === 'function') {
+      return window.BoutiqueCore.getCategories({ includeInactive: true }) || [];
+    }
+    return [];
+  }
+
+  function getCatalogBrands() {
+    if (Array.isArray(storeState.brands) && storeState.brands.length) return storeState.brands;
+    if (window.BoutiqueCore && typeof window.BoutiqueCore.getBrands === 'function') {
+      return window.BoutiqueCore.getBrands({ includeInactive: true }) || [];
+    }
+    return [];
+  }
+
   function renderCatalog() {
     if (AdminUI && AdminUI.ensureMultiProduct) AdminUI.ensureMultiProduct(storeState);
     const activeProd = storeState.product;
@@ -2045,8 +2061,16 @@
     };
 
     const allProducts = storeState.products || [];
+    const allCats = getCatalogCategories();
+    const allBrands = getCatalogBrands();
     const showArch = Boolean(uiState.catalogShowArchived);
-    const visibleProducts = allProducts.filter((p) => showArch || p.is_active !== false);
+    const visFilter = uiState.catalogVisFilter || 'all';
+    const visibleProducts = allProducts.filter((p) => {
+      if (!showArch && p.is_active === false) return false;
+      if (visFilter === 'online') return p.show_in_storefront !== false;
+      if (visFilter === 'pos') return p.show_in_storefront === false;
+      return true;
+    });
     const editingProd = uiState.editingProductId ? allProducts.find((p) => p.id === uiState.editingProductId) : null;
     const catQuery = String(uiState.catalogSearch || '').trim().toLowerCase();
 
@@ -2055,6 +2079,9 @@
         <div class="row-between" style="flex-wrap:wrap; gap:10px">
           <div class="row-wrap" style="gap:8px">
             <strong>كتالوج المنتجات (<span id="catProdCount">${visibleProducts.length}</span>)</strong>
+            <button type="button" data-cat-vis="all" class="${visFilter === 'all' ? 'btn-accent' : 'btn-ghost'} btn-sm">الكل</button>
+            <button type="button" data-cat-vis="online" class="${visFilter === 'online' ? 'btn-accent' : 'btn-ghost'} btn-sm">بالمتجر</button>
+            <button type="button" data-cat-vis="pos" class="${visFilter === 'pos' ? 'btn-accent' : 'btn-ghost'} btn-sm">للمحل POS</button>
             <button type="button" id="catShowArchivedBtn" class="btn-ghost btn-sm">${showArch ? 'إخفاء المؤرشفة' : 'عرض المؤرشفة'}</button>
           </div>
           <input id="catProdSearchInp" class="inp" value="${escapeHtml(uiState.catalogSearch || '')}" placeholder="ابحث باسم المنتج أو بادئة SKU..." style="max-width:320px" />
@@ -2078,6 +2105,7 @@
                     </div>
                     <div class="row-wrap" style="gap:6px">
                       <span class="pill pill-accent">${pVars.length} متغير نشط</span>
+                      <span class="pill ${p.show_in_storefront === false ? 'pill-warn' : 'pill-ok'}">${p.show_in_storefront === false ? 'للمحل POS' : 'بالمتجر'}</span>
                       ${lowStock ? '<span class="pill pill-warn">نقص مخزون</span>' : ''}
                       ${p.is_active === false ? '<span class="pill pill-warn">مؤرشف</span>' : ''}
                     </div>
@@ -2085,6 +2113,7 @@
                 </div>
                 <div class="cat-prod-actions">
                   <button type="button" data-select-prod="${escapeHtml(p.id)}" class="${p.id === activeProd.id ? 'btn-accent' : 'btn-ghost'}">${p.id === activeProd.id ? 'محدّد الآن' : 'فتح المصفوفة'}</button>
+                  <button type="button" data-toggle-vis-prod="${escapeHtml(p.id)}" class="btn-ghost">${p.show_in_storefront === false ? 'نشر بالمتجر' : 'للمحل فقط'}</button>
                   <button type="button" data-edit-prod="${escapeHtml(p.id)}" class="btn-ghost">تعديل</button>
                   <button type="button" data-archive-prod="${escapeHtml(p.id)}" class="btn-ghost">${p.is_active === false ? 'استعادة' : 'أرشفة'}</button>
                 </div>
@@ -2093,18 +2122,74 @@
           }).join('')}
         </div>
         ${editingProd ? `
-          <div id="editProdPanel" class="s2 stack" style="border:1px solid var(--accent)">
+          <div id="editProdPanel" class="s2 stack" style="border:1.5px solid var(--accent); padding:14px">
             <div class="row-between">
-              <strong>تعديل المنتج: ${escapeHtml(editingProd.name)}</strong>
+              <strong>تعديل الصنف المنظّم: ${escapeHtml(editingProd.name)}</strong>
               <button type="button" id="cancelEditProdBtn" class="btn-ghost btn-sm">إلغاء</button>
             </div>
-            <div class="grid-4">
-              <input id="editProdNameInp" class="inp" value="${escapeHtml(editingProd.name)}" placeholder="اسم المنتج" />
-              <input id="editProdSlugInp" class="inp mono" value="${escapeHtml(editingProd.slug || '')}" placeholder="بادئة SKU" />
-              <input id="editProdPriceInp" type="number" min="0" step="0.001" class="inp mono" value="${Number(editingProd.base_price || 0).toFixed(3)}" placeholder="سعر البيع (د.ل)" />
-              <div class="row-wrap">
-                <input id="editProdCostInp" type="number" min="0" step="0.001" class="inp mono" style="flex:1" value="${Number(editingProd.default_cost || 0).toFixed(3)}" placeholder="التكلفة (د.ل)" />
-                <button type="button" id="saveEditProdBtn" class="btn-accent">حفظ التعديل</button>
+            <div class="cat-editor-grid">
+              <div class="stack">
+                <div class="grid-2">
+                  <div>
+                    <label class="field-label" for="editProdNameInp">اسم الصنف *</label>
+                    <input id="editProdNameInp" class="inp" value="${escapeHtml(editingProd.name)}" placeholder="اسم المنتج" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="editProdSlugInp">بادئة SKU / الرابط</label>
+                    <input id="editProdSlugInp" class="inp mono" value="${escapeHtml(editingProd.slug || '')}" placeholder="بادئة SKU" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="editProdPriceInp">سعر البيع (د.ل)</label>
+                    <input id="editProdPriceInp" type="number" min="0" step="0.001" class="inp mono" value="${Number(editingProd.base_price || 0).toFixed(3)}" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="editProdCostInp">التكلفة المحاسبية (سرية)</label>
+                    <input id="editProdCostInp" type="number" min="0" step="0.001" class="inp mono" value="${Number(editingProd.default_cost || 0).toFixed(3)}" />
+                  </div>
+                </div>
+                <details class="s2" style="padding:10px">
+                  <summary style="cursor:pointer; font-size:12px; font-weight:600">تفاصيل القماش والعناية والوصف (اختياري)</summary>
+                  <div class="stack" style="margin-top:8px">
+                    <div class="grid-2">
+                      <input id="editProdFabricInp" class="inp" value="${escapeHtml(editingProd.fabric_type || '')}" placeholder="نوع القماش (كريب ياباني، حرير...)" />
+                      <input id="editProdCareInp" class="inp" value="${escapeHtml(editingProd.care_instructions || '')}" placeholder="تعليمات العناية (تنظيف جاف...)" />
+                    </div>
+                    <input id="editProdShortDescInp" class="inp" value="${escapeHtml(editingProd.short_description || '')}" placeholder="وصف مختصر يظهر للزبونة عند فتح القطعة" />
+                  </div>
+                </details>
+              </div>
+              <div class="stack">
+                <div>
+                  <label class="field-label" for="editProdVisSel">أين يظهر الصنف؟</label>
+                  <select id="editProdVisSel" class="inp">
+                    <option value="online" ${editingProd.show_in_storefront !== false ? 'selected' : ''}>المتجر الإلكتروني + المحل (POS)</option>
+                    <option value="pos" ${editingProd.show_in_storefront === false ? 'selected' : ''}>مبيعات المحل فقط (مخفي عن المتجر)</option>
+                  </select>
+                </div>
+                <div class="grid-2">
+                  <div>
+                    <label class="field-label" for="editProdCatSel">القسم / الفئة</label>
+                    <select id="editProdCatSel" class="inp">
+                      <option value="">بدون قسم محدد</option>
+                      ${allCats.map((c) => `<option value="${escapeHtml(c.id)}" ${editingProd.category_id === c.id ? 'selected' : ''}>${c.parent_id ? '↳ ' : ''}${escapeHtml(c.name)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div>
+                    <label class="field-label" for="editProdBrandSel">الدار / البراند</label>
+                    <select id="editProdBrandSel" class="inp">
+                      <option value="">بدون براند</option>
+                      ${allBrands.map((b) => `<option value="${escapeHtml(b.id)}" ${editingProd.brand_id === b.id ? 'selected' : ''}>${escapeHtml(b.name)}</option>`).join('')}
+                    </select>
+                  </div>
+                </div>
+                <div class="row-wrap" style="gap:10px; font-size:12px">
+                  <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="editProdNewChk" ${editingProd.is_new !== false ? 'checked' : ''} /> وصل حديثاً</label>
+                  <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="editProdFeaturedChk" ${editingProd.is_featured ? 'checked' : ''} /> مختارات</label>
+                  <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="editProdSaleChk" ${editingProd.is_on_sale ? 'checked' : ''} /> عرض خاص</label>
+                </div>
+                <div>
+                  <button type="button" id="saveEditProdBtn" class="btn-accent btn-full">حفظ التعديلات</button>
+                </div>
               </div>
             </div>
           </div>
@@ -2121,12 +2206,72 @@
       </div>
     `;
     const subNav = prodBar + `
-      <div class="grid-3">
+      <div class="row-wrap" style="gap:8px">
         <button type="button" data-csub="matrix" class="${uiState.catalogSub === 'matrix' ? 'btn-accent' : 'btn-ghost'}">1. مصفوفة الأصناف والباركود</button>
         <button type="button" data-csub="attrs" class="${uiState.catalogSub === 'attrs' ? 'btn-accent' : 'btn-ghost'}">2. الخصائص والخيارات</button>
         <button type="button" data-csub="exclusions" class="${uiState.catalogSub === 'exclusions' ? 'btn-accent' : 'btn-ghost'}">3. التركيبات غير المتوفرة</button>
+        <button type="button" data-csub="categories" class="${uiState.catalogSub === 'categories' ? 'btn-accent' : 'btn-ghost'}">4. الأقسام الشجرية (${allCats.length})</button>
+        <button type="button" data-csub="brands" class="${uiState.catalogSub === 'brands' ? 'btn-accent' : 'btn-ghost'}">5. دور الأزياء والبراندات (${allBrands.length})</button>
       </div>
     `;
+
+    if (uiState.catalogSub === 'categories') {
+      const parentCats = allCats.filter((c) => !c.parent_id);
+      return subNav + `
+        <div class="card stack">
+          <strong>إضافة قسم رئيسي أو فرعي (شجرة من مستويين)</strong>
+          <div class="grid-4">
+            <input id="catTreeNameInp" class="inp" placeholder="اسم القسم (مثال: عبايات، فساتين سهرة...)" />
+            <select id="catTreeParentSel" class="inp">
+              <option value="">قسم رئيسي جديد (يظهر بالقائمة)</option>
+              ${parentCats.map((pc) => `<option value="${escapeHtml(pc.id)}">قسم فرعي داخل: ${escapeHtml(pc.name)}</option>`).join('')}
+            </select>
+            <input id="catTreeOrderInp" type="number" class="inp mono" value="10" placeholder="ترتيب الظهور" />
+            <button type="button" id="addCategoryTreeBtn" class="btn-accent">+ حفظ القسم</button>
+          </div>
+        </div>
+        <div class="stack">
+          ${parentCats.map((pc) => {
+            const subs = allCats.filter((s) => s.parent_id === pc.id);
+            return `
+              <div class="cat-tree-card">
+                <div class="cat-tree-head">
+                  <strong>${escapeHtml(pc.name)}</strong>
+                  <span class="pill pill-ok">قسم رئيسي · ${subs.length} فرعي</span>
+                </div>
+                <div class="cat-tree-subs">
+                  ${subs.length ? subs.map((s) => `<span class="pill pill-accent">↳ ${escapeHtml(s.name)}</span>`).join('') : '<span style="font-size:12px;color:var(--muted)">بدون أقسام فرعية (تصفح مباشر)</span>'}
+                </div>
+              </div>
+            `;
+          }).join('') || '<div class="card" style="font-size:12.5px;color:var(--muted)">لا توجد أقسام بعد.</div>'}
+        </div>
+      `;
+    }
+
+    if (uiState.catalogSub === 'brands') {
+      return subNav + `
+        <div class="card stack">
+          <strong>إضافة دار أزياء / براند جديد</strong>
+          <div class="grid-3">
+            <input id="brandNameInp" class="inp" placeholder="اسم الدار أو البراند (مثال: دار كهرمان)" />
+            <input id="brandDescInp" class="inp" placeholder="نبذة سطر واحد (اختياري)" />
+            <button type="button" id="addBrandBtn" class="btn-accent">+ حفظ البراند</button>
+          </div>
+        </div>
+        <div class="grid-3">
+          ${allBrands.map((b) => `
+            <div class="card stack">
+              <div class="row-between">
+                <strong>${escapeHtml(b.name)}</strong>
+                <span class="pill ${b.is_active === false ? 'pill-warn' : 'pill-ok'}">${b.is_active === false ? 'مخفي' : 'فعّال'}</span>
+              </div>
+              <div style="font-size:12px;color:var(--muted)">${escapeHtml(b.description || 'تشكيلة مختارة للبوتيك')}</div>
+            </div>
+          `).join('') || '<div class="card" style="font-size:12.5px;color:var(--muted)">لا توجد براندات مسجلة بعد.</div>'}
+        </div>
+      `;
+    }
 
     if (uiState.catalogSub === 'attrs') {
       return subNav + `
@@ -2965,90 +3110,56 @@
   }
 
   function renderAppearance() {
-    const cfg = getStorefrontConfig();
-    const activePalId = cfg.palette || 'obsidian_rose';
-    const currentLogo = cfg.logoUrl || (storeState.storeMeta && storeState.storeMeta.logoUrl) || '';
-    const currentPolicy = cfg.exchangePolicy || (storeState.storeMeta && storeState.storeMeta.exchangePolicy) || (OrdersEngine && OrdersEngine.DEFAULT_EXCHANGE_POLICY) || '';
-    const styles = [
-      { id: 'runway', name: 'Runway السينمائي', desc: 'شرائح عرض كاملة الشاشة مع انتقال ناعم' },
-      { id: 'arch', name: 'Arch المعماري', desc: 'إطار قوسي فاخر يبرز تفاصيل القطعة' },
-      { id: 'dive', name: 'Dive الغامر', desc: 'تركيز مباشر على القطعة الأيقونية' }
+    const Studio = window.OrbitThemeStudio;
+    const baseCfg = getStorefrontConfig();
+    if (!uiState.studioDraft) {
+      uiState.studioDraft = Studio ? Studio.normalizeStudioConfig(baseCfg) : Object.assign({}, baseCfg);
+    }
+    const draft = uiState.studioDraft;
+    const panel = uiState.studioPanel || 'presets';
+    const device = uiState.studioDevice || 'mobile';
+    const isDirty = Boolean(uiState.studioDirty);
+    const tabs = [
+      ['presets', 'قالب جاهز'],
+      ['colors', 'الألوان'],
+      ['fonts', 'الخطوط'],
+      ['labels', 'المسمّيات'],
+      ['sections', 'الأقسام والجوال'],
+      ['ai', 'المصمم الذكي (AI)']
     ];
     return `
-      <div class="appearance-split">
-        <div class="card stack">
-          <strong>لوحات الألوان الفاخرة (تُحدّث المعاينة الحية فوراً)</strong>
-          <div class="palette-grid" id="paletteGrid">
-            ${LUXURY_PALETTES.map((p) => `
-              <button type="button" data-palette-id="${p.id}" class="palette-btn${activePalId === p.id ? ' active' : ''}">
-                <div>
-                  <div style="font-weight:700; font-size:13px">${escapeHtml(p.name)}</div>
-                  <div style="font-size:11px; color:var(--muted)">${escapeHtml(p.arName)}</div>
-                </div>
-                <span class="palette-swatches">
-                  <span class="palette-dot" style="background:${p.bg}"></span>
-                  <span class="palette-dot" style="background:${p.surface}"></span>
-                  <span class="palette-dot" style="background:${p.accent}"></span>
-                </span>
-              </button>
-            `).join('')}
+      <div class="st-studio-shell">
+        <div class="card st-studio-bar">
+          <div class="row-wrap" style="gap:10px; align-items:center">
+            <strong>استوديو تخصيص المتجر الكامل</strong>
+            <span id="studioStatusBadge" class="pill ${isDirty ? 'pill-warn' : 'pill-ok'}">${isDirty ? 'مسودة غير منشورة' : 'منشور ومطابق للمتجر'}</span>
           </div>
-
-          <strong style="margin-top:4px">نمط الواجهة الرئيسية للمتجر</strong>
-          <div class="grid-3">
-            ${styles.map((s) => `
-              <button type="button" data-hero-st="${s.id}" class="s2 stack ${cfg.heroStyle === s.id ? 'active-hero' : ''}" style="text-align:right; cursor:pointer; min-height:56px; border: 2px solid ${cfg.heroStyle === s.id ? 'var(--accent)' : 'var(--border)'}; background: ${cfg.heroStyle === s.id ? 'var(--accent-soft)' : 'var(--surface-2)'}; color: var(--text);">
-                <strong style="font-size:13.5px">${s.name}</strong>
-                <span style="font-size:11.5px; color:var(--muted)">${s.desc}</span>
-              </button>
-            `).join('')}
-          </div>
-
-          <div class="grid-2">
-            <div>
-              <label class="field-label">اسم المتجر</label>
-              <input id="appStoreName" class="inp" value="${escapeHtml(cfg.storeName || (storeState.storeMeta && storeState.storeMeta.name) || PROFILE.name)}" />
-            </div>
-            <div>
-              <label class="field-label">نص الزر الرئيسي في الواجهة</label>
-              <input id="appCtaText" class="inp" value="${escapeHtml(cfg.ctaText || '')}" />
-            </div>
-            <div>
-              <label class="field-label">رقم هاتف المتجر (يظهر على الفواتير)</label>
-              <input id="appPhone" class="inp mono" placeholder="091-0000000" value="${escapeHtml(cfg.phone || (storeState.storeMeta && storeState.storeMeta.phone) || (storeState.cloud && storeState.cloud.whatsapp) || '')}" />
-            </div>
-            <div>
-              <label class="field-label">عنوان المتجر (يظهر على الفواتير)</label>
-              <input id="appAddress" class="inp" placeholder="طرابلس — حي الأندلس" value="${escapeHtml(cfg.address || (storeState.storeMeta && storeState.storeMeta.address) || '')}" />
-            </div>
-          </div>
-
-          <div class="grid-2">
-            <div>
-              <label class="field-label">رابط شعار المتجر (URL أو مسار محلي)</label>
-              <input id="appLogoUrl" class="inp mono" dir="ltr" placeholder="https://... أو assets/images/logo.webp" value="${escapeHtml(currentLogo)}" />
-            </div>
-            <div>
-              <label class="field-label">أو رفع شعار مضغوط WebP (سحابي عبر Storage)</label>
-              <input id="appLogoFile" type="file" accept="image/*" class="inp" />
-            </div>
-          </div>
-
-          <div>
-            <label class="field-label">نص سياسة الاستبدال (يظهر في الفواتير ومعاينة المتجر)</label>
-            <textarea id="appExchangePolicy" class="inp" rows="2" placeholder="الاستبدال خلال 3 أيام مع الفاتورة...">${escapeHtml(currentPolicy)}</textarea>
-          </div>
-
-          <div>
-            <button type="button" id="saveAppBtn" class="btn-accent" style="min-height:44px">حفظ وتحديث الواجهة الرئيسية</button>
+          <div class="row-wrap" style="gap:8px">
+            <button type="button" data-st-dev="mobile" class="${device === 'mobile' ? 'btn-accent' : 'btn-ghost'} btn-sm">جوال 390px</button>
+            <button type="button" data-st-dev="desktop" class="${device === 'desktop' ? 'btn-accent' : 'btn-ghost'} btn-sm">كمبيوتر</button>
+            <button type="button" id="studioRevertBtn" class="btn-ghost btn-sm">تراجع</button>
+            <button type="button" id="saveAppBtn" class="btn-accent btn-sm" style="min-height:36px">حفظ ونشر على المتجر</button>
           </div>
         </div>
 
-        <div class="phone-preview-wrap">
-          <strong style="font-size:12.5px; color:var(--muted)">معاينة الموبايل الحية (390px)</strong>
-          <div class="phone-preview-shell" id="livePreviewShell">
-            <div class="phone-preview-notch"></div>
-            <div id="livePreviewMount">${buildLivePreviewHtml(cfg)}</div>
+        <div class="st-studio-grid">
+          <div class="card stack">
+            <div class="st-studio-tabs">
+              ${tabs.map(([k, lbl]) => `<button type="button" class="st-studio-tab ${panel === k ? 'active' : ''}" data-st-panel="${k}">${lbl}</button>`).join('')}
+            </div>
+            <div id="studioPanelMount">
+              ${Studio ? Studio.renderStudioPanel(panel, draft, { palettes: LUXURY_PALETTES, customFonts: uiState.studioCustomFonts || [], aiBrief: uiState.aiThemeBrief || '', aiProposal: uiState.aiThemeProposal || null, posterArchetype: uiState.aiPosterArchetype || 'editorial_photo', posterSubject: uiState.aiPosterSubject || '', posterPrompts: uiState.aiPosterPrompts || null }) : ''}
+            </div>
+          </div>
+
+          <div class="card st-stage-card">
+            <div class="row-between" style="width:100%">
+              <strong style="font-size:12.5px">معاينة المتجر الحية (${device === 'mobile' ? 'جوال 390px' : 'كمبيوتر'})</strong>
+              <span style="font-size:11px; color:var(--muted)">اضغط على أي عنوان بالمعاينة لتعديله مباشرة</span>
+            </div>
+            <div id="livePreviewMount" style="width:100%; display:flex; justify-content:center;">
+              ${Studio ? Studio.buildStudioPreviewHtml(draft, { device, categories: getCatalogCategories(), brands: getCatalogBrands() }) : buildLivePreviewHtml(draft)}
+            </div>
           </div>
         </div>
       </div>
@@ -4130,6 +4241,85 @@
         uiState.editingProductId = null;
         renderAll();
       });
+      document.querySelectorAll('[data-cat-vis]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          uiState.catalogVisFilter = btn.dataset.catVis || 'all';
+          renderAll();
+        });
+      });
+
+      document.querySelectorAll('[data-toggle-vis-prod]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const pid = btn.dataset.toggleVisProd;
+          const target = (storeState.products || []).find((p) => p.id === pid);
+          if (!target) return;
+          const nextShow = target.show_in_storefront === false ? true : false;
+          if (isCloudStaff() && isUuid(pid)) {
+            try {
+              await Supabase.updateStaffRow('products', pid, { show_in_storefront: nextShow });
+              await hydrateAdminFromCloud();
+              invalidateStorefrontCacheSafe();
+              toast(nextShow ? `✓ تم نشر "${target.name}" في المتجر` : `✓ تم تحويل "${target.name}" لمبيعات المحل POS فقط`);
+              renderAll();
+            } catch (err) { toast('⚠ ' + (err.message || 'تعذر تحديث ظهور المنتج')); }
+            return;
+          }
+          target.show_in_storefront = nextShow;
+          persist();
+          toast(nextShow ? `✓ تم نشر "${target.name}" في المتجر` : `✓ تم تحويل "${target.name}" لمبيعات المحل POS فقط`);
+          renderAll();
+        });
+      });
+
+      const addCatTreeBtn = document.getElementById('addCategoryTreeBtn');
+      if (addCatTreeBtn) addCatTreeBtn.addEventListener('click', async () => {
+        const name = (document.getElementById('catTreeNameInp').value || '').trim();
+        const parent_id = (document.getElementById('catTreeParentSel').value || '').trim() || null;
+        const sort_order = parseInt(document.getElementById('catTreeOrderInp').value || '10', 10) || 10;
+        if (!name) return toast('أدخل اسم القسم الجديد');
+        if (isCloudStaff() && Supabase && Supabase.upsertStoreCategory) {
+          try {
+            await Supabase.upsertStoreCategory({ restaurantId: uiState.restaurantId, name, parentId: parent_id, sortOrder: sort_order, showInNav: true, isActive: true });
+            await hydrateAdminFromCloud();
+            invalidateStorefrontCacheSafe();
+            toast(`✓ تم حفظ القسم "${name}" سحابياً`);
+            renderAll();
+          } catch (err) { toast('⚠ ' + (err.message || 'تعذر حفظ القسم سحابياً')); }
+          return;
+        }
+        const cats = getCatalogCategories().slice();
+        cats.push({ id: 'cat_' + Date.now(), name, parent_id, level: parent_id ? 2 : 1, sort_order, show_in_nav: true, is_active: true });
+        storeState.categories = cats;
+        if (window.BoutiqueCore && window.BoutiqueCore.saveCategories) window.BoutiqueCore.saveCategories(cats);
+        persist();
+        toast(`✓ تمت إضافة القسم "${name}"`);
+        renderAll();
+      });
+
+      const addBrandBtn = document.getElementById('addBrandBtn');
+      if (addBrandBtn) addBrandBtn.addEventListener('click', async () => {
+        const name = (document.getElementById('brandNameInp').value || '').trim();
+        const description = (document.getElementById('brandDescInp').value || '').trim();
+        if (!name) return toast('أدخل اسم الدار أو البراند');
+        if (isCloudStaff() && Supabase && Supabase.upsertStoreBrand) {
+          try {
+            await Supabase.upsertStoreBrand({ restaurantId: uiState.restaurantId, name, description, isActive: true });
+            await hydrateAdminFromCloud();
+            invalidateStorefrontCacheSafe();
+            toast(`✓ تم حفظ البراند "${name}" سحابياً`);
+            renderAll();
+          } catch (err) { toast('⚠ ' + (err.message || 'تعذر حفظ البراند سحابياً')); }
+          return;
+        }
+        const brands = getCatalogBrands().slice();
+        brands.push({ id: 'brand_' + Date.now(), name, description, is_active: true });
+        storeState.brands = brands;
+        if (window.BoutiqueCore && window.BoutiqueCore.saveBrands) window.BoutiqueCore.saveBrands(brands);
+        persist();
+        toast(`✓ تمت إضافة البراند "${name}"`);
+        renderAll();
+      });
+
       const saveEditBtn = document.getElementById('saveEditProdBtn');
       if (saveEditBtn) saveEditBtn.addEventListener('click', async () => {
         const pid = uiState.editingProductId;
@@ -4137,14 +4327,34 @@
         const slug = (document.getElementById('editProdSlugInp').value || '').trim();
         const base_price = Number(document.getElementById('editProdPriceInp').value || 0);
         const default_cost = Number(document.getElementById('editProdCostInp').value || 0);
+        const visEl = document.getElementById('editProdVisSel');
+        const show_in_storefront = visEl ? visEl.value !== 'pos' : true;
+        const category_id = (document.getElementById('editProdCatSel')?.value || '').trim() || null;
+        const brand_id = (document.getElementById('editProdBrandSel')?.value || '').trim() || null;
+        const is_new = Boolean(document.getElementById('editProdNewChk')?.checked);
+        const is_featured = Boolean(document.getElementById('editProdFeaturedChk')?.checked);
+        const is_on_sale = Boolean(document.getElementById('editProdSaleChk')?.checked);
+        const fabric_type = (document.getElementById('editProdFabricInp')?.value || '').trim();
+        const care_instructions = (document.getElementById('editProdCareInp')?.value || '').trim();
+        const short_description = (document.getElementById('editProdShortDescInp')?.value || '').trim();
         if (!name) return toast('اسم المنتج مطلوب');
         if (isCloudStaff() && isUuid(pid)) {
           try {
-            await Supabase.updateStaffRow('products', pid, {
+            const cloudPatch = {
               name,
               slug: slug ? slug.toLowerCase().replace(/[^a-z0-9_-]/g, '-') : undefined,
-              base_price: Number(base_price.toFixed(3))
-            });
+              base_price: Number(base_price.toFixed(3)),
+              show_in_storefront,
+              is_new,
+              is_featured,
+              is_on_sale,
+              fabric_type,
+              care_instructions,
+              short_description
+            };
+            if (isUuid(category_id)) cloudPatch.category_id = category_id;
+            if (isUuid(brand_id)) cloudPatch.brand_id = brand_id;
+            await Supabase.updateStaffRow('products', pid, cloudPatch);
             uiState.editingProductId = null;
             await hydrateAdminFromCloud();
             invalidateStorefrontCacheSafe();
@@ -4156,7 +4366,12 @@
           return;
         }
         try {
-          AdminUI.updateProduct(storeState, Engine, pid, { name, slug, base_price, default_cost });
+          AdminUI.updateProduct(storeState, Engine, pid, {
+            name, slug, base_price, default_cost,
+            show_in_storefront, category_id, brand_id,
+            is_new, is_featured, is_on_sale,
+            fabric_type, care_instructions, short_description
+          });
           uiState.editingProductId = null;
           persist();
           toast(`✓ تم تحديث المنتج "${name}"`);
@@ -5308,132 +5523,295 @@
         loadV82SeoPolicies();
       }
     } else if (uiState.tab === 'appearance') {
-      const readDraftAppearanceCfg = () => {
-        const cfg = getStorefrontConfig();
-        const activePalBtn = document.querySelector('#paletteGrid .palette-btn.active');
-        const activeHeroBtn = document.querySelector('[data-hero-st].active-hero');
-        if (activePalBtn) cfg.palette = activePalBtn.dataset.paletteId;
-        if (activeHeroBtn) cfg.heroStyle = activeHeroBtn.dataset.heroSt;
-        const pal = getPaletteById(cfg.palette);
-        cfg.theme = pal.theme;
-        cfg.paletteColors = { bg: pal.bg, surface: pal.surface, accent: pal.accent, text: pal.text };
-        const sn = document.getElementById('appStoreName');
-        const ct = document.getElementById('appCtaText');
-        const ph = document.getElementById('appPhone');
-        const ad = document.getElementById('appAddress');
-        const lg = document.getElementById('appLogoUrl');
-        const ep = document.getElementById('appExchangePolicy');
-        if (sn) cfg.storeName = sn.value.trim() || PROFILE.name;
-        if (ct) cfg.ctaText = ct.value.trim() || cfg.ctaText;
-        if (ph) cfg.phone = ph.value.trim();
-        if (ad) cfg.address = ad.value.trim();
-        if (lg) cfg.logoUrl = lg.value.trim();
-        if (ep) cfg.exchangePolicy = ep.value.trim();
-        return cfg;
-      };
+      const Studio = window.OrbitThemeStudio;
+      if (!uiState.studioDraft) {
+        uiState.studioDraft = Studio ? Studio.normalizeStudioConfig(getStorefrontConfig()) : getStorefrontConfig();
+      }
+      const draft = uiState.studioDraft;
 
-      const refreshLivePreview = (overrideCfg) => {
+      const updateStatusAndPreview = (markDirty = true) => {
+        if (markDirty) uiState.studioDirty = true;
+        const badge = document.getElementById('studioStatusBadge');
+        if (badge) {
+          badge.className = 'pill ' + (uiState.studioDirty ? 'pill-warn' : 'pill-ok');
+          badge.textContent = uiState.studioDirty ? 'مسودة غير منشورة' : 'منشور ومطابق للمتجر';
+        }
         const mount = document.getElementById('livePreviewMount');
-        if (!mount) return;
-        mount.innerHTML = buildLivePreviewHtml(overrideCfg || readDraftAppearanceCfg());
+        if (mount && Studio) {
+          mount.innerHTML = Studio.buildStudioPreviewHtml(draft, {
+            device: uiState.studioDevice || 'mobile',
+            categories: getCatalogCategories(),
+            brands: getCatalogBrands()
+          });
+          bindPreviewClickToEdit();
+        }
       };
 
-      document.querySelectorAll('[data-palette-id]').forEach((b) => {
-        b.addEventListener('click', async () => {
-          document.querySelectorAll('[data-palette-id]').forEach((x) => x.classList.remove('active'));
-          b.classList.add('active');
-          const cfg = readDraftAppearanceCfg();
-          cfg.palette = b.dataset.paletteId;
-          const pal = getPaletteById(cfg.palette);
-          cfg.theme = pal.theme;
-          cfg.paletteColors = { bg: pal.bg, surface: pal.surface, accent: pal.accent, text: pal.text };
-          writeJson(PROFILE.configStorageKey, cfg);
-          refreshLivePreview(cfg);
-          toast(`✓ تم تفعيل لوحة ${pal.name} (${pal.arName})`);
+      const bindPreviewClickToEdit = () => {
+        document.querySelectorAll('[data-studio-edit]').forEach((el) => {
+          el.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const key = el.dataset.studioEdit;
+            uiState.studioPanel = 'labels';
+            renderAll();
+            const inp = document.getElementById('stLbl_' + key);
+            if (inp) { inp.focus(); inp.select(); }
+          });
         });
-      });
+      };
+      bindPreviewClickToEdit();
 
-      document.querySelectorAll('[data-hero-st]').forEach((b) => {
-        b.addEventListener('click', async () => {
-          const cfg = readDraftAppearanceCfg();
-          cfg.heroStyle = b.dataset.heroSt;
-          if (isCloudStaff()) {
-            try {
-              await Supabase.updateStaffRow('restaurants', uiState.restaurantId, { theme_config: cfg });
-              invalidateStorefrontCacheSafe();
-            } catch (err) {
-              toast('⚠ ' + (err.message || 'تعذر حفظ النمط سحابياً'));
-              return;
-            }
-          }
-          writeJson(PROFILE.configStorageKey, cfg);
-          toast(`✓ تم تفعيل نمط ${cfg.heroStyle.toUpperCase()} في الواجهة الرئيسية`);
+      document.querySelectorAll('[data-st-panel]').forEach((b) => {
+        b.addEventListener('click', () => {
+          uiState.studioPanel = b.dataset.stPanel;
           renderAll();
         });
       });
 
-      ['appStoreName', 'appCtaText', 'appLogoUrl', 'appExchangePolicy'].forEach((id) => {
-        const el = document.getElementById(id);
-        if (el) el.addEventListener('input', () => refreshLivePreview());
+      document.querySelectorAll('[data-st-dev]').forEach((b) => {
+        b.addEventListener('click', () => {
+          uiState.studioDevice = b.dataset.stDev;
+          renderAll();
+        });
       });
 
-      const logoFileEl = document.getElementById('appLogoFile');
-      if (logoFileEl) logoFileEl.addEventListener('change', async () => {
-        const file = logoFileEl.files && logoFileEl.files[0];
+      const aiRunBtn = document.getElementById('aiThemeRunBtn');
+      if (aiRunBtn && window.OrbitAiStoreDesigner) {
+        aiRunBtn.addEventListener('click', () => {
+          const brief = (document.getElementById('aiThemeBriefInp')?.value || '').trim();
+          uiState.aiThemeBrief = brief;
+          const proposal = window.OrbitAiStoreDesigner.proposeThemeFromBrief(brief, draft);
+          uiState.aiThemeProposal = proposal;
+          uiState.aiPosterPrompts = proposal.prompts;
+          toast('✓ تم توليد مقترح التصميم وفحص تباين WCAG AA');
+          renderAll();
+        });
+      }
+
+      const aiApplyBtn = document.getElementById('aiThemeApplyBtn');
+      if (aiApplyBtn) {
+        aiApplyBtn.addEventListener('click', () => {
+          const prop = uiState.aiThemeProposal;
+          if (!prop) return;
+          draft.heroStyle = prop.heroStyle || draft.heroStyle;
+          draft.colors = Object.assign({}, draft.colors || {}, prop.colors || {});
+          draft.labels = Object.assign({}, draft.labels || {}, prop.labels || {});
+          draft.storeName = draft.labels.brandName || draft.storeName;
+          draft.ctaText = draft.labels.heroCta || draft.ctaText;
+          if (draft.sections && prop.posterMotion) draft.sections.posterMotion = prop.posterMotion;
+          uiState.studioDirty = true;
+          toast('✓ تم تطبيق مقترح الذكاء الاصطناعي على المعاينة — اضغط حفظ للنشر');
+          renderAll();
+        });
+      }
+
+      const aiPosterGenBtn = document.getElementById('aiPosterGenBtn');
+      if (aiPosterGenBtn && window.OrbitAiStoreDesigner) {
+        aiPosterGenBtn.addEventListener('click', () => {
+          const arch = document.getElementById('aiPosterArchetypeSel')?.value || 'editorial_photo';
+          const subj = (document.getElementById('aiPosterSubjectInp')?.value || '').trim();
+          uiState.aiPosterArchetype = arch;
+          uiState.aiPosterSubject = subj;
+          uiState.aiPosterPrompts = window.OrbitAiStoreDesigner.buildPosterPrompts({
+            brandName: (draft.labels && draft.labels.brandName) || draft.storeName,
+            heroMode: draft.heroStyle || 'runway',
+            archetype: arch,
+            focalSubject: subj,
+            colors: draft.colors || {}
+          });
+          toast('✓ تم تحديث برومبتات البوستر وموشن 21st.dev');
+          renderAll();
+        });
+      }
+
+      const copyTextSafe = (elId, label) => {
+        const el = document.getElementById(elId);
+        if (!el) return;
+        const txt = el.value || '';
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(() => toast(`✓ تم نسخ ${label}`)).catch(() => {
+            el.select(); document.execCommand('copy'); toast(`✓ تم نسخ ${label}`);
+          });
+        } else {
+          el.select(); document.execCommand('copy'); toast(`✓ تم نسخ ${label}`);
+        }
+      };
+      const cpVis = document.getElementById('copyVisualPromptBtn');
+      if (cpVis) cpVis.addEventListener('click', () => copyTextSafe('aiVisualPromptOut', 'برومبت الصورة السينمائية'));
+      const cpMot = document.getElementById('copyMotionPromptBtn');
+      if (cpMot) cpMot.addEventListener('click', () => copyTextSafe('aiMotionPromptOut', 'برومبت موشن 21st.dev'));
+
+      document.querySelectorAll('[data-st-preset]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const p = Studio && Studio.INDUSTRY_PRESETS[b.dataset.stPreset];
+          if (!p) return;
+          draft.presetKey = b.dataset.stPreset;
+          draft.palette = p.palette;
+          draft.colors = Object.assign({}, p.colors);
+          draft.labels = Object.assign({}, p.labels);
+          draft.storeName = p.labels.brandName;
+          draft.ctaText = p.labels.heroCta;
+          draft.sections.heroImage = p.heroImage;
+          uiState.studioDirty = true;
+          toast(`✓ تم تطبيق قالب "${p.name}" كمسودة — اضغط حفظ للنشر`);
+          renderAll();
+        });
+      });
+
+      document.querySelectorAll('[data-palette-id]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const pal = getPaletteById(b.dataset.paletteId);
+          draft.palette = pal.id;
+          draft.theme = pal.theme;
+          draft.paletteColors = { bg: pal.bg, surface: pal.surface, accent: pal.accent, text: pal.text };
+          draft.colors.canvas = pal.bg;
+          draft.colors.surface = pal.surface;
+          draft.colors.accent = pal.accent;
+          draft.colors.ink = pal.text;
+          uiState.studioDirty = true;
+          toast(`✓ تم تفعيل لوحة ${pal.name} كمسودة`);
+          renderAll();
+        });
+      });
+
+      document.querySelectorAll('[data-hero-st]').forEach((b) => {
+        b.addEventListener('click', () => {
+          draft.heroStyle = b.dataset.heroSt;
+          uiState.studioDirty = true;
+          renderAll();
+        });
+      });
+
+      document.querySelectorAll('[data-st-color]').forEach((inp) => {
+        inp.addEventListener('input', () => {
+          draft.colors[inp.dataset.stColor] = inp.value;
+          if (inp.previousElementSibling) inp.previousElementSibling.textContent = inp.value;
+          updateStatusAndPreview(true);
+        });
+      });
+
+      document.querySelectorAll('[data-st-label]').forEach((inp) => {
+        inp.addEventListener('input', () => {
+          const k = inp.dataset.stLabel;
+          draft.labels[k] = inp.value;
+          if (k === 'brandName') draft.storeName = inp.value;
+          if (k === 'heroCta') draft.ctaText = inp.value;
+          updateStatusAndPreview(true);
+        });
+      });
+
+      const bindField = (id, fn) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('input', () => { fn(el.value); updateStatusAndPreview(true); });
+      };
+      bindField('appStoreName', (v) => { draft.storeName = v.trim() || PROFILE.name; draft.labels.brandName = draft.storeName; });
+      bindField('appCtaText', (v) => { draft.ctaText = v.trim(); draft.labels.heroCta = draft.ctaText; });
+      bindField('appPhone', (v) => { draft.phone = v.trim(); });
+      bindField('appAddress', (v) => { draft.address = v.trim(); });
+      bindField('appLogoUrl', (v) => { draft.logoUrl = v.trim(); });
+      bindField('appExchangePolicy', (v) => { draft.exchangePolicy = v.trim(); });
+
+      const fontSel = document.getElementById('stFontSelect');
+      if (fontSel) fontSel.addEventListener('change', () => { draft.typography.fontFamily = fontSel.value; updateStatusAndPreview(true); });
+
+      const headScale = document.getElementById('stHeadScaleInp');
+      if (headScale) headScale.addEventListener('input', () => {
+        draft.typography.headingScale = parseFloat(headScale.value);
+        const lbl = document.getElementById('stHeadScaleLbl');
+        if (lbl) lbl.textContent = Math.round(draft.typography.headingScale * 100) + '%';
+        updateStatusAndPreview(true);
+      });
+
+      const bodySize = document.getElementById('stBodySizeInp');
+      if (bodySize) bodySize.addEventListener('input', () => {
+        draft.typography.bodySize = parseInt(bodySize.value, 10);
+        const lbl = document.getElementById('stBodySizeLbl');
+        if (lbl) lbl.textContent = draft.typography.bodySize + 'px';
+        updateStatusAndPreview(true);
+      });
+
+      const fontFile = document.getElementById('stCustomFontFile');
+      if (fontFile) fontFile.addEventListener('change', async () => {
+        const file = fontFile.files && fontFile.files[0];
         if (!file) return;
         try {
-          if (isCloudStaff() && Supabase && Supabase.uploadProductImage && window.OrbitMedia && window.OrbitMedia.compressImageToWebP) {
-            const compressed = await window.OrbitMedia.compressImageToWebP(file, {
-              maxWidth: 480,
-              quality: 0.84,
-              maxBytes: 80 * 1024
-            });
-            const up = await Supabase.uploadProductImage(compressed.blob, {
-              restaurantId: uiState.restaurantId,
-              folder: 'products',
-              entityId: 'brand-logo'
-            });
-            if (uiState._logoPreviewBlobUrl) {
-              URL.revokeObjectURL(uiState._logoPreviewBlobUrl);
-              uiState._logoPreviewBlobUrl = '';
-            }
-            const inp = document.getElementById('appLogoUrl');
-            if (inp && up && up.publicUrl) inp.value = up.publicUrl;
-            refreshLivePreview();
-            toast('✓ تم ضغط ورفع شعار المتجر إلى Storage بنجاح');
-          } else {
-            if (uiState._logoPreviewBlobUrl) {
-              URL.revokeObjectURL(uiState._logoPreviewBlobUrl);
-            }
-            const blobUrl = URL.createObjectURL(file);
-            uiState._logoPreviewBlobUrl = blobUrl;
-            const previewCfg = readDraftAppearanceCfg();
-            previewCfg.logoUrl = blobUrl;
-            refreshLivePreview(previewCfg);
-            toast('معاينة محلية للشعار — اربط Supabase Storage لرفع دائم بدون Base64');
-          }
+          const cleanName = file.name.replace(/\.[^.]+$/, '');
+          const family = 'OrbitCustom_' + Date.now();
+          const face = new FontFace(family, await file.arrayBuffer());
+          await face.load();
+          document.fonts.add(face);
+          uiState.studioCustomFonts = (uiState.studioCustomFonts || []).concat([{ name: cleanName, family }]);
+          draft.typography.fontFamily = `'${family}', 'Readex Pro', sans-serif`;
+          draft.typography.customFontName = cleanName;
+          uiState.studioDirty = true;
+          toast(`✓ تم تحميل وتطبيق الخط "${cleanName}" في المعاينة`);
+          renderAll();
         } catch (err) {
-          toast('⚠ ' + (err.message || 'تعذر معالجة صورة الشعار'));
+          toast('⚠ تعذر قراءة ملف الخط — تأكد أنه woff2 أو ttf أو otf');
         }
+      });
+
+      const heroImgSel = document.getElementById('stHeroImgSel');
+      if (heroImgSel) heroImgSel.addEventListener('change', () => { draft.sections.heroImage = heroImgSel.value; updateStatusAndPreview(true); });
+      const motionSel = document.getElementById('stPosterMotionSel');
+      if (motionSel) motionSel.addEventListener('change', () => { draft.sections.posterMotion = motionSel.value; updateStatusAndPreview(true); });
+      document.querySelectorAll('[data-st-sec]').forEach((chk) => {
+        chk.addEventListener('change', () => { draft.sections[chk.dataset.stSec] = chk.checked; updateStatusAndPreview(true); });
+      });
+
+      const mobStyleSel = document.getElementById('stMobNavStyleSel');
+      if (mobStyleSel) mobStyleSel.addEventListener('change', () => { draft.mobileNav.style = mobStyleSel.value; updateStatusAndPreview(true); });
+      document.querySelectorAll('[data-mnav-toggle]').forEach((chk) => {
+        chk.addEventListener('change', () => {
+          const idx = parseInt(chk.dataset.mnavToggle, 10);
+          if (draft.mobileNav.items[idx]) draft.mobileNav.items[idx].enabled = chk.checked;
+          updateStatusAndPreview(true);
+        });
+      });
+      document.querySelectorAll('[data-mnav-label]').forEach((inp) => {
+        inp.addEventListener('input', () => {
+          const idx = parseInt(inp.dataset.mnavLabel, 10);
+          if (draft.mobileNav.items[idx]) draft.mobileNav.items[idx].label = inp.value;
+          updateStatusAndPreview(true);
+        });
+      });
+      document.querySelectorAll('[data-mnav-icon]').forEach((sel) => {
+        sel.addEventListener('change', () => {
+          const idx = parseInt(sel.dataset.mnavIcon, 10);
+          if (draft.mobileNav.items[idx]) draft.mobileNav.items[idx].icon = sel.value;
+          updateStatusAndPreview(true);
+        });
+      });
+
+      const revertBtn = document.getElementById('studioRevertBtn');
+      if (revertBtn) revertBtn.addEventListener('click', () => {
+        uiState.studioDraft = Studio ? Studio.normalizeStudioConfig(getStorefrontConfig()) : getStorefrontConfig();
+        uiState.studioDirty = false;
+        toast('تم التراجع عن التعديلات غير المنشورة');
+        renderAll();
       });
 
       const sa = document.getElementById('saveAppBtn');
       if (sa) sa.addEventListener('click', async () => {
-        const cfg = readDraftAppearanceCfg();
+        const cfg = Studio ? Studio.normalizeStudioConfig(draft) : Object.assign({}, draft);
         if (String(cfg.logoUrl || '').startsWith('data:image')) {
           toast('⚠ يُمنع حفظ صور Base64 في قاعدة البيانات — استخدم رابط URL أو رفع Storage');
           return;
         }
         if (isCloudStaff()) {
           try {
-            await Supabase.updateStaffRow('restaurants', uiState.restaurantId, {
-              name: cfg.storeName,
-              phone: cfg.phone,
-              address: cfg.address,
-              theme_config: cfg
-            });
+            if (Supabase.updateRestaurantThemeConfig) {
+              await Supabase.updateRestaurantThemeConfig(uiState.restaurantId, cfg);
+            } else {
+              await Supabase.updateStaffRow('restaurants', uiState.restaurantId, {
+                name: cfg.storeName,
+                phone: cfg.phone,
+                address: cfg.address,
+                theme_config: cfg
+              });
+            }
           } catch (err) {
-            toast('⚠ ' + (err.message || 'تعذر حفظ مظهر المتجر سحابياً'));
+            toast('⚠ ' + (err.message || 'تعذر نشر تعديلات الاستوديو سحابياً'));
             return;
           }
         }
@@ -5446,10 +5824,11 @@
           theme_config: cfg
         });
         writeJson(PROFILE.configStorageKey, cfg);
+        uiState.studioDirty = false;
         persist();
-        refreshLivePreview(cfg);
         invalidateStorefrontCacheSafe();
-        toast(isCloudStaff() ? '✓ تم حفظ مظهر وبيانات المتجر سحابياً' : '✓ تم حفظ مظهر الواجهة الرئيسية');
+        updateStatusAndPreview(false);
+        toast(isCloudStaff() ? '✓ تم حفظ ونشر تصميم المتجر سحابياً' : '✓ تم حفظ ونشر تصميم المتجر بنجاح');
       });
     } else if (uiState.tab === 'system') {
       const sc = document.getElementById('saveCloudBtn');

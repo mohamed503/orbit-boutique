@@ -30,7 +30,9 @@
   const KEYS = {
     CONFIG: PROFILE.configStorageKey || 'orbit_women_config_v1',
     ERP_STATE: PROFILE.stateStorageKey || 'orbit_women_erp_state_v2',
-    PRODUCTS: 'orbit_women_products_v2'
+    PRODUCTS: 'orbit_women_products_v2',
+    CATEGORIES: 'orbit_women_categories_v1',
+    BRANDS: 'orbit_women_brands_v1'
   };
 
   const DEFAULT_CONFIG = {
@@ -64,8 +66,56 @@
         img: 'assets/images/blazer.webp'
       }
     ],
-    diveProductId: 'handbag-atelier'
+    diveProductId: 'handbag-atelier',
+    palette: 'ivory-gold',
+    logoUrl: '',
+    promoBanner: {
+      enabled: true,
+      badge: 'عرض الموسم',
+      title: 'شحن مجاني داخل طرابلس للطلبات فوق 200 د.ل',
+      subtitle: 'استخدمي كود WELCOME10 لخصم 10% على أول طلب',
+      couponCode: 'WELCOME10',
+      ctaText: 'تسوقي العروض'
+    },
+    howItWorks: {
+      enabled: true,
+      title: 'تجربة تسوّق راقية في 3 خطوات',
+      steps: [
+        { num: '01', title: 'اختاري إطلالتك', desc: 'تصفّحي العبايات والفساتين وحددي اللون والمقاس بدقة.' },
+        { num: '02', title: 'أكّدي طلبك بسهولة', desc: 'أدخلي عنوانك في طرابلس أو أي مدينة ليبية دون تسجيل معقد.' },
+        { num: '03', title: 'توصيل سريع والدفع عند الاستلام', desc: 'تتبع لحظي لطلبك مع خيار المعاينة والاستبدال المرن.' }
+      ]
+    },
+    footer: {
+      about: 'دار أزياء نسائية ليبية تجمع بين الفخامة الهادئة، خامات الكريب والساتان المختارة بعناية، والتوصيل الموثوق.',
+      phone: '091-1234567',
+      whatsapp: '218911234567',
+      address: 'طرابلس — حي الأندلس، ليبيا',
+      hours: 'يومياً من 10:00 صباحاً حتى 10:00 مساءً',
+      instagram: '',
+      facebook: '',
+      tiktok: ''
+    }
   };
+
+  // Dual-mode 2-level hierarchical fashion categories (Level 1 = Main, Level 2 = Sub)
+  const DEFAULT_CATEGORIES = [
+    { id: 'cat_abayas', parent_id: null, level: 1, name: 'عبايات', slug: 'abayas', image_url: 'assets/images/abaya.webp', icon_key: 'abaya', backdrop_key: 'cream', show_in_nav: true, sort_order: 1, is_active: true },
+    { id: 'cat_abayas_daily', parent_id: 'cat_abayas', level: 2, name: 'عبايات يومية', slug: 'daily-abayas', image_url: 'assets/images/abaya.webp', icon_key: 'abaya', backdrop_key: 'cream', show_in_nav: true, sort_order: 1, is_active: true },
+    { id: 'cat_abayas_occasion', parent_id: 'cat_abayas', level: 2, name: 'عبايات مناسبات', slug: 'occasion-abayas', image_url: 'assets/images/abaya.webp', icon_key: 'abaya', backdrop_key: 'cream', show_in_nav: true, sort_order: 2, is_active: true },
+    { id: 'cat_dresses', parent_id: null, level: 1, name: 'فساتين', slug: 'dresses', image_url: 'assets/images/dress.webp', icon_key: 'dress', backdrop_key: 'champagne', show_in_nav: true, sort_order: 2, is_active: true },
+    { id: 'cat_dresses_evening', parent_id: 'cat_dresses', level: 2, name: 'فساتين سهرة', slug: 'evening-dresses', image_url: 'assets/images/dress.webp', icon_key: 'dress', backdrop_key: 'champagne', show_in_nav: true, sort_order: 1, is_active: true },
+    { id: 'cat_dresses_casual', parent_id: 'cat_dresses', level: 2, name: 'فساتين كاجوال', slug: 'casual-dresses', image_url: 'assets/images/dress.webp', icon_key: 'dress', backdrop_key: 'champagne', show_in_nav: true, sort_order: 2, is_active: true },
+    { id: 'cat_suits', parent_id: null, level: 1, name: 'بدلات', slug: 'suits', image_url: 'assets/images/blazer.webp', icon_key: 'suit', backdrop_key: 'ivory', show_in_nav: true, sort_order: 3, is_active: true },
+    { id: 'cat_bags', parent_id: null, level: 1, name: 'حقائب', slug: 'bags', image_url: 'assets/images/handbag.webp', icon_key: 'bag', backdrop_key: 'taupe', show_in_nav: true, sort_order: 4, is_active: true }
+  ];
+
+  // Dual-mode luxury fashion brands (own house brand + partner brands)
+  const DEFAULT_BRANDS = [
+    { id: 'brand_orbit', name: 'أوربت أتيليه', slug: 'orbit-atelier', logo_url: '', description: 'إنتاجنا الحصري بخامات فاخرة وتفصيل متقن.', is_own_brand: true, sort_order: 1, is_active: true },
+    { id: 'brand_yasmin', name: 'دار الياسمين', slug: 'dar-alyasmin', logo_url: '', description: 'تشكيلة عبايات وكريب ياباني للمناسبات.', is_own_brand: false, sort_order: 2, is_active: true },
+    { id: 'brand_lamar', name: 'لامار كوتور', slug: 'lamar-couture', logo_url: '', description: 'فساتين سهرة وبدلات رسمية معاصرة.', is_own_brand: false, sort_order: 3, is_active: true }
+  ];
 
   // Strictly public storefront catalog (NO cost / cost_price fields exposed to visitors)
   const DEFAULT_PRODUCTS = [
@@ -73,6 +123,19 @@
       id: 'prod_abaya',
       sku: 'OW-ABY',
       category: 'عبايات',
+      categoryId: 'cat_abayas_occasion',
+      parentCategoryId: 'cat_abayas',
+      subCategoryName: 'عبايات مناسبات',
+      brandId: 'brand_orbit',
+      brandName: 'أوربت أتيليه',
+      compareAtPrice: 435,
+      showInStorefront: true,
+      isFeatured: true,
+      isNew: true,
+      isOnSale: true,
+      fabricType: 'كريب ياباني حريري مطفي',
+      careInstructions: 'غسيل جاف أو بخار لطيف بدرجة منخفضة',
+      shortDesc: 'حرير كريب ياباني بتطريز ذهبي ناعم وطرحة متناسقة.',
       name: 'عباية الكريب الياباني الحريري',
       shortName: 'عباية الكريب الحريري',
       desc: 'عباية مفتوحة من حرير الكريب الياباني المطفي مع حواف ذهبية دقيقة وطرحة متناسقة — تدعم اختيار الألوان والمقاسات والخدمات الإضافية.',
@@ -92,6 +155,19 @@
       id: 'dress-champagne',
       sku: 'OB-DRS-02',
       category: 'فساتين',
+      categoryId: 'cat_dresses_evening',
+      parentCategoryId: 'cat_dresses',
+      subCategoryName: 'فساتين سهرة',
+      brandId: 'brand_lamar',
+      brandName: 'لامار كوتور',
+      compareAtPrice: 570,
+      showInStorefront: true,
+      isFeatured: true,
+      isNew: false,
+      isOnSale: true,
+      fabricType: 'ساتان حريري بليسيه',
+      careInstructions: 'تنظيف جاف فقط للحفاظ على طيّات البليسيه',
+      shortDesc: 'فستان ماكسي بلمعة حريرية هادئة وأكمام بليسيه.',
       name: 'فستان ساتان الشامبين',
       shortName: 'فستان شامبين',
       desc: 'فستان ماكسي بأكمام طويلة وأساور بليسيه ناعمة من الساتان الحريري الفاخر.',
@@ -111,6 +187,19 @@
       id: 'suit-ivory',
       sku: 'OB-SUT-03',
       category: 'بدلات',
+      categoryId: 'cat_suits',
+      parentCategoryId: null,
+      subCategoryName: '',
+      brandId: 'brand_lamar',
+      brandName: 'لامار كوتور',
+      compareAtPrice: 535,
+      showInStorefront: true,
+      isFeatured: false,
+      isNew: true,
+      isOnSale: true,
+      fabricType: 'كتّان طبيعي مبطن',
+      careInstructions: 'غسيل بارد أو تنظيف جاف مع كي بالبخار',
+      shortDesc: 'بليزر مخصّر وبنطال واسع بقصّة معمارية راقية.',
       name: 'بدلة الكتّان العاجية',
       shortName: 'بدلة عاجية',
       desc: 'بليزر مزدوج الأزرار مع بنطال واسع بقصة معمارية راقية للاجتماعات والمناسبات النهارية.',
@@ -130,6 +219,19 @@
       id: 'handbag-atelier',
       sku: 'OB-BAG-04',
       category: 'حقائب',
+      categoryId: 'cat_bags',
+      parentCategoryId: null,
+      subCategoryName: '',
+      brandId: 'brand_orbit',
+      brandName: 'أوربت أتيليه',
+      compareAtPrice: 460,
+      showInStorefront: true,
+      isFeatured: true,
+      isNew: false,
+      isOnSale: true,
+      fabricType: 'جلد طبيعي ناعم بقفل معدني ذهبي',
+      careInstructions: 'تُحفظ داخل الكيس القماشي بعيداً عن الرطوبة',
+      shortDesc: 'حقيبة جلدية منحوتة بقفل ذهبي مطفي لإطلالة متكاملة.',
       name: 'حقيبة الكشمير المنحوتة',
       shortName: 'حقيبة كشمير',
       desc: 'حقيبة جلد طبيعي ناعم بقفل معدني ذهبي مطفي وتصميم انسيابي خفيف يناسب الإطلالة اليومية والمسائية.',
@@ -156,6 +258,8 @@
   const cloudRuntime = {
     active: false,
     restaurant: null,
+    categories: null,
+    brands: null,
     products: null,
     zones: null,
     odooConfigsByProduct: {}
@@ -253,7 +357,7 @@
         return { ok: false, mode: 'local' };
       }
       const force = Boolean(opts && opts.force);
-      const SWR_KEY = 'orbit_swr_storefront_v1';
+      const SWR_KEY = 'orbit_swr_storefront_v2';
       const SWR_TTL_MS = 10 * 60 * 1000; // 10 min fresh TTL (protects 5GB Supabase Free Egress)
       try {
         let bundle = null;
@@ -273,6 +377,13 @@
         }
         cloudRuntime.active = true;
         cloudRuntime.restaurant = bundle.restaurant;
+        cloudRuntime.categories = Array.isArray(bundle.categories) ? clone(bundle.categories) : [];
+        cloudRuntime.brands = Array.isArray(bundle.brands) ? clone(bundle.brands) : [];
+
+        const catById = {};
+        cloudRuntime.categories.forEach((c) => { catById[c.id] = c; });
+        const brandById = {};
+        cloudRuntime.brands.forEach((b) => { brandById[b.id] = b; });
 
         const odooMap = {};
         const fallbackImgs = [
@@ -333,18 +444,42 @@
                   }))
                 : [{ id: 'default', name: 'قياسي', colorHex: '#221B17', img: imgs[0] }]);
 
+          const catObj = p.category_id ? catById[p.category_id] : null;
+          const parentCatObj = (catObj && catObj.parent_id) ? catById[catObj.parent_id] : null;
+          const mainCategoryName = parentCatObj ? parentCatObj.name : (catObj ? catObj.name : 'تشكيلة البوتيك');
+          const subCategoryName = parentCatObj && catObj ? catObj.name : '';
+          const brandObj = p.brand_id ? brandById[p.brand_id] : null;
+          const comparePrice = p.compare_at_price != null ? Number(p.compare_at_price) : null;
+          const basePrice = Number(p.base_price || 0);
+          const computedDiscount = (comparePrice && comparePrice > basePrice)
+            ? `-${Math.round((1 - basePrice / comparePrice) * 100)}%`
+            : '';
+
           return {
             id: p.id,
             sku: p.slug || p.id,
-            category: 'تشكيلة البوتيك',
+            category: mainCategoryName,
+            categoryId: p.category_id || null,
+            parentCategoryId: parentCatObj ? parentCatObj.id : (catObj ? catObj.id : null),
+            subCategoryName,
+            brandId: p.brand_id || null,
+            brandName: brandObj ? brandObj.name : '',
             name: p.name,
             shortName: p.name,
+            shortDesc: p.short_description || '',
             desc: p.description || '',
-            price: Number(p.base_price || 0),
-            discount: (p.compare_at_price && Number(p.compare_at_price) > Number(p.base_price))
-              ? `-${Math.round((1 - Number(p.base_price) / Number(p.compare_at_price)) * 100)}%`
-              : '',
-            displayMode: 'portrait',
+            fabricType: p.fabric_type || '',
+            careInstructions: p.care_instructions || '',
+            price: basePrice,
+            compareAtPrice: comparePrice,
+            discount: computedDiscount,
+            showInStorefront: p.show_in_storefront !== false,
+            isFeatured: Boolean(p.is_featured),
+            isNew: Boolean(p.is_new),
+            isOnSale: Boolean(p.is_on_sale || computedDiscount),
+            isActive: p.is_active !== false,
+            displayMode: p.display_mode || 'portrait',
+            images: imgs,
             hasOdooVariants: hasOdoo,
             stock: pVariants.reduce((s, v) => s + Number(v.stock_qty || 0), 0),
             sizes: ['قياسي'],
@@ -373,12 +508,67 @@
       }
     },
     getConfig() {
+      const defaults = clone(DEFAULT_CONFIG);
+      if (cloudRuntime.active && cloudRuntime.restaurant) {
+        const tc = (cloudRuntime.restaurant.theme_config && typeof cloudRuntime.restaurant.theme_config === 'object')
+          ? clone(cloudRuntime.restaurant.theme_config)
+          : {};
+        const merged = Object.assign({}, defaults, tc);
+        if (tc.promoBanner && typeof tc.promoBanner === 'object') {
+          merged.promoBanner = Object.assign({}, defaults.promoBanner, tc.promoBanner);
+        }
+        if (tc.howItWorks && typeof tc.howItWorks === 'object') {
+          merged.howItWorks = Object.assign({}, defaults.howItWorks, tc.howItWorks);
+        }
+        if (tc.footer && typeof tc.footer === 'object') {
+          merged.footer = Object.assign({}, defaults.footer, tc.footer);
+        }
+        if (cloudRuntime.restaurant.name && !tc.storeName) {
+          merged.storeName = cloudRuntime.restaurant.name;
+        }
+        if (cloudRuntime.restaurant.whatsapp_phone && (!merged.footer || !merged.footer.whatsapp)) {
+          merged.footer = Object.assign({}, merged.footer || {}, { whatsapp: cloudRuntime.restaurant.whatsapp_phone });
+        }
+        if (cloudRuntime.restaurant.phone && (!merged.footer || !merged.footer.phone)) {
+          merged.footer = Object.assign({}, merged.footer || {}, { phone: cloudRuntime.restaurant.phone });
+        }
+        if (cloudRuntime.restaurant.address && (!merged.footer || !merged.footer.address)) {
+          merged.footer = Object.assign({}, merged.footer || {}, { address: cloudRuntime.restaurant.address });
+        }
+        return merged;
+      }
       const saved = readJSON(KEYS.CONFIG, {});
-      const base = Object.assign({}, clone(DEFAULT_CONFIG), saved);
-      if (cloudRuntime.active && cloudRuntime.restaurant && cloudRuntime.restaurant.name && !saved.storeName) {
-        base.storeName = cloudRuntime.restaurant.name;
+      const base = Object.assign({}, defaults, saved);
+      if (saved && saved.promoBanner && typeof saved.promoBanner === 'object') {
+        base.promoBanner = Object.assign({}, defaults.promoBanner, saved.promoBanner);
+      }
+      if (saved && saved.howItWorks && typeof saved.howItWorks === 'object') {
+        base.howItWorks = Object.assign({}, defaults.howItWorks, saved.howItWorks);
+      }
+      if (saved && saved.footer && typeof saved.footer === 'object') {
+        base.footer = Object.assign({}, defaults.footer, saved.footer);
       }
       return base;
+    },
+    getCategories(opts) {
+      const includeInactive = Boolean(opts && opts.includeInactive);
+      const list = (cloudRuntime.active && Array.isArray(cloudRuntime.categories))
+        ? clone(cloudRuntime.categories)
+        : readJSON(KEYS.CATEGORIES, DEFAULT_CATEGORIES);
+      return includeInactive ? list : list.filter((c) => c && c.is_active !== false);
+    },
+    saveCategories(list) {
+      writeJSON(KEYS.CATEGORIES, Array.isArray(list) ? list : []);
+    },
+    getBrands(opts) {
+      const includeInactive = Boolean(opts && opts.includeInactive);
+      const list = (cloudRuntime.active && Array.isArray(cloudRuntime.brands))
+        ? clone(cloudRuntime.brands)
+        : readJSON(KEYS.BRANDS, DEFAULT_BRANDS);
+      return includeInactive ? list : list.filter((b) => b && b.is_active !== false);
+    },
+    saveBrands(list) {
+      writeJSON(KEYS.BRANDS, Array.isArray(list) ? list : []);
     },
     saveConfig(cfg) {
       writeJSON(KEYS.CONFIG, cfg);
@@ -408,13 +598,15 @@
         variants: (erp.variants || []).map(sanitizePublicVariant)
       };
     },
-    getProducts() {
-      if (cloudRuntime.active && Array.isArray(cloudRuntime.products) && cloudRuntime.products.length) {
-        return clone(cloudRuntime.products);
+    getProducts(opts) {
+      const includeHidden = Boolean(opts && opts.includeHidden);
+      if (cloudRuntime.active && Array.isArray(cloudRuntime.products)) {
+        const cloudList = clone(cloudRuntime.products);
+        return includeHidden ? cloudList : cloudList.filter((p) => p && p.isActive !== false && p.showInStorefront !== false);
       }
       const list = readJSON(KEYS.PRODUCTS, DEFAULT_PRODUCTS);
       const erp = getSharedErpState();
-      return list.map((p) => {
+      const mapped = list.map((p) => {
         const clean = clone(p);
         delete clean.cost;
         delete clean.cost_price;
@@ -444,6 +636,7 @@
         }
         return clean;
       });
+      return includeHidden ? mapped : mapped.filter((p) => p && p.isActive !== false && p.showInStorefront !== false);
     },
     saveProducts(list) {
       const cleanList = (list || []).map((p) => {
