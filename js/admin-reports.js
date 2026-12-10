@@ -767,8 +767,10 @@
           <div style="display:flex; gap:8px; align-items:center;">
             <span class="pill ${isCloud ? 'pill-ok' : 'pill-warn'}">${isCloud ? 'بيانات سحابية حيّة (IFRS)' : 'محاكاة محلية (معاينة)'}</span>
             <button type="button" id="repRefreshBtn" class="btn-ghost btn-sm">${repState.loading ? 'جاري التحديث...' : 'تحديث التقرير'}</button>
+            <button type="button" id="exportRepXlsxBtn" class="btn-accent btn-sm">تصدير Excel (.xlsx)</button>
             <button type="button" id="exportRepCsvBtn" class="btn-ghost btn-sm">تصدير CSV</button>
             <button type="button" id="repPrintBtn" class="btn-ghost btn-sm">طباعة / PDF</button>
+            <button type="button" id="repShareWaBtn" class="btn-ghost btn-sm">مشاركة واتساب</button>
           </div>
         </div>
 
@@ -1720,6 +1722,42 @@
     if (printBtn) {
       printBtn.addEventListener('click', () => {
         window.print();
+      });
+    }
+
+    const xlsxBtn = document.getElementById('exportRepXlsxBtn');
+    if (xlsxBtn) {
+      xlsxBtn.addEventListener('click', () => {
+        const Xlsx = global.OrbitXlsxEngine;
+        if (!Xlsx || typeof Xlsx.downloadXlsx !== 'function') {
+          if (toast) toast('محرك Excel المحلي غير محمّل');
+          return;
+        }
+        const { filename, csvBody } = buildReportCsv(repState);
+        const parsed = Xlsx.parseCsvRows(csvBody);
+        const headers = parsed.length ? parsed[0] : ['تقرير'];
+        const rows = parsed.slice(1).map((r) => r.map((cell) => {
+          const num = Number(cell);
+          return (cell !== '' && Number.isFinite(num) && /^-?\d+(\.\d+)?$/.test(cell)) ? num : cell;
+        }));
+        const moneyCols = [];
+        headers.forEach((h, idx) => {
+          if (/(د\.ل|مدين|دائن|رصيد|مبلغ|صافي|إجمالي|قيمة|تدفق|ربح|مبيعات|تكلفة)/i.test(String(h))) {
+            moneyCols.push(idx);
+          }
+        });
+        const xlsxName = String(filename || 'report.csv').replace(/\.csv$/i, '.xlsx');
+        Xlsx.downloadXlsx(xlsxName, [{ name: repState.sub || 'IFRS_Report', headers, rows, moneyCols }]);
+        if (toast) toast('✓ تم تصدير ملف Excel (.xlsx) بنجاح (RTL · 0.000 د.ل)');
+      });
+    }
+
+    const shareWaBtn = document.getElementById('repShareWaBtn');
+    if (shareWaBtn) {
+      shareWaBtn.addEventListener('click', () => {
+        const { filename } = buildReportCsv(repState);
+        const msg = `ملخص التقرير المالي (${repState.sub || 'IFRS'}) — الفترة ${repState.from || ''} إلى ${repState.to || ''}\nالملف: ${filename.replace(/\.csv$/i, '.pdf')}\nتم التوليد من نظام أوربت بوتيك ERP (الدقة 0.000 د.ل).`;
+        window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
       });
     }
 

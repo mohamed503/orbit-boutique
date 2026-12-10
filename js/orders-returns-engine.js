@@ -240,7 +240,7 @@
 
   const DEFAULT_EXCHANGE_POLICY = 'يُسمح بالاستبدال خلال 3 أيام من الاستلام بحالة القطعة الأصلية مع البطاقة والفاتورة.';
 
-  // Zero-dependency Local QR Code Model 2 SVG Generator (Version 3-L, 29x29, up to 53 UTF-8 bytes)
+  // Zero-dependency Local QR Code Model 2 SVG Generator (AUD-09: Version 8-L, 49x49, up to 192 UTF-8 bytes)
   const QR_GF_EXP = new Uint8Array(512);
   const QR_GF_LOG = new Uint8Array(256);
   (function initQrGf() {
@@ -284,14 +284,16 @@
     return rem;
   }
 
-  function encodeQrMatrixV3L(text) {
+  function encodeQrMatrixV8L(text) {
     const rawStr = String(text || '?track=ORBIT');
     const bytes = typeof TextEncoder !== 'undefined'
-      ? Array.from(new TextEncoder().encode(rawStr)).slice(0, 53)
-      : Array.from(rawStr).map((ch) => ch.charCodeAt(0) & 0xff).slice(0, 53);
+      ? Array.from(new TextEncoder().encode(rawStr)).slice(0, 192)
+      : Array.from(rawStr).map((ch) => ch.charCodeAt(0) & 0xff).slice(0, 192);
 
-    const DATA_CW = 55;
-    const EC_CW = 15;
+    // ISO/IEC 18004 Version 8-L: 2 blocks x (97 data cw + 24 EC cw) = 194 data cw + 48 EC cw = 242 total cw
+    const DATA_CW = 194;
+    const BLOCK_DATA_CW = 97;
+    const BLOCK_EC_CW = 24;
     const bits = [];
     const pushBits = (val, len) => {
       for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1);
@@ -314,14 +316,25 @@
       for (let j = 0; j < 8; j++) b = (b << 1) | bits[i + j];
       codewords.push(b);
     }
-    const ec = qrRsRemainder(codewords, EC_CW);
-    const allCw = codewords.concat(ec);
+
+    const blk1 = codewords.slice(0, BLOCK_DATA_CW);
+    const blk2 = codewords.slice(BLOCK_DATA_CW, BLOCK_DATA_CW * 2);
+    const ec1 = qrRsRemainder(blk1, BLOCK_EC_CW);
+    const ec2 = qrRsRemainder(blk2, BLOCK_EC_CW);
+
+    const allCw = [];
+    for (let i = 0; i < BLOCK_DATA_CW; i++) {
+      allCw.push(blk1[i], blk2[i]);
+    }
+    for (let i = 0; i < BLOCK_EC_CW; i++) {
+      allCw.push(ec1[i], ec2[i]);
+    }
     const allBits = [];
     allCw.forEach((cw) => {
       for (let i = 7; i >= 0; i--) allBits.push((cw >>> i) & 1);
     });
 
-    const N = 29; // Version 3
+    const N = 49; // Version 8 (4*8 + 17)
     const grid = Array.from({ length: N }, () => new Int8Array(N).fill(-1));
     const isFunc = Array.from({ length: N }, () => new Uint8Array(N));
 
@@ -350,23 +363,39 @@
     drawFinder(0, N - 7);
     drawFinder(N - 7, 0);
 
-    // Alignment pattern at (22, 22) for Version 3
-    for (let dr = -2; dr <= 2; dr++) {
-      for (let dc = -2; dc <= 2; dc++) {
-        const dark = Math.max(Math.abs(dr), Math.abs(dc)) !== 1;
-        setMod(22 + dr, 22 + dc, dark ? 1 : 0, true);
-      }
-    }
+    // Version 8 Alignment patterns at [6, 24, 42] excluding finder overlaps
+    const alignCoords = [6, 24, 42];
+    alignCoords.forEach((ar) => {
+      alignCoords.forEach((ac) => {
+        if ((ar === 6 && ac === 6) || (ar === 6 && ac === 42) || (ar === 42 && ac === 6)) return;
+        for (let dr = -2; dr <= 2; dr++) {
+          for (let dc = -2; dc <= 2; dc++) {
+            const dark = Math.max(Math.abs(dr), Math.abs(dc)) !== 1;
+            setMod(ar + dr, ac + dc, dark ? 1 : 0, true);
+          }
+        }
+      });
+    });
 
     // Timing patterns
     for (let i = 8; i < N - 8; i++) {
-      setMod(6, i, i % 2 === 0 ? 1 : 0, true);
-      setMod(i, 6, i % 2 === 0 ? 1 : 0, true);
+      if (!isFunc[6][i]) setMod(6, i, i % 2 === 0 ? 1 : 0, true);
+      if (!isFunc[i][6]) setMod(i, 6, i % 2 === 0 ? 1 : 0, true);
     }
 
-    // Dark module + format reservation
+    // Version 8 Information Bits (18-bit BCH: 0x085BC)
+    const verBits = 0x085bc;
+    for (let i = 0; i < 18; i++) {
+      const bit = (verBits >>> i) & 1;
+      const r = Math.floor(i / 3);
+      const c = N - 11 + (i % 3);
+      setMod(r, c, bit, true);
+      setMod(c, r, bit, true);
+    }
+
+    // Dark module + format info (ECC-L + Mask 0)
     setMod(N - 8, 8, 1, true);
-    const fmtBits = 0b111011111000100; // ECC-L (01) + Mask 0 (000) BCH-encoded
+    const fmtBits = 0b111011111000100;
     const fmtAt = (idx) => (fmtBits >>> idx) & 1;
     for (let i = 0; i <= 5; i++) setMod(8, i, fmtAt(14 - i), true);
     setMod(8, 7, fmtAt(8), true);
@@ -398,7 +427,7 @@
   }
 
   function buildQrSvg(text, opts) {
-    const grid = encodeQrMatrixV3L(text);
+    const grid = encodeQrMatrixV8L(text);
     const N = grid.length;
     const quiet = 2;
     const size = Number((opts && opts.size) || 96);
@@ -555,8 +584,15 @@
 <html lang="ar" dir="rtl"><head><meta charset="utf-8" />
 <title>فاتورة ${escHtml(order.invoice_number || order.order_number || '')}</title>
 <style>
-  @page { size: A4; margin: 16mm; }
-  body { font-family: Tahoma, Arial, sans-serif; color: #111; margin: 0; padding: 24px; line-height: 1.5; }
+  @font-face { font-family: 'Readex Pro'; src: url('assets/fonts/readex-pro-arabic-400.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+  @font-face { font-family: 'Readex Pro'; src: url('assets/fonts/readex-pro-arabic-600.woff2') format('woff2'); font-weight: 600; font-display: swap; }
+  @font-face { font-family: 'Readex Pro'; src: url('assets/fonts/readex-pro-arabic-700.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+  @font-face { font-family: 'JetBrains Mono'; src: url('assets/fonts/jetbrains-mono-latin-500.woff2') format('woff2'); font-weight: 500; font-display: swap; }
+  @page { size: A4; margin: 14mm; }
+  body { font-family: 'Readex Pro', Tahoma, Arial, sans-serif; color: #111; margin: 0; padding: 20px; line-height: 1.55; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  thead { display: table-header-group; }
+  tr, .totals, .foot-grid, .sign, .meta { break-inside: avoid; page-break-inside: avoid; }
+  @media print { body { padding: 0; } table { page-break-inside: auto; } }
   .head { display: flex; justify-content: space-between; border-bottom: 2px solid #111; padding-bottom: 12px; margin-bottom: 18px; }
   .h1 { font-size: 20px; font-weight: 700; margin: 0; }
   .sub { font-size: 12px; color: #555; }
@@ -619,7 +655,7 @@
       ${escHtml(meta.exchangePolicy || meta.exchange_policy || DEFAULT_EXCHANGE_POLICY)}
     </div>
     <div class="qr-box" data-track-qr="true">
-      ${buildQrSvg(buildTrackUrl(order, meta), { size: 88 })}
+      ${buildQrSvg(buildTrackUrl(order, meta), { size: 108 })}
       <div class="sub mono">${escHtml(buildTrackUrl(order, meta))}</div>
     </div>
   </div>
@@ -703,7 +739,7 @@
     DEFAULT_EXCHANGE_POLICY,
     createOrderWithVariants,
     processItemReturnOrExchange,
-    buildQrSvg,
+    buildQrSvg, encodeQrMatrixV8L, QR_MAX_BYTES: 192,
     buildTrackUrl,
     buildThermalReceipt80mm,
     buildA4OfficialInvoiceHtml,

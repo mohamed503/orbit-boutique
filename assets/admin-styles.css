@@ -1841,3 +1841,12 @@ input, select, textarea, button {
     border-radius: 10px;
   }
 }
+
+/* AUD-09 Print Table Anti-Clip & Readex Pro PDF Polish */
+@media print {
+  thead { display: table-header-group !important; }
+  tfoot { display: table-footer-group !important; }
+  tr, .card, .kpi-card { break-inside: avoid !important; page-break-inside: avoid !important; }
+  table { page-break-inside: auto !important; width: 100% !important; min-width: 0 !important; }
+  .tbl-wrap, .table-wrap { overflow: visible !important; }
+}

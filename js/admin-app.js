@@ -3593,13 +3593,24 @@
             </div>
           </div>
 
-          <div class="card stack">
-            <strong>النسخ الاحتياطي والاستعادة وسجل التدقيق (${storeState.auditLogs.length})</strong>
+          <div class="card stack" id="cloudBackupAuditCard">
+            <div class="row-between">
+              <strong>النسخ الاحتياطي السحابي المشفّر وسجل التدقيق (${storeState.auditLogs.length})</strong>
+              <span class="pill pill-ok">SHA-256 · v8.5.0</span>
+            </div>
             <div class="row-wrap">
-              <button type="button" id="exportBackupBtn" class="btn-ghost btn-sm">تصدير نسخة احتياطية JSON</button>
-              <button type="button" id="importBackupBtn" class="btn-ghost btn-sm">استعادة نسخة JSON</button>
+              <button type="button" id="exportCloudBackupBtn" class="btn-accent btn-sm">نسخة سحابية موقّعة (SHA-256)</button>
+              <button type="button" id="restoreCloudBackupBtn" class="btn-ghost btn-sm">استعادة ذرية + مطابقة 0.000</button>
+              <input type="file" id="restoreCloudBackupInput" accept="application/json,.json" class="hidden" />
+            </div>
+            <div class="row-wrap">
+              <button type="button" id="exportBackupBtn" class="btn-ghost btn-sm">تصدير JSON محلي</button>
+              <button type="button" id="importBackupBtn" class="btn-ghost btn-sm">استعادة JSON محلي</button>
               <input type="file" id="importBackupInput" accept="application/json,.json" class="hidden" />
               <button type="button" id="resetPinBtn" class="btn-ghost btn-sm" style="color:var(--warn)">تغيير رمز PIN</button>
+            </div>
+            <div id="cloudBackupStatusBox" class="s2 mono" style="font-size:11px; color:var(--muted);">
+              ${uiState.lastCloudBackupInfo ? escapeHtml(uiState.lastCloudBackupInfo) : 'النسخة السحابية معزولة بـ restaurant_id وموقّعة بـ SHA-256 وتشغّل run_exact_reconciliation_audit() تلقائياً بعد الاستعادة.'}
             </div>
             <div class="s2" style="font-size:11.5px; color:var(--muted); line-height:1.5;">
               تُرفض ملفات النسخ التي تحتوي على صور <code>data:image/</code> Base64 تلقائياً حفاظاً على حدود الخطة المجانية.
@@ -3615,6 +3626,65 @@
               }).join('') || '<div style="font-size:12px; color:var(--muted)">سجل التدقيق فارغ حالياً.</div>'}
             </div>
           </div>
+        </div>
+
+        <div id="excelImportExportWizardCard" class="card stack">
+          <div class="row-between">
+            <div>
+              <strong>تصدير واستيراد Excel (.xlsx) المحلي — معالج Dry-Run</strong>
+              <div style="font-size:12px; color:var(--muted);">تصدير ملفات .xlsx حقيقية بـ RTL وتنسيق 0.000 د.ل (بلا CDN)، واستيراد المنتجات والموردين مع معاينة الأخطاء لكل صف قبل الحفظ.</div>
+            </div>
+            <span class="pill pill-accent">AUD-08</span>
+          </div>
+          <div class="row-wrap">
+            <button type="button" id="exportCatalogXlsxBtn" class="btn-accent btn-sm">تصدير الكتالوج والمخزون (.xlsx)</button>
+            <button type="button" id="exportSuppliersXlsxBtn" class="btn-ghost btn-sm">تصدير الموردين (.xlsx)</button>
+            <button type="button" id="downloadTemplateXlsxBtn" class="btn-ghost btn-sm">تحميل قالب استيراد (.xlsx)</button>
+          </div>
+          <div class="grid-3" style="align-items:end;">
+            <div>
+              <label class="field-label" for="excelImportEntitySel">نوع البيانات المستوردة</label>
+              <select id="excelImportEntitySel" class="inp">
+                <option value="products" ${uiState.excelImportEntity === 'products' ? 'selected' : ''}>المنتجات والكتالوج (name, sku, price, cost_price, stock_qty)</option>
+                <option value="suppliers" ${uiState.excelImportEntity === 'suppliers' ? 'selected' : ''}>الموردون (name, phone)</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="excelImportFileInp">اختر ملف Excel (.xlsx) أو CSV</label>
+              <input type="file" id="excelImportFileInp" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" class="inp" />
+            </div>
+            <div>
+              <button type="button" id="runExcelDryRunBtn" class="btn-ghost" style="width:100%;">معاينة وفحص الصفوف (Dry-Run)</button>
+            </div>
+          </div>
+          ${uiState.excelDryRunResult ? (() => {
+            const dr = uiState.excelDryRunResult;
+            return `
+              <div class="s2 stack" id="excelDryRunPreviewBox">
+                <div class="row-between">
+                  <strong>نتيجة فحص Dry-Run (${dr.totalRows} صف)</strong>
+                  <div class="row-wrap">
+                    <span class="pill pill-ok">صالح: ${dr.validRows.length}</span>
+                    <span class="pill ${dr.errorRows.length ? 'pill-danger' : 'pill-ok'}">أخطاء: ${dr.errorRows.length}</span>
+                  </div>
+                </div>
+                ${dr.errorRows.length ? `
+                  <div class="tbl-wrap">
+                    <table>
+                      <thead><tr><th>رقم الصف</th><th>تفاصيل الخطأ</th></tr></thead>
+                      <tbody>
+                        ${dr.errorRows.slice(0, 15).map((e) => `<tr><td class="mono">${e.rowNum}</td><td style="color:var(--danger);">${escapeHtml((e.errors || []).join(' • '))}</td></tr>`).join('')}
+                      </tbody>
+                    </table>
+                  </div>
+                ` : '<div style="font-size:12px; color:var(--ok);">✓ جميع الصفوف صالحة وجاهزة للاستيراد دون أي أخطاء.</div>'}
+                <div class="row-wrap">
+                  ${dr.validRows.length ? `<button type="button" id="commitExcelImportBtn" class="btn-accent btn-sm">اعتماد واستيراد ${dr.validRows.length} صف صالح</button>` : ''}
+                  <button type="button" id="clearExcelDryRunBtn" class="btn-ghost btn-sm">مسح المعاينة</button>
+                </div>
+              </div>
+            `;
+          })() : ''}
         </div>
 
         <div id="staffManagementCard" class="card stack" style="${(uiState.authMode === 'cloud' && uiState.role !== 'owner') ? 'display:none;' : ''}">
@@ -6431,6 +6501,186 @@
         toast(isCloudStaff() ? '✓ تم حفظ ونشر تصميم المتجر سحابياً' : '✓ تم حفظ ونشر تصميم المتجر بنجاح');
       });
     } else if (activeView === 'system') {
+      // AUD-03: Cloud SHA-256 Backup Export & Atomic Restore
+      const expCloudBtn = document.getElementById('exportCloudBackupBtn');
+      if (expCloudBtn) {
+        expCloudBtn.addEventListener('click', () => _guard().withButtonLock(expCloudBtn, async () => {
+          let payload;
+          if (isCloudStaff() && Supabase && typeof Supabase.exportRestaurantCloudBackup === 'function') {
+            try {
+              payload = await Supabase.exportRestaurantCloudBackup(uiState.restaurantId);
+            } catch (err) {
+              toast('تعذر تصدير النسخة السحابية: ' + (err && err.message ? err.message : 'خطأ'));
+              return;
+            }
+          } else {
+            const dataObj = {
+              restaurant: { id: 'local_preview', name: PROFILE.name, whatsapp_number: (storeState.cloud && storeState.cloud.whatsapp) || '' },
+              products: storeState.products || [],
+              product_variants: storeState.variants || [],
+              suppliers: storeState.suppliers || [],
+              couriers: storeState.couriers || [],
+              delivery_zones: storeState.zones || [],
+              promo_codes: storeState.coupons || [],
+              orders: storeState.orders || [],
+              expenses: storeState.expenses || []
+            };
+            const rawStr = JSON.stringify(dataObj);
+            let sha = 'local_sha256_fallback';
+            if (window.crypto && window.crypto.subtle) {
+              const digest = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(rawStr));
+              sha = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+            }
+            payload = {
+              ok: true,
+              schema_version: '8.5.0',
+              restaurant_id: uiState.restaurantId || 'local_preview',
+              exported_at: new Date().toISOString(),
+              sha256_checksum: sha,
+              data: dataObj
+            };
+          }
+          const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = `orbit_cloud_backup_v8.5.0_${tripoliDateIso()}.json`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+          uiState.lastCloudBackupInfo = `✓ تم تصدير نسخة v8.5.0 موقّعة — SHA-256: ${String(payload.sha256_checksum || '').slice(0, 16)}...`;
+          toast('✓ تم تصدير النسخة السحابية الموقّعة بـ SHA-256');
+          renderAll();
+        }));
+      }
+
+      const resCloudBtn = document.getElementById('restoreCloudBackupBtn');
+      const resCloudInp = document.getElementById('restoreCloudBackupInput');
+      if (resCloudBtn && resCloudInp) {
+        resCloudBtn.addEventListener('click', () => resCloudInp.click());
+        resCloudInp.addEventListener('change', async () => {
+          const f = resCloudInp.files && resCloudInp.files[0];
+          if (!f) return;
+          try {
+            const parsed = JSON.parse(await f.text());
+            if (parsed.schema_version !== '8.5.0') throw new Error('إصدار مخطط النسخة غير متوافق (المتوقع 8.5.0)');
+            if (/data:image\//i.test(JSON.stringify(parsed))) throw new Error('النسخة تحتوي على صور Base64 محظورة');
+            if (isCloudStaff() && Supabase && typeof Supabase.restoreRestaurantCloudBackup === 'function') {
+              const res = await Supabase.restoreRestaurantCloudBackup(uiState.restaurantId, parsed, parsed.sha256_checksum);
+              const recOk = res && res.reconciliation && res.reconciliation.ok;
+              uiState.lastCloudBackupInfo = `✓ تمت الاستعادة الذرية بنجاح — مطابقة 0.000 د.ل: ${recOk ? 'مطابق 100%' : 'يرجى المراجعة'}`;
+              toast('✓ تمت الاستعادة الذرية والتحقق من المطابقة');
+              await hydrateAdminFromCloud({ scope: 'all' });
+              return;
+            }
+            uiState.lastCloudBackupInfo = `✓ تم التحقق محلياً من نسخة v8.5.0 (SHA-256: ${String(parsed.sha256_checksum || '').slice(0, 16)}...)`;
+            toast('✓ تم فحص صحة النسخة وتطابق schema_version بنجاح');
+            renderAll();
+          } catch (err) {
+            toast('فشل التحقق/الاستعادة: ' + (err && err.message ? err.message : 'ملف غير صالح'));
+          } finally {
+            resCloudInp.value = '';
+          }
+        });
+      }
+
+      // AUD-08: Local Zero-CDN Excel (.xlsx) Export & Dry-Run Import Wizard
+      const expCatXlsxBtn = document.getElementById('exportCatalogXlsxBtn');
+      if (expCatXlsxBtn) {
+        expCatXlsxBtn.addEventListener('click', () => {
+          const Xlsx = window.OrbitXlsxEngine;
+          if (!Xlsx) return;
+          const headers = ['اسم المنتج', 'المتغير', 'SKU', 'سعر البيع (د.ل)', 'التكلفة (د.ل)', 'المخزون'];
+          const prodById = Object.fromEntries((storeState.products || []).map((p) => [p.id, p]));
+          const rows = (storeState.variants || []).map((v) => {
+            const p = prodById[v.product_id] || {};
+            return [p.name || v.label || '', v.label || '', v.sku || '', Number(v.price || p.price || 0), Number(v.cost_price || 0), Number(v.stock_qty || 0)];
+          });
+          Xlsx.downloadXlsx(`orbit_catalog_${tripoliDateIso()}.xlsx`, [{ name: 'الكتالوج_والمخزون', headers, rows, moneyCols: [3, 4] }]);
+          toast('✓ تم تصدير الكتالوج بصيغة Excel (.xlsx) بنظام RTL');
+        });
+      }
+      const expSupXlsxBtn = document.getElementById('exportSuppliersXlsxBtn');
+      if (expSupXlsxBtn) {
+        expSupXlsxBtn.addEventListener('click', () => {
+          const Xlsx = window.OrbitXlsxEngine;
+          if (!Xlsx) return;
+          const headers = ['اسم المورد', 'الهاتف', 'الحالة'];
+          const rows = (storeState.suppliers || []).map((s) => [s.name || '', s.phone || '', s.is_active === false ? 'موقوف' : 'نشط']);
+          Xlsx.downloadXlsx(`orbit_suppliers_${tripoliDateIso()}.xlsx`, [{ name: 'الموردون', headers, rows }]);
+          toast('✓ تم تصدير قائمة الموردين (.xlsx)');
+        });
+      }
+      const dlTplBtn = document.getElementById('downloadTemplateXlsxBtn');
+      if (dlTplBtn) {
+        dlTplBtn.addEventListener('click', () => {
+          const Xlsx = window.OrbitXlsxEngine;
+          if (!Xlsx) return;
+          const ent = (document.getElementById('excelImportEntitySel') && document.getElementById('excelImportEntitySel').value) || 'products';
+          if (ent === 'suppliers') {
+            Xlsx.downloadXlsx('template_suppliers.xlsx', [{ name: 'الموردون', headers: ['name', 'phone'], rows: [['دار الحرير طرابلس', '0910000001']] }]);
+          } else {
+            Xlsx.downloadXlsx('template_products.xlsx', [{ name: 'المنتجات', headers: ['name', 'sku', 'price', 'cost_price', 'stock_qty'], rows: [['عباية كريب ملكي', 'OW-CRB-NEW1', 280.000, 145.000, 10]], moneyCols: [2, 3] }]);
+          }
+          toast('✓ تم تحميل قالب Excel (.xlsx) الجاهز');
+        });
+      }
+      const dryRunBtn = document.getElementById('runExcelDryRunBtn');
+      if (dryRunBtn) {
+        dryRunBtn.addEventListener('click', async () => {
+          const Xlsx = window.OrbitXlsxEngine;
+          const inp = document.getElementById('excelImportFileInp');
+          const entSel = document.getElementById('excelImportEntitySel');
+          const ent = entSel ? entSel.value : 'products';
+          uiState.excelImportEntity = ent;
+          if (!Xlsx || !inp || !inp.files || !inp.files[0]) {
+            toast('اختر ملف .xlsx أو .csv أولاً للفحص');
+            return;
+          }
+          try {
+            const rawRows = await Xlsx.parseSpreadsheetFile(inp.files[0]);
+            uiState.excelDryRunResult = Xlsx.validateImportRows(ent, rawRows, storeState);
+            toast(`تم فحص ${uiState.excelDryRunResult.totalRows} صف (صالح: ${uiState.excelDryRunResult.validRows.length} · أخطاء: ${uiState.excelDryRunResult.errorRows.length})`);
+            renderAll();
+          } catch (err) {
+            toast('تعذر قراءة الملف: ' + (err && err.message ? err.message : 'صيغة غير صالحة'));
+          }
+        });
+      }
+      const commitImpBtn = document.getElementById('commitExcelImportBtn');
+      if (commitImpBtn) {
+        commitImpBtn.addEventListener('click', () => {
+          const dr = uiState.excelDryRunResult;
+          if (!dr || !dr.validRows || !dr.validRows.length) return;
+          if (dr.entityType === 'suppliers') {
+            storeState.suppliers = storeState.suppliers || [];
+            dr.validRows.forEach((r) => {
+              storeState.suppliers.push({ id: 'sup_' + Date.now() + '_' + r.rowNum, name: r.name, phone: r.phone, is_active: true });
+            });
+          } else {
+            storeState.products = storeState.products || [];
+            storeState.variants = storeState.variants || [];
+            dr.validRows.forEach((r) => {
+              const pid = 'prod_imp_' + Date.now() + '_' + r.rowNum;
+              storeState.products.push({ id: pid, name: r.name, sku_prefix: r.sku, price: r.price, cost_price: r.cost_price, is_active: true });
+              storeState.variants.push({ id: 'var_imp_' + Date.now() + '_' + r.rowNum, product_id: pid, label: r.name, sku: r.sku, price: r.price, cost_price: r.cost_price, stock_qty: r.stock_qty, is_active: true });
+            });
+          }
+          storeState.auditLogs.unshift({ action: 'CREATE', entity_table: dr.entityType, reason: `استيراد Excel (${dr.validRows.length} صف صالح)` });
+          uiState.excelDryRunResult = null;
+          persist();
+          toast(`✓ تم استيراد ${dr.validRows.length} صف بنجاح`);
+          renderAll();
+        });
+      }
+      const clearDrBtn = document.getElementById('clearExcelDryRunBtn');
+      if (clearDrBtn) {
+        clearDrBtn.addEventListener('click', () => {
+          uiState.excelDryRunResult = null;
+          renderAll();
+        });
+      }
+
       const sc = document.getElementById('saveCloudBtn');
       if (sc) sc.addEventListener('click', () => {
         const ref = document.getElementById('sbRestRef').value.trim();

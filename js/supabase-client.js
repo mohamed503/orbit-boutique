@@ -2661,6 +2661,30 @@
     return res;
   }
 
+
+  // Phase 4 (AUD-03): Cloud Backup & Atomic Restore with SHA-256 + Auto Reconciliation
+  async function exportRestaurantCloudBackup(restaurantId) {
+    return rpc('export_restaurant_cloud_backup', { p_restaurant_id: restaurantId }, { auth: true });
+  }
+
+  async function restoreRestaurantCloudBackup(restaurantId, backupPayload, expectedSha256) {
+    return rpc('restore_restaurant_cloud_backup', {
+      p_restaurant_id: restaurantId,
+      p_backup_payload: backupPayload,
+      p_expected_sha256: expectedSha256 || null
+    }, { auth: true });
+  }
+
+  async function listCloudBackupSnapshots(restaurantId, limit) {
+    const lim = Math.max(1, Math.min(20, Number(limit) || 10));
+    return select('cloud_backup_snapshots', {
+      select: 'id,restaurant_id,schema_version,sha256_checksum,payload_bytes,record_counts,created_at',
+      restaurant_id: `eq.${restaurantId}`,
+      order: 'created_at.desc',
+      limit: String(lim)
+    }, { auth: true });
+  }
+
   const OrbitSupabaseClient = {
     PUBLIC_VARIANT_COLUMNS,
     getConfig,
@@ -2800,6 +2824,9 @@
     postMonthlyDepreciation,
     disposeFixedAsset,
     runExactReconciliationAudit,
+    exportRestaurantCloudBackup,
+    restoreRestaurantCloudBackup,
+    listCloudBackupSnapshots,
     createCourier,
     assignCourier,
     fetchStaffMembers,

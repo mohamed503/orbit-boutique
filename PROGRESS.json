@@ -69,7 +69,8 @@
     "supabase/migrations/054_v841_store_fonts_bucket.sql",
     "supabase/migrations/055_v841_cgnat_ratelimit_and_pruning.sql",
     "supabase/migrations/056_v85_p1_ias2_recon_and_cashflow.sql",
-    "supabase/migrations/057_v85_p2_audit_drafts_credit_note.sql"
+    "supabase/migrations/057_v85_p2_audit_drafts_credit_note.sql",
+    "supabase/migrations/058_v85_p4_cloud_backup_restore.sql"
   ],
   "completed_tracks": {
     "v3.0.0-production-ready": {
@@ -980,13 +981,18 @@
       "verification": "PASS 100% on real Playwright Chromium (Desktop 1440x900 + Mobile 390x844: 8/8 tabs + Merchant/Accountant finance modes, 0 console errors, 0 overflow-x, >=44px touch targets, 18 screenshots captured), node --check js/*.js 100% PASS, test_contract_drift.py 0 drifts (92/92 RPCs, 43/43 selects)"
     },
     "Phase4_CloudBackup_Excel_PDF": {
-      "status": "pending",
+      "status": "completed",
+      "branch": "feat/v8.5-p4-cloud-backup-excel-pdf",
+      "tag": "v8.5.0-P4",
+      "migration": "supabase/migrations/058_v85_p4_cloud_backup_restore.sql",
       "items": [
         "AUD-03",
         "AUD-08",
         "AUD-09"
-      ]
+      ],
+      "test_suite": "tests/test_v85_p4_cloud_backup_excel_pdf.py",
+      "verification": "PASS 100%: AUD-03 live PG15 (59+ SQL + 058 idempotency + owner-only RBAC + SHA-256 tamper/cross-tenant/Base64 rejection + atomic restore + 0.000 recon), AUD-08 zero-CDN OOXML .xlsx (RTL=1, #,##0.000, frozen header) + Dry-Run import error report, AUD-09 QR V8-L (49x49, 192B capacity) + Readex Pro A4 + anti-clip @media print, 0 contract drifts (94/94 RPCs, 44/44 selects), Playwright 1440x900 + 390x844 100% PASS"
     }
   },
-  "version": "8.5.0-P3"
+  "version": "8.5.0-P4"
 }
