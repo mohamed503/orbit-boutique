@@ -1228,7 +1228,7 @@
             </div>
           </div>
           <div class="grid-4">
-            <div><label class="field-label" for="pmFeePctInp">نسبة العمولة % (GL 5250)</label><input id="pmFeePctInp" type="number" min="0" step="0.01" value="0" class="inp mono" /></div>
+            <div><label class="field-label" for="pmFeePctInp">نسبة العمولة % (GL 5250)</label><input id="pmFeePctInp" type="number" min="0" max="100" step="0.001" value="0" class="inp mono" /></div>
             <div><label class="field-label" for="pmFeeMinInp">الحد الأدنى للعمولة (د.ل)</label><input id="pmFeeMinInp" type="number" min="0" step="0.001" value="0" class="inp mono" /></div>
             <div><label class="field-label" for="pmFeeMaxInp">الحد الأقصى للعمولة (اختياري)</label><input id="pmFeeMaxInp" type="number" min="0" step="0.001" class="inp mono" placeholder="بدون حد" /></div>
             <div style="display:flex; align-items:end; gap:10px; flex-wrap:wrap;">
