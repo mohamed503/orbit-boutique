@@ -231,6 +231,8 @@ function stripTypeScriptToJs(source) {
     "$1 $2"
   );
   code = code.replace(/\(globalThis\s+as\s+\{[\s\S]*?\}\)/g, "globalThis");
+  // `x as readonly string[]` (meta-capi-dispatch ALLOWED_FUNNEL_EVENTS check)
+  code = code.replace(/\s+as\s+readonly\s+[A-Za-z0-9_]+\[\]/g, "");
   code = code.replace(/\s+as\s+(?:string|number|boolean|Error|unknown|Response|Request)\b/g, "");
   code = code.replace(/\b(const|let|var)\s+([A-Za-z0-9_]+)\s*:\s*\([^)]*\)\s*=>\s*[A-Za-z0-9_<>|\s]+(?==)/g, "$1 $2 ");
   code = code.replace(/\b(const|let|var)\s+([A-Za-z0-9_]+)\s*:\s*(?:"[^"]*"|\'[^\']*\'|[A-Za-z0-9_<>|\s\[\]])+(?=\s*[=;])/g, "$1 $2");
@@ -664,7 +666,7 @@ BEGIN
   v_ord := public.create_odoo_store_order(
     v_rest, 'عميلة P0', '0911234567', '0911234567', 'طرابلس', NULL, NULL, 0, 0, '',
     jsonb_build_array(jsonb_build_object('product_id', v_prod, 'variant_id', v_var, 'qty', 1)),
-    NULL, NULL, NULL
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
   );
   v_ord_id := (v_ord->>'order_id')::uuid;
 

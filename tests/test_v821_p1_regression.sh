@@ -44,6 +44,8 @@ const { stripTypeScriptToJs } = await import(pathToFileURL(helperPath).href);
 function stripFull(raw) {
   let code = stripTypeScriptToJs(raw);
   code = code.replace(/\(globalThis\s+as\s+\{[\s\S]*?\}\)/g, "globalThis");
+  // `x as readonly string[]` (meta-capi-dispatch ALLOWED_FUNNEL_EVENTS check)
+  code = code.replace(/\s+as\s+readonly\s+[A-Za-z0-9_]+\[\]/g, "");
   code = code.replace(/\s+as\s+(?:string|number|boolean|Error|unknown|Response|Request)\b/g, "");
   code = code.replace(/\b(const|let|var)\s+([A-Za-z0-9_]+)\s*:\s*\([^)]*\)\s*=>\s*[A-Za-z0-9_<>|\s]+(?==)/g, "$1 $2 ");
   code = code.replace(/\b(const|let|var)\s+([A-Za-z0-9_]+)\s*:\s*(?:"[^"]*"|'[^']*'|[A-Za-z0-9_<>|\s\[\]])+(?=\s*[=;])/g, "$1 $2");
