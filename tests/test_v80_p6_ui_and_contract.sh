@@ -289,7 +289,11 @@ console.log('  [PASS] T7: admin-reports.js 12-axis reconciliation, AR Aging, v8.
 const adminAppSrc = fs.readFileSync('js/admin-app.js', 'utf8');
 const requiredAppTokens = [
   "id: 'treasuries'",
-  "CASHIER_ALLOWED_TABS = ['orders', 'returns', 'shipping']",
+  // v8.5.0-P3: returns & shipping are sub-tabs of the 'orders' hub, so the cashier
+  // reaches all three through the single 'orders' tab.
+  "CASHIER_ALLOWED_TABS = ['orders']",
+  "if (sub === 'shipping') body = renderShipping();",
+  "else if (sub === 'returns') body = renderReturns();",
   "data-drawer-nav",
   "store_revenue",
   "third_party_courier",
@@ -307,7 +311,13 @@ for (const tok of requiredAppTokens) {
   assert(adminAppSrc.includes(tok), `Missing token in js/admin-app.js: ${tok}`);
 }
 const adminHtmlSrc = fs.readFileSync('admin.html', 'utf8');
-assert(adminHtmlSrc.includes('data-drawer-nav="treasuries"'), 'admin.html missing treasuries drawer nav');
+// v8.5.0-P3: treasuries is a sub-tab of Finance (reports) in accountant mode; old
+// 'treasuries' links are redirected there. The drawer must still reach Finance.
+assert(adminHtmlSrc.includes('data-drawer-nav="reports"'), 'admin.html missing finance (reports) drawer nav');
+assert(adminAppSrc.includes("{ id: 'treasuries', label: 'الخزائن")
+  && adminAppSrc.includes("financeSubTab = 'treasuries'")
+  && adminAppSrc.includes('data-finance-mode="accountant"'),
+  'admin-app.js lost the Finance > accountant > treasuries sub-tab or its redirect');
 assert(!adminHtmlSrc.includes('مطعم'), 'admin.html must not contain restaurant terminology');
 console.log('  [PASS] T8: admin-app.js & admin.html wiring (treasuries tab, RBAC, 3 delivery modes, shifts, split payments, wallets, damaged returns) verified');
 NODE_EOF

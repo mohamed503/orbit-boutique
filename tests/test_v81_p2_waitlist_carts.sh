@@ -155,7 +155,11 @@ const erpSrc = fs.readFileSync('js/admin-erp-ops.js', 'utf8');
 assert(erpSrc.includes('purRestockWaitlistBanner') && erpSrc.includes('listRestockedWaitlistMatches'), 'admin-erp-ops.js missing restock alert banner');
 
 const admSrc = fs.readFileSync('js/admin-app.js', 'utf8');
-assert(admSrc.includes('renderRecovery') && admSrc.includes("CASHIER_ALLOWED_TABS = ['orders', 'returns', 'shipping']"), 'admin-app.js missing recovery tab or altered CASHIER_ALLOWED_TABS');
+// v8.5.0-P3: returns & shipping live inside the cashier's single 'orders' hub tab.
+assert(admSrc.includes('renderRecovery') && admSrc.includes("CASHIER_ALLOWED_TABS = ['orders']")
+  && admSrc.includes("if (sub === 'shipping') body = renderShipping();")
+  && admSrc.includes("else if (sub === 'returns') body = renderReturns();"),
+  'admin-app.js missing recovery tab, altered CASHIER_ALLOWED_TABS, or orders hub lost shipping/returns');
 
 console.log('NODE_V81_P2_OK');
 NODE_EOF
