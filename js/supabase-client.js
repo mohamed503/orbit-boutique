@@ -265,8 +265,14 @@
     }
 
     if (!res.ok) {
-      const msg = (data && (data.msg || data.error_description || data.message || data.error)) || `HTTP ${res.status}`;
+      let msg = (data && (data.msg || data.error_description || data.message || data.error)) || `HTTP ${res.status}`;
+      // v8.5.1 F-14/F-15: authority errors raised as "CODE: رسالة عربية" are shown
+      // without the technical prefix; the code stays on err.code for callers.
+      let code = '';
+      const coded = /^(DISCOUNT_LIMIT_EXCEEDED|DISCOUNT_POLICY_OWNER_ONLY|INVALID_DISCOUNT_PCT|CUSTOM_LINE_FORBIDDEN|PRICE_OVERRIDE_FORBIDDEN):\s*(.+)$/.exec(String(msg));
+      if (coded) { code = coded[1]; msg = coded[2]; }
       const err = new Error(msg);
+      if (code) err.code = code;
       err.status = res.status;
       err.payload = data;
       throw err;
@@ -984,7 +990,7 @@
       customerWallets: { key: 'customerWallets', label: 'محافظ العملاء', fallback: [], fn: () => fetchCustomerWallets(restaurantId) },
       fixedAssets: { key: 'fixedAssets', label: 'الأصول الثابتة', fallback: [], fn: () => fetchFixedAssets(restaurantId) },
       auditLogs: { key: 'auditLogs', label: 'سجل التدقيق', fallback: [], fn: () => select('audit_logs', { select: 'id,actor_user_id,entity_table,entity_id,action,reason,ip_address,user_agent,session_id,created_at', restaurant_id: `eq.${restaurantId}`, order: 'created_at.desc', limit: '100' }, { auth: 'staff' }) },
-      restaurant: { key: 'restaurant', label: 'بيانات المتجر', fallback: [], fn: () => select('restaurants', { select: 'id,name,slug,phone,address,currency_code,theme_config', id: `eq.${restaurantId}`, limit: '1' }, { auth: 'staff' }) },
+      restaurant: { key: 'restaurant', label: 'بيانات المتجر', fallback: [], fn: () => select('restaurants', { select: 'id,name,slug,phone,address,currency_code,theme_config,cashier_max_discount_pct', id: `eq.${restaurantId}`, limit: '1' }, { auth: 'staff' }) },
       dailySummary: { key: 'dailySummary', label: 'ملخص اليوم', fallback: null, fn: () => fetchDailyExecutiveSummary(restaurantId, null) },
       staffMembers: { key: 'staffMembers', label: 'فريق العمل', fallback: [], fn: () => fetchStaffMembers(restaurantId) }
     };
@@ -1643,6 +1649,14 @@
       p_delivery_fee: o.deliveryFee != null ? Number(o.deliveryFee) : 0,
       p_discount_amount: o.discountAmount != null ? Number(o.discountAmount) : 0,
       p_general_notes: o.generalNotes || ''
+    }, { auth: 'staff' });
+  }
+
+  // v8.5.1 F-14: owner-only cap on the order-level discount a cashier may give (% of subtotal)
+  async function setCashierDiscountPolicy(restaurantId, maxDiscountPct) {
+    return rpc('set_cashier_discount_policy', {
+      p_restaurant_id: restaurantId,
+      p_max_discount_pct: Number(maxDiscountPct)
     }, { auth: 'staff' });
   }
 
@@ -2790,6 +2804,7 @@
     getBalanceSheet,
     getCashFlowStatement,
     createDraftOrder,
+    setCashierDiscountPolicy,
     deleteDraftOrder,
     confirmDraftOrder,
     creditNoteFullOrder,

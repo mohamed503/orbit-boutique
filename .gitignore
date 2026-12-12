@@ -6,3 +6,15 @@ node_modules/
 *.log
 *.tmp
 dist/
+
+# Secrets / local tool output (added before GitHub upload)
+.env.*
+!.env.example
+.dev.vars
+*.pem
+*.key
+*serviceAccount*.json
+*service-account*.json
+*-adminsdk-*.json
+.claude/settings.local.json
+.playwright-mcp/

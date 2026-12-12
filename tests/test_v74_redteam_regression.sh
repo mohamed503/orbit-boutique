@@ -110,7 +110,9 @@ BEGIN
   INSERT INTO public.product_variants (id, restaurant_id, product_id, sku, size, color, price, cost_price, moving_avg_cost, stock_qty, is_active, is_dynamic)
   VALUES
     (v_var_phys, v_rest_id, v_prod_id, 'ABY-PHYS', 'M', 'Black', 100.000, 60.000, 60.000, 10, true, false),
-    (v_var_dyn,  v_rest_id, v_prod_id, 'ABY-DYN',  'L', 'Black', 100.000, 0.000,  0.000,  999, true, true);
+    -- The dynamic variant carries real value (999 x 45.000 = 44,955.000) so that the
+    -- AUD-05 reconciliation check below fails if it is ever counted.
+    (v_var_dyn,  v_rest_id, v_prod_id, 'ABY-DYN',  'L', 'Black', 100.000, 45.000, 45.000, 999, true, true);
 
   PERFORM set_config('request.jwt.claim.sub', v_owner_id::text, true);
   PERFORM public.seed_default_coa(v_rest_id);
@@ -164,6 +166,9 @@ BEGIN
   -- AUD-05: get_reconciliation_report excludes is_dynamic = true.
   -- Since v8.5.0 AUD-01 the IAS 2 subledger = stock on hand + unposted order lines:
   -- 9 on hand (10 - 1 for v_ord1) + 1 pending on v_ord1 = 10 * 60.000 = 600.000.
+  -- Including the dynamic variant would add 999 x 45.000 = 44,955.000 (45,555.000).
+  ASSERT (SELECT stock_qty * moving_avg_cost FROM public.product_variants WHERE id = v_var_dyn) = 44955.000,
+    'AUD-05 test setup: dynamic variant must carry non-zero stock value, otherwise excluding it proves nothing';
   v_rec_res := public.get_reconciliation_report(v_rest_id, NULL);
   ASSERT ((v_rec_res->'inventory'->>'subledger_valuation')::numeric) = 600.000,
     'AUD-05 failed: reconciliation included is_dynamic or wrong valuation: ' || v_rec_res::text;

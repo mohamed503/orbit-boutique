@@ -74,7 +74,8 @@
     "supabase/migrations/059_v851_quick_wins_price_shift_precision.sql",
     "supabase/migrations/060_v851_categories_parent_fk_index.sql",
     "supabase/migrations/061_v851_restore_orders_direct_write_guard.sql",
-    "supabase/migrations/062_v851_per_line_sale_cost_stamping.sql"
+    "supabase/migrations/062_v851_per_line_sale_cost_stamping.sql",
+    "supabase/migrations/063_v851_cashier_discount_cap_and_custom_lines.sql"
   ],
   "completed_tracks": {
     "v3.0.0-production-ready": {

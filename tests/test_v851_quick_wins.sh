@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# v8.5.1 Quick Wins regression suite (migration 059)
+# v8.5.1 Quick Wins regression suite (migrations 059, 061, 063)
 #   F-05 cashier cannot override catalogue price on drafts; manager can (audited)
 #   F-04 payment cannot be linked to a closed shift, including the race where
 #        close_cashier_shift() commits while a sale is in flight
 #   F-09 product_variants.price_extra is NUMERIC(15,3); v_ai_variants grant restored
+#   F-14 (063) cashier order discount capped at an owner-set % (default 0); owner-only policy
+#   F-15 (063) free-priced lines without variant_id need owner/manager; audited
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -51,6 +53,8 @@ $PSQL -f "$ROOT_DIR/supabase/migrations/059_v851_quick_wins_price_shift_precisio
 echo "[PASS] Migration 059 idempotency verified."
 $PSQL -f "$ROOT_DIR/supabase/migrations/061_v851_restore_orders_direct_write_guard.sql" >/dev/null
 echo "[PASS] Migration 061 idempotency verified."
+$PSQL -f "$ROOT_DIR/supabase/migrations/063_v851_cashier_discount_cap_and_custom_lines.sql" >/dev/null
+echo "[PASS] Migration 063 idempotency verified."
 
 echo "=== F-09: price_extra precision & AI view grant ==="
 $PSQL -X << 'SQL'
@@ -209,6 +213,242 @@ BEGIN
   END IF;
 
   RAISE NOTICE '[PASS] F-05: cashier override blocked, catalogue fallback, manager override audited.';
+END;
+$$;
+SQL
+
+echo "=== [063] F-14: cashier discount cap (owner-set %) ==="
+$PSQL -X << 'SQL'
+DO $$
+BEGIN
+  IF has_column_privilege('authenticated', 'public.restaurants', 'cashier_max_discount_pct', 'UPDATE') THEN
+    RAISE EXCEPTION 'F-14 FAIL: authenticated holds a direct UPDATE grant on cashier_max_discount_pct';
+  END IF;
+END;
+$$;
+-- Supabase may still grant table-wide privileges to "authenticated" (default
+-- privileges); simulate that so the guard trigger itself is exercised below.
+GRANT USAGE ON SCHEMA public TO authenticated;
+GRANT SELECT, UPDATE ON public.restaurants TO authenticated;
+DO $$
+DECLARE
+  v_rest    UUID := (SELECT v FROM public._qw_ids WHERE k = 'rest');
+  v_var     UUID := (SELECT v FROM public._qw_ids WHERE k = 'var');
+  v_owner   UUID := (SELECT v FROM public._qw_ids WHERE k = 'owner');
+  v_cashier UUID := (SELECT v FROM public._qw_ids WHERE k = 'cashier');
+  v_manager UUID := (SELECT v FROM public._qw_ids WHERE k = 'manager');
+  v_items   JSONB := jsonb_build_array(jsonb_build_object('variant_id', v_var, 'quantity', 2));  -- subtotal 200.000
+  v_res     JSONB;
+  v_err     TEXT;
+  v_rows    INTEGER;
+  v_cnt     INTEGER;
+BEGIN
+  -- Column privileges: staff can read the cap, the storefront cannot; nobody gets a direct UPDATE grant
+  IF NOT has_column_privilege('authenticated', 'public.restaurants', 'cashier_max_discount_pct', 'SELECT')
+     OR has_column_privilege('anon', 'public.restaurants', 'cashier_max_discount_pct', 'SELECT') THEN
+    RAISE EXCEPTION 'F-14 FAIL: cashier_max_discount_pct SELECT grants wrong (staff yes, anon no)';
+  END IF;
+
+  -- Default cap is 0 %: a cashier cannot give any discount
+  IF (SELECT cashier_max_discount_pct FROM public.restaurants WHERE id = v_rest) <> 0 THEN
+    RAISE EXCEPTION 'F-14 FAIL: default cashier_max_discount_pct is not 0';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', v_cashier::text, true);
+  v_err := '';
+  BEGIN
+    PERFORM public.create_draft_order(v_rest, v_items, 'زبونة', '0914444444', 'store_delivery', 'cash', 0, 0.001, '');
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  IF v_err NOT LIKE 'DISCOUNT_LIMIT_EXCEEDED%' THEN
+    RAISE EXCEPTION 'F-14 FAIL: cashier discount 0.001 with a 0%% cap was not rejected (err=%)', v_err;
+  END IF;
+
+  -- Cashier and manager cannot change the cap through the RPC
+  FOREACH v_err IN ARRAY ARRAY[v_cashier::text, v_manager::text] LOOP
+    PERFORM set_config('request.jwt.claim.sub', v_err, true);
+    BEGIN
+      PERFORM public.set_cashier_discount_policy(v_rest, 50);
+      RAISE EXCEPTION 'F-14 FAIL: non-owner % changed the discount cap via RPC', v_err;
+    EXCEPTION WHEN OTHERS THEN
+      IF SQLERRM NOT LIKE 'DISCOUNT_POLICY_OWNER_ONLY%' THEN RAISE; END IF;
+    END;
+  END LOOP;
+
+  -- Manager cannot raise it with a direct REST update either (RLS lets managers update restaurants)
+  PERFORM set_config('request.jwt.claim.sub', v_manager::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+  v_err := '';
+  BEGIN
+    SET LOCAL ROLE authenticated;
+    UPDATE public.restaurants SET cashier_max_discount_pct = 100 WHERE id = v_rest;
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    RESET ROLE;
+    IF v_rows = 0 THEN
+      RAISE EXCEPTION 'F-14 FAIL: test setup — manager could not see the store row (RLS), statement proved nothing';
+    END IF;
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; RESET ROLE;
+  END;
+  IF v_err NOT LIKE 'DISCOUNT_POLICY_OWNER_ONLY%' THEN
+    RAISE EXCEPTION 'F-14 FAIL: manager raised the cap with a direct update (err=%)', v_err;
+  END IF;
+  -- ...while other store settings stay editable by the manager
+  v_err := '';
+  BEGIN
+    SET LOCAL ROLE authenticated;
+    UPDATE public.restaurants SET phone = '0910000000' WHERE id = v_rest;
+    RESET ROLE;
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; RESET ROLE;
+  END;
+  IF v_err <> '' THEN
+    RAISE EXCEPTION 'F-14 FAIL: guard blocked an unrelated settings update by the manager (err=%)', v_err;
+  END IF;
+
+  -- Owner: out-of-range value rejected, 10 % accepted and audited
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  BEGIN
+    PERFORM public.set_cashier_discount_policy(v_rest, 150);
+    RAISE EXCEPTION 'F-14 FAIL: cap of 150%% was accepted';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM NOT LIKE 'INVALID_DISCOUNT_PCT%' THEN RAISE; END IF;
+  END;
+  v_res := public.set_cashier_discount_policy(v_rest, 10);
+  IF (v_res->>'cashier_max_discount_pct')::NUMERIC <> 10 THEN
+    RAISE EXCEPTION 'F-14 FAIL: owner could not set the cap (%)', v_res;
+  END IF;
+  SELECT count(*) INTO v_cnt
+  FROM public.audit_logs
+  WHERE restaurant_id = v_rest AND entity_table = 'restaurants' AND action = 'SETTINGS_UPDATE'
+    AND (new_data->>'cashier_max_discount_pct')::NUMERIC = 10
+    AND (old_data->>'cashier_max_discount_pct')::NUMERIC = 0;
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION 'F-14 FAIL: cap change was not written to audit_logs (rows=%)', v_cnt;
+  END IF;
+
+  -- Cashier: exactly 10 % of 200.000 (20.000) is allowed and audited; 20.001 is not
+  PERFORM set_config('request.jwt.claim.sub', v_cashier::text, true);
+  v_res := public.create_draft_order(v_rest, v_items, 'زبونة', '0914444444', 'store_delivery', 'cash', 0, 20.000, '');
+  IF (v_res->>'discount_amount')::NUMERIC <> 20.000 OR (v_res->>'total_amount')::NUMERIC <> 180.000 THEN
+    RAISE EXCEPTION 'F-14 FAIL: in-cap cashier discount not applied (%)', v_res;
+  END IF;
+  SELECT count(*) INTO v_cnt
+  FROM public.audit_logs
+  WHERE entity_id = (v_res->>'order_id')::UUID AND action = 'DRAFT_CREATE'
+    AND (new_data->>'discount_amount')::NUMERIC = 20.000
+    AND (new_data->>'discount_above_cashier_cap')::BOOLEAN = false;
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION 'F-14 FAIL: cashier discount was not audited (rows=%)', v_cnt;
+  END IF;
+
+  v_err := '';
+  BEGIN
+    PERFORM public.create_draft_order(v_rest, v_items, 'زبونة', '0914444444', 'store_delivery', 'cash', 0, 20.001, '');
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  IF v_err NOT LIKE 'DISCOUNT_LIMIT_EXCEEDED%' OR v_err NOT LIKE '%10%' THEN
+    RAISE EXCEPTION 'F-14 FAIL: cashier discount 20.001 over a 10%% cap was not rejected clearly (err=%)', v_err;
+  END IF;
+
+  -- A discount larger than the subtotal is clamped first, then still capped
+  v_err := '';
+  BEGIN
+    PERFORM public.create_draft_order(v_rest, v_items, 'زبونة', '0914444444', 'store_delivery', 'cash', 0, 999999, '');
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  IF v_err NOT LIKE 'DISCOUNT_LIMIT_EXCEEDED%' THEN
+    RAISE EXCEPTION 'F-14 FAIL: oversized cashier discount was not rejected (err=%)', v_err;
+  END IF;
+
+  -- Manager may exceed the cap; it is audited as above-cap
+  PERFORM set_config('request.jwt.claim.sub', v_manager::text, true);
+  v_res := public.create_draft_order(v_rest, v_items, 'زبونة', '0914444444', 'store_delivery', 'cash', 0, 50.000, '');
+  IF (v_res->>'discount_amount')::NUMERIC <> 50.000 THEN
+    RAISE EXCEPTION 'F-14 FAIL: manager discount not applied (%)', v_res;
+  END IF;
+  SELECT count(*) INTO v_cnt
+  FROM public.audit_logs
+  WHERE entity_id = (v_res->>'order_id')::UUID AND action = 'DRAFT_CREATE'
+    AND (new_data->>'discount_above_cashier_cap')::BOOLEAN = true;
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION 'F-14 FAIL: manager above-cap discount not audited as such (rows=%)', v_cnt;
+  END IF;
+
+  -- Trusted server call (auth.uid() IS NULL) is not capped
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  v_res := public.create_draft_order(v_rest, v_items, 'زبونة', '0914444444', 'store_delivery', 'cash', 0, 100.000, '');
+  IF (v_res->>'discount_amount')::NUMERIC <> 100.000 THEN
+    RAISE EXCEPTION 'F-14 FAIL: server-side discount not applied (%)', v_res;
+  END IF;
+
+  RAISE NOTICE '[PASS] F-14: default 0%% cap, owner-only policy (RPC + direct update), in-cap allowed and audited, over-cap rejected, manager/server uncapped.';
+END;
+$$;
+SQL
+
+echo "=== [063] F-15: free-priced custom lines need owner/manager ==="
+$PSQL -X << 'SQL'
+DO $$
+DECLARE
+  v_rest    UUID := (SELECT v FROM public._qw_ids WHERE k = 'rest');
+  v_var     UUID := (SELECT v FROM public._qw_ids WHERE k = 'var');
+  v_cashier UUID := (SELECT v FROM public._qw_ids WHERE k = 'cashier');
+  v_manager UUID := (SELECT v FROM public._qw_ids WHERE k = 'manager');
+  v_custom  JSONB := jsonb_build_array(
+    jsonb_build_object('variant_id', v_var, 'quantity', 1),
+    jsonb_build_object('dish_name', 'تعديل مقاس', 'unit_price', 35.000, 'quantity', 1));
+  v_res     JSONB;
+  v_err     TEXT := '';
+  v_cnt     INTEGER;
+BEGIN
+  -- Cashier: rejected, whatever the price (even 0)
+  PERFORM set_config('request.jwt.claim.sub', v_cashier::text, true);
+  BEGIN
+    PERFORM public.create_draft_order(v_rest, v_custom, 'زبونة', '0915555555', 'store_delivery', 'cash', 0, 0, '');
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  IF v_err NOT LIKE 'CUSTOM_LINE_FORBIDDEN%' THEN
+    RAISE EXCEPTION 'F-15 FAIL: cashier added a free-priced custom line (err=%)', v_err;
+  END IF;
+  v_err := '';
+  BEGIN
+    PERFORM public.create_draft_order(v_rest,
+      jsonb_build_array(jsonb_build_object('dish_name', 'هدية', 'unit_price', 0, 'quantity', 1)),
+      'زبونة', '0915555555', 'store_delivery', 'cash', 0, 0, '');
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  IF v_err NOT LIKE 'CUSTOM_LINE_FORBIDDEN%' THEN
+    RAISE EXCEPTION 'F-15 FAIL: cashier added a zero-priced custom line (err=%)', v_err;
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.orders WHERE restaurant_id = v_rest AND customer_phone = '0915555555') THEN
+    RAISE EXCEPTION 'F-15 FAIL: rejected custom-line draft left an order row behind';
+  END IF;
+
+  -- Manager: accepted, priced as entered, audited
+  PERFORM set_config('request.jwt.claim.sub', v_manager::text, true);
+  v_res := public.create_draft_order(v_rest, v_custom, 'زبونة', '0915555555', 'store_delivery', 'cash', 0, 0, '');
+  IF (v_res->>'subtotal_amount')::NUMERIC <> 135.000 THEN
+    RAISE EXCEPTION 'F-15 FAIL: manager custom line subtotal %, expected 135.000', v_res->>'subtotal_amount';
+  END IF;
+  SELECT count(*) INTO v_cnt
+  FROM public.audit_logs
+  WHERE entity_id = (v_res->>'order_id')::UUID AND action = 'DRAFT_CREATE'
+    AND jsonb_array_length(new_data->'custom_lines') = 1
+    AND (new_data->'custom_lines'->0->>'unit_price')::NUMERIC = 35.000;
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION 'F-15 FAIL: manager custom line was not audited (rows=%)', v_cnt;
+  END IF;
+
+  -- Trusted server call: accepted and audited
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  v_res := public.create_draft_order(v_rest, v_custom, 'زبونة', '0915555555', 'store_delivery', 'cash', 0, 0, '');
+  SELECT count(*) INTO v_cnt
+  FROM public.audit_logs
+  WHERE entity_id = (v_res->>'order_id')::UUID AND action = 'DRAFT_CREATE'
+    AND jsonb_array_length(new_data->'custom_lines') = 1;
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION 'F-15 FAIL: server-side custom line was not audited (rows=%)', v_cnt;
+  END IF;
+
+  RAISE NOTICE '[PASS] F-15: cashier custom lines blocked (any price); manager and server calls allowed and audited.';
 END;
 $$;
 SQL

@@ -3687,6 +3687,20 @@
           })() : ''}
         </div>
 
+        <div id="cashierDiscountPolicyCard" class="card stack" style="${(uiState.authMode === 'cloud' && uiState.role !== 'owner') ? 'display:none;' : ''}">
+          <div>
+            <strong>الحد الأقصى لخصم الكاشير</strong>
+            <div style="font-size:12px; color:var(--muted); margin-top:2px;">نسبة من المجموع الفرعي للطلب يستطيع الكاشير منحها كخصم في المسودات. الخصم الأعلى منها والأسطر الحرة بسعر يدوي تتطلب المالك أو المدير، وكل خصم يُسجَّل في سجل التدقيق. يعدّله المالك فقط.</div>
+          </div>
+          <div style="display:flex; align-items:end; gap:10px; flex-wrap:wrap;">
+            <div>
+              <label class="field-label" for="cashierMaxDiscountInp">النسبة القصوى (%)</label>
+              <input id="cashierMaxDiscountInp" type="number" min="0" max="100" step="0.01" inputmode="decimal" class="inp mono" style="max-width:140px;" value="${escapeHtml(String(Number((storeState.storeMeta && storeState.storeMeta.cashier_max_discount_pct) || 0)))}" />
+            </div>
+            <button type="button" id="saveCashierDiscountBtn" class="btn-accent" style="min-height:44px;">حفظ الحد</button>
+          </div>
+        </div>
+
         <div id="staffManagementCard" class="card stack" style="${(uiState.authMode === 'cloud' && uiState.role !== 'owner') ? 'display:none;' : ''}">
           <div class="row-between" style="flex-wrap:wrap; gap:8px;">
             <div>
@@ -6787,6 +6801,29 @@
           }
         });
       }
+
+      // v8.5.1 F-14: owner-only cashier discount cap (enforced server-side in create_draft_order)
+      const saveCashierDiscountBtn = document.getElementById('saveCashierDiscountBtn');
+      if (saveCashierDiscountBtn) saveCashierDiscountBtn.addEventListener('click', () => _guard().withButtonLock(saveCashierDiscountBtn, async () => {
+        const raw = String((document.getElementById('cashierMaxDiscountInp') || {}).value || '').trim();
+        const pct = Number(raw);
+        if (raw === '' || !Number.isFinite(pct) || pct < 0 || pct > 100) {
+          toast('أدخل نسبة خصم صحيحة بين 0 و 100');
+          return;
+        }
+        const clean = Math.round(pct * 100) / 100;
+        if (isCloudStaff() && typeof Supabase.setCashierDiscountPolicy === 'function') {
+          try {
+            await Supabase.setCashierDiscountPolicy(uiState.restaurantId, clean);
+          } catch (err) {
+            toast('⚠ تعذر حفظ حد الخصم: ' + (err && err.message ? err.message : 'خطأ'));
+            return;
+          }
+        }
+        storeState.storeMeta = Object.assign({}, storeState.storeMeta || {}, { cashier_max_discount_pct: clean });
+        persist();
+        toast(`✓ تم حفظ الحد الأقصى لخصم الكاشير: ${clean}%`);
+      }));
 
       const addStaffBtn = document.getElementById('addStaffBtn');
       if (addStaffBtn) addStaffBtn.addEventListener('click', () => _guard().withButtonLock(addStaffBtn, async () => {
