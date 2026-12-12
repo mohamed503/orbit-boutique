@@ -49,6 +49,8 @@ done
 echo "=== Verifying idempotency: re-applying 059 ==="
 $PSQL -f "$ROOT_DIR/supabase/migrations/059_v851_quick_wins_price_shift_precision.sql" >/dev/null
 echo "[PASS] Migration 059 idempotency verified."
+$PSQL -f "$ROOT_DIR/supabase/migrations/061_v851_restore_orders_direct_write_guard.sql" >/dev/null
+echo "[PASS] Migration 061 idempotency verified."
 
 echo "=== F-09: price_extra precision & AI view grant ==="
 $PSQL -X << 'SQL'
@@ -307,6 +309,104 @@ BEGIN
   RAISE NOTICE '[PASS] F-04 (concurrent): in-flight payment blocked until close committed, then rejected.';
 END;
 $$;
+SQL
+
+echo "=== [061] AUD-05 direct-write guard on public.orders (manager via REST role) ==="
+$PSQL -X << 'SQL'
+-- Supabase grants table privileges on public tables to "authenticated" by default
+-- (RLS then decides). Mirror that here, otherwise the statements below would fail
+-- with "permission denied" before ever reaching the trigger under test.
+GRANT USAGE ON SCHEMA public TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.orders TO authenticated;
+DO $$
+DECLARE
+  v_rest    UUID := (SELECT v FROM public._qw_ids WHERE k = 'rest');
+  v_manager UUID := (SELECT v FROM public._qw_ids WHERE k = 'manager');
+  v_order   UUID := (SELECT v FROM public._qw_ids WHERE k = 'order');
+  v_err     TEXT;
+  v_rows    INTEGER;
+
+  -- Runs one statement as the PostgREST "authenticated" role with the manager's JWT
+  -- and returns the error text ('' when it succeeded).
+BEGIN
+  IF (SELECT tgtype & 4 FROM pg_trigger WHERE tgname = 'trg_orders_posted_invoice_guard') = 0 THEN
+    RAISE EXCEPTION '061 FAIL: trg_orders_posted_invoice_guard does not fire on INSERT';
+  END IF;
+  IF (SELECT prosecdef FROM pg_proc WHERE oid = 'public.guard_posted_order_invoice()'::regprocedure) THEN
+    RAISE EXCEPTION '061 FAIL: guard_posted_order_invoice must be SECURITY INVOKER (it checks current_user)';
+  END IF;
+
+  PERFORM set_config('request.jwt.claim.sub', v_manager::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+
+  -- 1. Forged "delivered + paid" order inserted directly
+  v_err := '';
+  BEGIN
+    SET LOCAL ROLE authenticated;
+    INSERT INTO public.orders (
+      restaurant_id, service_date, display_number, cycle_number, tracking_code,
+      order_type, source_channel, customer_name, customer_phone,
+      payment_method, payment_status, status, subtotal_amount, delivery_fee, total_amount
+    ) VALUES (
+      v_rest, current_date, 9999, 1, 'QW-FORGED', 'store_delivery', 'storefront',
+      'مزوّر', '0910009999', 'cash', 'paid', 'delivered', 0.001, 0, 0.001
+    );
+    RESET ROLE;
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; RESET ROLE;
+  END;
+  IF v_err NOT LIKE 'DIRECT_ORDER_INSERT_FORBIDDEN%' THEN
+    RAISE EXCEPTION '061 FAIL: direct INSERT into orders was not blocked (err=%)', v_err;
+  END IF;
+
+  -- 2. Restored (034) and new columns: each direct change must be rejected
+  DECLARE
+    v_stmt TEXT;
+  BEGIN
+    FOREACH v_stmt IN ARRAY ARRAY[
+      'UPDATE public.orders SET payment_status = ''paid'' WHERE id = $1',
+      'UPDATE public.orders SET payment_method = ''bank_transfer'' WHERE id = $1',
+      'UPDATE public.orders SET courier_id = gen_random_uuid() WHERE id = $1',
+      'UPDATE public.orders SET deposit_stock_reserved = NOT COALESCE(deposit_stock_reserved, false) WHERE id = $1',
+      'UPDATE public.orders SET display_number = 4242 WHERE id = $1',
+      'UPDATE public.orders SET ar_paid_amount = ar_paid_amount + 1 WHERE id = $1',
+      'UPDATE public.orders SET ar_balance_due = ar_balance_due + 1 WHERE id = $1'
+    ] LOOP
+      v_err := '';
+      BEGIN
+        SET LOCAL ROLE authenticated;
+        EXECUTE v_stmt USING v_order;
+        GET DIAGNOSTICS v_rows = ROW_COUNT;
+        RESET ROLE;
+        IF v_rows = 0 THEN
+          RAISE EXCEPTION '061 FAIL: test setup — manager could not see the order (RLS), statement proved nothing: %', v_stmt;
+        END IF;
+      EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; RESET ROLE;
+      END;
+      IF v_err NOT LIKE 'DIRECT_ORDER_FINANCIAL_UPDATE_FORBIDDEN%' THEN
+        RAISE EXCEPTION '061 FAIL: direct change was not blocked: % (err=%)', v_stmt, v_err;
+      END IF;
+    END LOOP;
+  END;
+
+  -- 3. A harmless column is still editable directly (guard is targeted, not a blanket ban)
+  v_err := '';
+  BEGIN
+    SET LOCAL ROLE authenticated;
+    UPDATE public.orders SET general_notes = 'ملاحظة داخلية' WHERE id = v_order;
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    RESET ROLE;
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; RESET ROLE;
+  END;
+  IF v_err <> '' OR v_rows <> 1 THEN
+    RAISE EXCEPTION '061 FAIL: harmless general_notes update was blocked (rows=%, err=%)', v_rows, v_err;
+  END IF;
+
+  RAISE NOTICE '[PASS] 061: direct INSERT and 7 direct payment/courier/sequence/AR changes blocked for managers; notes still editable.';
+END;
+$$;
+SQL
+
+$PSQL -X << 'SQL'
 DROP TABLE public._qw_ids;
 SQL
 
