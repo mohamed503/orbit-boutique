@@ -51,15 +51,25 @@ GRANT SELECT ON storage.buckets TO anon, authenticated, service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON storage.objects TO anon, authenticated, service_role;
 SQL
 
-python3 - <<'PY' | while read -r f; do $PSQL -d orbit_v74 -f "$f" >/dev/null; done
+# After 029 is applied, snapshot the schema as it was then. The idempotency re-run below
+# happens on that copy: re-running 029 on the final schema would recreate its superseded
+# 14-argument create_odoo_store_order next to the current one, and the order checks
+# further down would then silently exercise the stale function.
+apply_migration() {
+  $PSQL -d orbit_v74 -f "$1" >/dev/null
+  if [ "$1" = "supabase/migrations/029_v74_audit_remediation.sql" ]; then
+    $PSQL -d postgres -c "CREATE DATABASE orbit_v74_idem TEMPLATE orbit_v74;" >/dev/null
+  fi
+}
+python3 - <<'PY' | tr -d '\r' | while read -r f; do apply_migration "$f"; done
 import json
 from pathlib import Path
-for rel in json.loads(Path("PROGRESS.json").read_text())["sql_migration_order"]:
+for rel in json.loads(Path("PROGRESS.json").read_text(encoding="utf-8"))["sql_migration_order"]:
     print(rel)
 PY
 
 # Verify 029 idempotency (re-apply cleanly)
-$PSQL -d orbit_v74 -f supabase/migrations/029_v74_audit_remediation.sql >/dev/null
+$PSQL -d orbit_v74_idem -f supabase/migrations/029_v74_audit_remediation.sql >/dev/null  # 029-era snapshot
 echo "  [PASS] Migration 029 idempotent re-run"
 
 # Run PG15 checks for AUD-01..AUD-07
@@ -119,7 +129,7 @@ BEGIN
     v_rest_id, 'Sara', '0922222222', '0922222222', 'Tripoli', NULL, NULL,
     10.000, 0, 'note',
     jsonb_build_array(jsonb_build_object('product_id', v_prod_id, 'variant_id', v_var_phys, 'qty', 1)),
-    v_zone_id, NULL, 'idem-v74-001'
+    v_zone_id, NULL, 'idem-v74-001', NULL, NULL, NULL, NULL, NULL, NULL
   );
   v_ord1_id := (v_ord1->>'order_id')::UUID;
 
@@ -127,7 +137,7 @@ BEGIN
     v_rest_id, 'Sara', '0922222222', '0922222222', 'Tripoli', NULL, NULL,
     10.000, 0, 'note',
     jsonb_build_array(jsonb_build_object('product_id', v_prod_id, 'variant_id', v_var_phys, 'qty', 1)),
-    v_zone_id, NULL, 'idem-v74-001'
+    v_zone_id, NULL, 'idem-v74-001', NULL, NULL, NULL, NULL, NULL, NULL
   );
   ASSERT (v_ord1_rep->>'idempotent_replay')::boolean = true AND (v_ord1_rep->>'order_id')::UUID = v_ord1_id,
     'create_odoo_store_order idempotency replay failed';
@@ -151,19 +161,21 @@ BEGIN
     ASSERT v_err LIKE '%DYNAMIC_VARIANT_FORBIDDEN%', 'Unexpected error for dynamic adjustment: ' || v_err;
   END;
 
-  -- AUD-05: get_reconciliation_report excludes is_dynamic = true (subledger = 9 * 60 = 540.000)
+  -- AUD-05: get_reconciliation_report excludes is_dynamic = true.
+  -- Since v8.5.0 AUD-01 the IAS 2 subledger = stock on hand + unposted order lines:
+  -- 9 on hand (10 - 1 for v_ord1) + 1 pending on v_ord1 = 10 * 60.000 = 600.000.
   v_rec_res := public.get_reconciliation_report(v_rest_id, NULL);
-  ASSERT ((v_rec_res->'inventory'->>'subledger_valuation')::numeric) = 540.000,
+  ASSERT ((v_rec_res->'inventory'->>'subledger_valuation')::numeric) = 600.000,
     'AUD-05 failed: reconciliation included is_dynamic or wrong valuation: ' || v_rec_res::text;
 
   -- AUD-03: track_order_public ignores spoofed cf-connecting-ip when x-real-ip is fixed
   PERFORM set_config('request.headers', '{"x-real-ip":"203.0.113.99","cf-connecting-ip":"198.51.100.1"}', true);
   FOR v_i IN 1..30 LOOP
     PERFORM set_config('request.headers', json_build_object('x-real-ip', '203.0.113.99', 'cf-connecting-ip', '198.51.100.' || v_i)::text, true);
-    v_trk_res := public.track_order_public(v_rest_id, 'NOPE' || v_i);
+    v_trk_res := public.track_order_public(v_rest_id, 'NOPE' || v_i, NULL);
   END LOOP;
   PERFORM set_config('request.headers', '{"x-real-ip":"203.0.113.99","cf-connecting-ip":"198.51.100.250"}', true);
-  v_trk_res := public.track_order_public(v_rest_id, 'NOPE31');
+  v_trk_res := public.track_order_public(v_rest_id, 'NOPE31', NULL);  -- 053 dropped the 2-arg overload
   ASSERT (v_trk_res->>'ok')::boolean = false AND (v_trk_res->>'error') LIKE '%محاولات كثيرة%',
     'AUD-03 failed: spoofed cf-connecting-ip bypassed track_order_public rate limit!';
 

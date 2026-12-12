@@ -62,10 +62,17 @@ import json
 with open("PROGRESS.json", "r", encoding="utf-8") as f:
     for p in json.load(f)["sql_migration_order"]:
         print(p)
-')
+' | tr -d '\r')
 
 for m in "${MIGRATIONS[@]}"; do
   $PSQL -d orbit_v76 -f "$m" >/dev/null
+  # Snapshot the schema as it was when 035_v76_p2_fk_indexes_and_precision.sql was the latest migration.
+  # The idempotency re-run below happens on this copy: re-running an old migration on the
+  # final schema would recreate superseded function signatures (e.g. post_purchase_invoice,
+  # post_order_sale_accounting) next to the current ones and make later calls ambiguous.
+  if [ "$m" = "supabase/migrations/035_v76_p2_fk_indexes_and_precision.sql" ]; then
+    $PSQL -c "CREATE DATABASE orbit_v76_idem TEMPLATE orbit_v76;" >/dev/null
+  fi
 done
 
 # Idempotent re-run check for v7.6 migrations present
@@ -74,7 +81,7 @@ for m in \
   supabase/migrations/034_v76_p1_orders_ratelimit_and_returns.sql \
   supabase/migrations/035_v76_p2_fk_indexes_and_precision.sql; do
   if [ -f "$m" ]; then
-    $PSQL -d orbit_v76 -f "$m" >/dev/null
+    $PSQL -d orbit_v76_idem -f "$m" >/dev/null  # 035-era snapshot
     echo "  [PASS] Idempotent re-run: $m"
   fi
 done
@@ -267,9 +274,9 @@ BEGIN
   PERFORM set_config('request.jwt.claim.role', 'anon', true);
   SET LOCAL ROLE anon;
   FOR v_i IN 1..30 LOOP
-    v_res := public.track_order_public(v_rest_id, 'OB-GUESS' || lpad(v_i::text, 3, '0'));
+    v_res := public.track_order_public(v_rest_id, 'OB-GUESS' || lpad(v_i::text, 3, '0'), NULL);
   END LOOP;
-  v_res := public.track_order_public(v_rest_id, 'OB-GUESS031');
+  v_res := public.track_order_public(v_rest_id, 'OB-GUESS031', NULL);  -- 053 dropped the 2-arg overload
   RESET ROLE;
   IF COALESCE(v_res->>'error', '') NOT LIKE '%محاولات كثيرة%' THEN
     RAISE EXCEPTION 'FAIL AUD-06: track_order_public NULL-IP brute-force with distinct codes was NOT rate-limited: %', v_res;
@@ -294,7 +301,7 @@ BEGIN
       v_rest_id, 'Guest ' || v_i, '09188800' || lpad(v_i::text, 2, '0'), '', 'Tripoli',
       NULL, NULL, 0, 0, '',
       jsonb_build_array(jsonb_build_object('variant_id', v_var_id, 'qty', 1)),
-      NULL, NULL, NULL
+      NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
     );
   END LOOP;
   BEGIN
@@ -302,7 +309,7 @@ BEGIN
       v_rest_id, 'Guest 11', '0918880011', '', 'Tripoli',
       NULL, NULL, 0, 0, '',
       jsonb_build_array(jsonb_build_object('variant_id', v_var_id, 'qty', 1)),
-      NULL, NULL, NULL
+      NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
     );
   EXCEPTION WHEN OTHERS THEN
     IF SQLERRM LIKE '%RATE_LIMIT_EXCEEDED%' THEN

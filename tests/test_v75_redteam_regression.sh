@@ -59,15 +59,22 @@ import json
 with open("PROGRESS.json", "r", encoding="utf-8") as f:
     for p in json.load(f)["sql_migration_order"]:
         print(p)
-')
+' | tr -d '\r')
 
 for m in "${MIGRATIONS[@]}"; do
   $PSQL -d orbit_v75 -f "$m" >/dev/null
+  # Snapshot the schema as it was when 032_v75_p2_integrity_and_cleanup.sql was the latest migration.
+  # The idempotency re-run below happens on this copy: re-running an old migration on the
+  # final schema would recreate superseded function signatures (e.g. post_purchase_invoice,
+  # post_order_sale_accounting) next to the current ones and make later calls ambiguous.
+  if [ "$m" = "supabase/migrations/032_v75_p2_integrity_and_cleanup.sql" ]; then
+    $PSQL -c "CREATE DATABASE orbit_v75_idem TEMPLATE orbit_v75;" >/dev/null
+  fi
 done
 
-# Verify idempotent re-run of 030, 031, 032
+# Verify idempotent re-run of 030, 031, 032 (on the 032-era snapshot)
 for m in supabase/migrations/030_v75_p0_guards_and_cod.sql supabase/migrations/031_v75_p1_rls_and_ratelimit.sql supabase/migrations/032_v75_p2_integrity_and_cleanup.sql; do
-  $PSQL -d orbit_v75 -f "$m" >/dev/null
+  $PSQL -d orbit_v75_idem -f "$m" >/dev/null
 done
 echo "  [PASS] Migrations 030..032 idempotent re-run"
 
@@ -158,7 +165,7 @@ BEGIN
   END;
 
   -- AUD-02: track_order_public cod_due = 130 - 20 + (-30) = 80.000 (not 130-20-30-30=50)
-  v_res := public.track_order_public(v_rest_id, 'TRK-7501');
+  v_res := public.track_order_public(v_rest_id, 'TRK-7501', NULL);  -- 053 dropped the 2-arg overload (it passed NULL phone_last4)
   IF NOT (v_res->>'ok')::boolean OR ((v_res->'order'->>'cod_due')::numeric <> 80.000) THEN
     RAISE EXCEPTION 'AUD-02 FAIL track_order_public cod_due: %', v_res;
   END IF;
@@ -274,7 +281,10 @@ assert 'payload.total < 0' in tg, "AUD-06 telegram-notify total < 0 missing"
 with open('js/admin-app.js', 'r', encoding='utf-8') as f:
     adm = f.read()
 assert "res === 'archived'" in adm, "AUD-10 archived string check missing"
-assert 'active-hero' in adm and "cfg.heroStyle === s.id ? 'active-hero'" in adm, "AUD-11 active-hero missing"
+# v8.4.0-P2 moved the hero-style picker into the White-Label Theme Studio module
+with open('js/admin-theme-studio.js', 'r', encoding='utf-8') as f:
+    studio = f.read()
+assert "c.heroStyle === s.id ? 'active-hero'" in studio, "AUD-11 active-hero missing (admin-theme-studio.js)"
 assert 'Supabase.assignCourier(o.id, courierId || null)' in adm, "AUD-07 assignCourier NULL missing"
 
 with open('js/admin-reports.js', 'r', encoding='utf-8') as f:
